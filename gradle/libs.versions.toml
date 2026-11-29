@@ -13,6 +13,9 @@ junit4 = "4.13.2"
 json-schema-validator = "1.5.9"
 bouncycastle = "1.87"
 shadow = "9.6.1"
+# Upstream HTTP client: last branch supporting Android 2.3 (ADR-0004).
+okhttp = "3.12.13"
+okio = "1.15.0"
 
 [libraries]
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
@@ -24,6 +27,8 @@ json-schema-validator = { module = "com.networknt:json-schema-validator", versio
 bc-prov = { module = "org.bouncycastle:bcprov-jdk15to18", version.ref = "bouncycastle" }
 bc-util = { module = "org.bouncycastle:bcutil-jdk15to18", version.ref = "bouncycastle" }
 bc-pkix = { module = "org.bouncycastle:bcpkix-jdk15to18", version.ref = "bouncycastle" }
+okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
