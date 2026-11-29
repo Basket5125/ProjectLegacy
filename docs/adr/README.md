@@ -13,3 +13,5 @@ Decyzji przyjętej nie edytujemy merytorycznie — zastępujemy ją nowym ADR-em
 | [0006](0006-kryptografia-bouncycastle.md) | Kryptografia: relokowany BouncyCastle 1.87, BKS-V1 | przyjęty |
 | [0007](0007-strumieniowy-parser-json.md) | Strumieniowy parser JSON | proponowany |
 | [0008](0008-budzet-dex-i-linearalloc.md) | Budżet DEX i LinearAlloc | proponowany |
+| [0009](0009-konflikty-przechwytywania.md) | Konflikty przechwytywania i `extends` | przyjęty |
+| [0010](0010-zakres-wersji-androida-tweakow.md) | Zakres wersji Androida tweaka i wybór wersji paczki | przyjęty |
