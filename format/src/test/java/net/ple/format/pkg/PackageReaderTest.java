@@ -143,6 +143,29 @@ class PackageReaderTest {
     }
 
     @Test
+    void rejectsUnsupportedFlagBits() throws Exception {
+        RawZip zip = TestPackages.rawPackage(TestPackages.minimalFiles());
+        zip.add("assets/a.txt", "x").flags(1 << 8);
+        assertRejected(read(zip), "unsupported-zip-flags");
+    }
+
+    @Test
+    void acceptsUtf8NameFlag() throws Exception {
+        RawZip zip = TestPackages.rawPackage(TestPackages.minimalFiles());
+        zip.add("assets/a.txt", "x").flags(1 << 11);
+        PackageReadResult r = read(zip);
+        org.junit.jupiter.api.Assertions.assertFalse(
+                r.issues().stream().anyMatch(i -> i.code().equals("unsupported-zip-flags")), r.issues()::toString);
+    }
+
+    @Test
+    void rejectsLocalHeaderFlagMismatch() throws Exception {
+        RawZip zip = TestPackages.rawPackage(TestPackages.minimalFiles());
+        zip.add("assets/a.txt", "x").localFlags(1 << 11);
+        assertRejected(read(zip), "local-header-mismatch");
+    }
+
+    @Test
     void rejectsLocalHeaderMethodMismatch() throws Exception {
         RawZip zip = TestPackages.rawPackage(TestPackages.minimalFiles());
         zip.add("assets/a.txt", "x").localMethod(8);

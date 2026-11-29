@@ -31,6 +31,13 @@ final class ZipDirectory {
 
     private static final int FLAG_ENCRYPTED = 1;
     private static final int FLAG_STRONG_ENCRYPTION = 1 << 6;
+    private static final int FLAG_DATA_DESCRIPTOR = 1 << 3;
+    /**
+     * General-purpose flag bits we accept: 1-2 (deflate level hints), 3 (data descriptor), 11 (UTF-8 names).
+     * Anything else (encryption, patched data, reserved bits) is rejected so that no two ZIP parsers can disagree
+     * about how to read an entry.
+     */
+    private static final int ALLOWED_FLAGS = (1 << 1) | (1 << 2) | FLAG_DATA_DESCRIPTOR | (1 << 11);
     static final int METHOD_STORED = 0;
     static final int METHOD_DEFLATED = 8;
 
@@ -126,6 +133,7 @@ final class ZipDirectory {
             }
             int flags = u16(cd, p + 8);
             int method = u16(cd, p + 10);
+            long crc = u32(cd, p + 16);
             long compressed = u32(cd, p + 20);
             long size = u32(cd, p + 24);
             int nameLen = u16(cd, p + 28);
@@ -146,7 +154,11 @@ final class ZipDirectory {
             byte[] rawName = new byte[nameLen];
             System.arraycopy(cd, p + CEN_LEN, rawName, 0, nameLen);
             Entry entry = new Entry(rawName, asciiOrEscaped(rawName), flags, method, compressed, size, localOffset);
-            checkLocalHeader(file, entry, cdOffset);
+            if ((flags & ~ALLOWED_FLAGS) != 0 && !entry.isEncrypted()) {
+                throw new FormatException(entry.name, "unsupported-zip-flags", "general purpose flags 0x"
+                        + Integer.toHexString(flags) + " contain unsupported bits");
+            }
+            checkLocalHeader(file, entry, crc, cdOffset);
             entries.add(entry);
             p += recordLen;
         }
@@ -175,7 +187,7 @@ final class ZipDirectory {
         throw malformed("end-of-central-directory record not found at the end of the file");
     }
 
-    private static void checkLocalHeader(RandomAccessFile file, Entry entry, long cdOffset)
+    private static void checkLocalHeader(RandomAccessFile file, Entry entry, long cdCrc, long cdOffset)
             throws IOException, FormatException {
         if (entry.localHeaderOffset + LOC_LEN > cdOffset) {
             throw malformed("local header of '" + entry.name + "' points past the file data");
@@ -186,12 +198,24 @@ final class ZipDirectory {
         }
         int flags = u16(h, 6);
         int method = u16(h, 8);
+        long crc = u32(h, 14);
+        long compressed = u32(h, 18);
+        long size = u32(h, 22);
         int nameLen = u16(h, 26);
         int extraLen = u16(h, 28);
         if (method != entry.method || (flags & (FLAG_ENCRYPTED | FLAG_STRONG_ENCRYPTION))
                 != (entry.flags & (FLAG_ENCRYPTED | FLAG_STRONG_ENCRYPTION))) {
             throw new FormatException(entry.name, "local-header-mismatch",
                     "local header disagrees with central directory (method/encryption)");
+        }
+        if (flags != entry.flags) {
+            throw new FormatException(entry.name, "local-header-mismatch",
+                    "general purpose flags in local header differ from central directory");
+        }
+        if ((flags & FLAG_DATA_DESCRIPTOR) == 0
+                && (crc != cdCrc || compressed != entry.compressedSize || size != entry.size)) {
+            throw new FormatException(entry.name, "local-header-mismatch",
+                    "CRC or sizes in local header differ from central directory");
         }
         long dataEnd = entry.localHeaderOffset + LOC_LEN + nameLen + extraLen + entry.compressedSize;
         if (dataEnd > cdOffset) {

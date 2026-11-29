@@ -8,7 +8,8 @@ którego stara aplikacja oczekuje.
 P:Le **nie modyfikuje ani nie rozpowszechnia** plików APK aplikacji. Tweaki zawierają wyłącznie
 logikę tłumaczenia ruchu.
 
-> Status: **Faza 0 — fundamenty** (toolchain, szkielet, ADR-y). Aplikacja nic jeszcze nie robi.
+> Status: **Faza 1 — format paczek i narzędzia** ukończona: specyfikacja `.ple`, walidacja manifestu, podpisy
+> Ed25519, resolver zależności, narzędzie `ple`. Aplikacja na telefonie jeszcze nic nie robi (Faza 2: silnik).
 
 ## Wspierane systemy
 
@@ -31,8 +32,11 @@ Uzasadnienie: [ADR-0001](docs/adr/0001-zakres-wersji-androida.md).
 | `pki` | CA urządzenia i certyfikaty leaf |
 | `root` | helper `su`: hosts, iptables, systemowy magazyn CA |
 | `tools/ple-cli` | narzędzie desktopowe do budowania i podpisywania paczek |
+| `third-party/bouncycastle` | BouncyCastle 1.87 przepakowany do `ple.bc` (ADR-0006) |
+| `tweaks/hello-legacy` | przykładowy tweak |
 
 Decyzje architektoniczne: [docs/adr/](docs/adr/README.md). Zależności: [docs/dependencies.md](docs/dependencies.md).
+Format paczek: [docs/format/specyfikacja-ple.md](docs/format/specyfikacja-ple.md). Narzędzie autora: [docs/ple-cli.md](docs/ple-cli.md).
 
 ## Ryzyka dla użytkownika — przeczytaj przed użyciem
 

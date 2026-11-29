@@ -30,6 +30,11 @@ public final class Main {
         this.err = err;
         register(new InitCommand());
         register(new BuildCommand());
+        register(new PackCommand());
+        register(new SignCommand());
+        register(new VerifyCommand());
+        register(new InspectCommand());
+        register(new KeygenCommand());
     }
 
     private void register(Command c) {

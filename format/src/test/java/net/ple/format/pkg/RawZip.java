@@ -25,6 +25,7 @@ final class RawZip {
         Long declaredSize;
         Long declaredCompressedSize;
         Integer localMethod;
+        Integer localFlags;
 
         Entry(String name, byte[] data) {
             this.name = name;
@@ -53,6 +54,11 @@ final class RawZip {
 
         Entry declaredSize(long size) {
             declaredSize = size;
+            return this;
+        }
+
+        Entry localFlags(int f) {
+            localFlags = f;
             return this;
         }
 
@@ -103,7 +109,7 @@ final class RawZip {
             byte[] localName = (e.localName != null ? e.localName : e.name).getBytes(StandardCharsets.UTF_8);
             u32(out, 0x04034b50);
             u16(out, 20);
-            u16(out, e.flags);
+            u16(out, e.localFlags != null ? e.localFlags : e.flags);
             u16(out, e.localMethod != null ? e.localMethod : e.method);
             u16(out, 0);
             u16(out, 0x21);

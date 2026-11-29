@@ -326,7 +326,8 @@ całego archiwum). Wszystkie mają `severity = ERROR`.
 | `zip-multi-disk` | 1 | archiwum wieloczęściowe |
 | `too-many-entries` | 1 | więcej niż 4096 wpisów |
 | `duplicate-entry` | 1 | ta sama nazwa wpisu więcej niż raz (sprawdzane na własnym parserze centralnego katalogu — niezależnie od tego, co robi `ZipFile` danej platformy) |
-| `local-header-mismatch` | 1 | nagłówek lokalny różni się od centralnego (nazwa, metoda, szyfrowanie) |
+| `local-header-mismatch` | 1 | nagłówek lokalny różni się od centralnego (nazwa, metoda, flagi; CRC i rozmiary, gdy brak deskryptora danych) |
+| `unsupported-zip-flags` | 1 | flagi ogólnego przeznaczenia spoza dozwolonych bitów 1, 2, 3, 11 |
 | `invalid-path` | 1 | nazwa narusza regułę ścieżki 1.2 (w tym bajty spoza ASCII) |
 | `case-collision` | 1 | dwie ścieżki różniące się tylko wielkością liter |
 | `encrypted-entry` | 1 | wpis zaszyfrowany |

@@ -7,6 +7,7 @@ dependencies {
     implementation(project(":format"))
     implementation(project(":pki"))
     implementation(project(":sdk"))
+    implementation(project(":third-party:bouncycastle"))
 }
 
 tasks.named<JavaCompile>("compileJava") { options.release.set(17) }
@@ -22,4 +23,11 @@ tasks.withType<Test>().configureEach {
     if (file(androidHome).isDirectory) {
         environment("ANDROID_HOME", androidHome)
     }
+}
+
+tasks.named<Test>("test") {
+    val hello = rootProject.file("tweaks/hello-legacy")
+    systemProperty("ple.helloLegacyDir", hello.absolutePath)
+    inputs.dir(hello.resolve("src")).withPropertyName("helloLegacySources")
+    inputs.file(hello.resolve("manifest.json")).withPropertyName("helloLegacyManifest")
 }
