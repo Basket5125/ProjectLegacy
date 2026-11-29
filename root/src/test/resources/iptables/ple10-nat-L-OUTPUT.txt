@@ -1,0 +1,6 @@
+$ iptables -t nat -L OUTPUT -n
+getsockopt for multiport failed strangely: No such file or directory
+getsockopt for multiport failed strangely: No such file or directory
+iptables v1.3.7: can't initialize iptables table `nat': Table does not exist (do you need to insmod?)
+Perhaps iptables or your kernel needs to be upgraded.
+EXIT=3
