@@ -96,7 +96,9 @@ if [[ -n $AVD ]]; then
   [[ $(sh_ /system/xbin/su -v) == "ple-test-su 2" ]] || fail "test su not installed"
   # API 18+: zygote drops the capability bounding set of apps, so setuid alone cannot give them root; the test su
   # then talks to this daemon (started here as root by adbd), like SuperSU's daemonsu.
-  sh_ '/system/xbin/su --daemon' | grep -q 'ple-test-su daemon' || fail "test su daemon did not start"
+  # stdio redirected: adbd on 2.3 keeps the shell open while the daemon holds the pty.
+  sh_ '/system/xbin/su --daemon </dev/null >/data/local/tmp/ple-su-daemon.log 2>&1'
+  sh_ cat /data/local/tmp/ple-su-daemon.log | grep -q 'ple-test-su daemon' || fail "test su daemon did not start"
   # ADR-0013: the test su keeps the app's untrusted_app SELinux context, which may not bind ports < 1024 or write
   # /system. Emulator only (checked above); real SuperSU/Magisk run su in a privileged context.
   sh_ 'setenforce 0 2>/dev/null; true'
