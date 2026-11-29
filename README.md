@@ -17,7 +17,7 @@ P:Le **never modifies or redistributes** app APKs. Tweaks contain only traffic-t
 | Target / officially supported maximum | Android 5.1 (API 22) |
 | 6.0+ | may work, not guaranteed |
 
-Rationale: [ADR-0001](docs/adr/0001-zakres-wersji-androida.md).
+Rationale: [ADR-0001](docs/adr/0001-supported-android-versions.md).
 
 ## Modules
 
@@ -36,8 +36,7 @@ Rationale: [ADR-0001](docs/adr/0001-zakres-wersji-androida.md).
 | `testapps/oldclient` | "old app" used by end-to-end tests |
 
 Architecture decisions: [docs/adr/](docs/adr/README.md). Dependencies: [docs/dependencies.md](docs/dependencies.md).
-Package format: [docs/format/specyfikacja-ple.md](docs/format/specyfikacja-ple.md). Author tool: [docs/ple-cli.md](docs/ple-cli.md).
-(Design documents in `docs/` are written in Polish; code and comments are in English.)
+Package format: [docs/format/ple-format-spec.md](docs/format/ple-format-spec.md). Author tool: [docs/ple-cli.md](docs/ple-cli.md).
 
 ## Risks for users — read before use
 

@@ -1,10 +1,10 @@
-# `:third-party:bouncycastle` — relokowany Bouncy Castle
+# `:third-party:bouncycastle` — relocated Bouncy Castle
 
-Bouncy Castle 1.87 (`bcprov`, `bcutil`, `bcpkix` — wariant `jdk15to18`) przepakowany przez Shadow z
-`org.bouncycastle.*` do `ple.bc.*` (ADR-0006). Android 2.3 ma w boot classpath BC 1.45 — nierelokowane klasy
-zostałyby przesłonięte wersją systemową.
+Bouncy Castle 1.87 (`bcprov`, `bcutil`, `bcpkix` — the `jdk15to18` variant) repackaged by Shadow from
+`org.bouncycastle.*` to `ple.bc.*` (ADR-0006). Android 2.3 has BC 1.45 on the boot classpath — non-relocated classes
+would be shadowed by the system version.
 
-## Użycie
+## Usage
 
 ```kotlin
 dependencies {
@@ -12,32 +12,32 @@ dependencies {
 }
 ```
 
-Moduł publikuje wyłącznie relokowany JAR, bez zależności przechodnich. Test
-`net.ple.format.sign.BouncyCastleRelocationTest` pilnuje, żeby `org.bouncycastle` nie trafił na classpath.
+The module publishes only the relocated JAR, with no transitive dependencies. The test
+`net.ple.format.sign.BouncyCastleRelocationTest` makes sure `org.bouncycastle` never reaches the classpath.
 
-## Co jest wycinane z JAR-a
+## What is stripped from the JAR
 
-- podpisy oryginalnych JAR-ów (`META-INF/*.SF|*.DSA|*.RSA|*.EC`) — po relokacji są nieważne,
-- `META-INF/versions/**`, `module-info.class` — bez znaczenia na Dalviku,
-- `META-INF/services/**` — wpisy providera JCA wskazują nierelokowane klasy; P:Le nie rejestruje BC jako
-  providera (ADR-0006, tylko lightweight API).
+- signatures of the original JARs (`META-INF/*.SF|*.DSA|*.RSA|*.EC`) — invalid after relocation,
+- `META-INF/versions/**`, `module-info.class` — irrelevant on Dalvik,
+- `META-INF/services/**` — the JCA provider entries point to non-relocated classes; P:Le does not register BC as a
+  provider (ADR-0006, lightweight API only).
 
-Licencja BC (MIT) jest dołączona jako `META-INF/LICENSE-bouncycastle.txt`.
+The BC licence (MIT) is included as `META-INF/LICENSE-bouncycastle.txt`.
 
-## Używane pakiety (dla reguł R8 w `app`)
+## Packages in use (for R8 rules in `app`)
 
-| Pakiet | Moduł P:Le | Po co |
+| Package | P:Le module | Purpose |
 |---|---|---|
-| `ple.bc.math.ec.rfc8032` (+ `ple.bc.math.raw`, `ple.bc.crypto.digests.SHA512Digest`, `ple.bc.util`) | `format` | Ed25519 — podpisy paczek (ADR-0005) |
-| `ple.bc.cert`, `ple.bc.cert.bc`, `ple.bc.asn1.x500`, `ple.bc.asn1.x509`, `ple.bc.operator`, `ple.bc.operator.bc`, `ple.bc.crypto.util.PrivateKeyFactory` (bcpkix) | `pki` | CA i certyfikaty leaf z SAN, podpis SHA256withRSA |
-| `ple.bc.crypto.macs.HMac`, `ple.bc.crypto.digests.SHA1Digest`, `ple.bc.crypto.generators.PKCS12ParametersGenerator` | `pki` (`BksV1Store`) | edycja `cacerts.bks` (BKS-V1) **bez** `BcKeyStoreSpi` — ten ostatni tworzy pełnego providera JCA (~9 tys. metod); `BcKeyStoreSpi$Version1` używany wyłącznie w testach jako wzorzec |
+| `ple.bc.math.ec.rfc8032` (+ `ple.bc.math.raw`, `ple.bc.crypto.digests.SHA512Digest`, `ple.bc.util`) | `format` | Ed25519 — package signatures (ADR-0005) |
+| `ple.bc.cert`, `ple.bc.cert.bc`, `ple.bc.asn1.x500`, `ple.bc.asn1.x509`, `ple.bc.operator`, `ple.bc.operator.bc`, `ple.bc.crypto.util.PrivateKeyFactory` (bcpkix) | `pki` | CA and leaf certificates with SAN, SHA256withRSA signing |
+| `ple.bc.crypto.macs.HMac`, `ple.bc.crypto.digests.SHA1Digest`, `ple.bc.crypto.generators.PKCS12ParametersGenerator` | `pki` (`BksV1Store`) | editing `cacerts.bks` (BKS-V1) **without** `BcKeyStoreSpi` — the latter creates a full JCA provider (~9k methods); `BcKeyStoreSpi$Version1` is used only in tests as a reference |
 
-Wszystko jest wywoływane bezpośrednio (bez refleksji i bez providera JCA), więc R8 sam wycina resztę.
-`BcKeyStoreSpi$Version1` (tylko testy) wymaga właściwości systemowej **`ple.bc.bks.enable_v1=true`** (nazwa po
-relokacji — relokator przepisuje też stałe tekstowe). `net.ple.pki.BksV1Store` jej nie potrzebuje.
+Everything is called directly (no reflection and no JCA provider), so R8 strips the rest by itself.
+`BcKeyStoreSpi$Version1` (tests only) requires the system property **`ple.bc.bks.enable_v1=true`** (the name after
+relocation — the relocator rewrites string constants too). `net.ple.pki.BksV1Store` does not need it.
 
-## Aktualizacja
+## Updating
 
-Zmień `bouncycastle` w `gradle/libs.versions.toml`, uruchom `./gradlew :format:check` (wektory RFC 8032 +
-test relokacji) i zaktualizuj `docs/dependencies.md`. BC sygnalizuje wycofywanie BKS-V1 — sprawdź, czy
-`BcKeyStoreSpi$Version1` nadal istnieje.
+Change `bouncycastle` in `gradle/libs.versions.toml`, run `./gradlew :format:check` (RFC 8032 vectors +
+relocation test) and update `docs/dependencies.md`. BC signals that BKS-V1 is being deprecated — check that
+`BcKeyStoreSpi$Version1` still exists.
