@@ -28,3 +28,6 @@ signing.properties
 # Logs / dumps
 *.log
 *.hprof
+
+# Claude Code local state (agent worktrees, settings)
+.claude/
