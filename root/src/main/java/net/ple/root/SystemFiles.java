@@ -48,8 +48,12 @@ public final class SystemFiles {
         return MountTable.parse(r.isSuccess() ? r.stdoutText() : "");
     }
 
+    /**
+     * Existence check via {@code ls}: the Android 2.3 shell has no {@code [}/{@code test} (verified on API 10:
+     * "[: not found"), while toolbox {@code ls} exits non-zero for a missing path on every version.
+     */
     public boolean exists(String path) throws RootShellException {
-        return shell.run("[ -e " + Shell.quote(path) + " ]", TIMEOUT).isSuccess();
+        return shell.run("ls -d " + Shell.quote(path) + " >/dev/null 2>&1", TIMEOUT).isSuccess();
     }
 
     /** Reads a file as root. */
