@@ -52,6 +52,7 @@ public final class BksV1Store {
     private static final int MAX_SALT = 1024;
     private static final int MAX_BLOCK = 1024 * 1024;
     private static final int MAX_ENTRIES = 10000;
+    private static final int MAX_ITERATIONS = 100000;
 
     private final byte[] salt;
     private final int iterationCount;
@@ -82,7 +83,8 @@ public final class BksV1Store {
             byte[] salt = new byte[saltLen];
             in.readFully(salt);
             int iterations = in.readInt();
-            if (iterations < 1) {
+            // BC writes 1024..2047; the cap stops a corrupted header from making key derivation run for minutes.
+            if (iterations < 1 || iterations > MAX_ITERATIONS) {
                 throw new PkiException("BKS iteration count out of range: " + iterations);
             }
             int entriesStart = 4 + 4 + saltLen + 4;
@@ -126,7 +128,7 @@ public final class BksV1Store {
                 }
                 byte[] raw = new byte[pin.position() - start];
                 System.arraycopy(data, start, raw, 0, raw.length);
-                entries.add(new Entry(type, alias, der, raw));
+                entries.add(new Entry(alias, der, raw));
             }
             int entriesEnd = pin.position(); // includes the end byte
             byte[] mac = new byte[20];
@@ -209,7 +211,7 @@ public final class BksV1Store {
             out.writeInt(der.length);
             out.write(der);
             out.flush();
-            entries.add(new Entry(TYPE_CERTIFICATE, alias, der, buf.toByteArray()));
+            entries.add(new Entry(alias, der, buf.toByteArray()));
         } catch (IOException e) {
             throw new IllegalStateException("In-memory write failed: " + e);
         }
@@ -307,13 +309,11 @@ public final class BksV1Store {
 
     /** One entry; {@code raw} is its exact serialisation from type byte to end of payload. */
     private static final class Entry {
-        final int type;
         final String alias;
         final byte[] certificateDer;
         final byte[] raw;
 
-        Entry(int type, String alias, byte[] certificateDer, byte[] raw) {
-            this.type = type;
+        Entry(String alias, byte[] certificateDer, byte[] raw) {
             this.alias = alias;
             this.certificateDer = certificateDer;
             this.raw = raw;

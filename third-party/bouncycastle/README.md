@@ -29,12 +29,12 @@ Licencja BC (MIT) jest dołączona jako `META-INF/LICENSE-bouncycastle.txt`.
 | Pakiet | Moduł P:Le | Po co |
 |---|---|---|
 | `ple.bc.math.ec.rfc8032` (+ `ple.bc.math.raw`, `ple.bc.crypto.digests.SHA512Digest`, `ple.bc.util`) | `format` | Ed25519 — podpisy paczek (ADR-0005) |
-| `ple.bc.cert`, `ple.bc.asn1.x509`, `ple.bc.operator` (bcpkix) | `pki` (Faza 2) | CA i certyfikaty leaf z SAN |
-| `ple.bc.jcajce.provider.keystore.bc.BcKeyStoreSpi$Version1` | `pki`/`root` (Faza 2) | zapis `cacerts.bks` w formacie BKS-V1 |
+| `ple.bc.cert`, `ple.bc.cert.bc`, `ple.bc.asn1.x500`, `ple.bc.asn1.x509`, `ple.bc.operator`, `ple.bc.operator.bc`, `ple.bc.crypto.util.PrivateKeyFactory` (bcpkix) | `pki` | CA i certyfikaty leaf z SAN, podpis SHA256withRSA |
+| `ple.bc.crypto.macs.HMac`, `ple.bc.crypto.digests.SHA1Digest`, `ple.bc.crypto.generators.PKCS12ParametersGenerator` | `pki` (`BksV1Store`) | edycja `cacerts.bks` (BKS-V1) **bez** `BcKeyStoreSpi` — ten ostatni tworzy pełnego providera JCA (~9 tys. metod); `BcKeyStoreSpi$Version1` używany wyłącznie w testach jako wzorzec |
 
 Wszystko jest wywoływane bezpośrednio (bez refleksji i bez providera JCA), więc R8 sam wycina resztę.
-BKS-V1 wymaga właściwości systemowej **`ple.bc.bks.enable_v1=true`** (nazwa po relokacji — relokator przepisuje
-też stałe tekstowe).
+`BcKeyStoreSpi$Version1` (tylko testy) wymaga właściwości systemowej **`ple.bc.bks.enable_v1=true`** (nazwa po
+relokacji — relokator przepisuje też stałe tekstowe). `net.ple.pki.BksV1Store` jej nie potrzebuje.
 
 ## Aktualizacja
 
