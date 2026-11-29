@@ -276,6 +276,45 @@ Gwarancje planu:
 - Brak konfliktów przechwytywania (ADR-0009).
 - Kolejność akcji: instalacja/włączenie w porządku topologicznym (zależności najpierw), wyłączenie/odinstalowanie
   w odwrotnym.
-- Wyłączenie/odinstalowanie paczki, od której zależą włączone paczki: bez kaskady → odmowa z listą zależnych;
-  z kaskadą → plan obejmuje wyłączenie zależnych.
+- Wyłączenie/odinstalowanie paczki, od której zależą włączone paczki: bez kaskady → odmowa z listą **wszystkich**
+  (także pośrednio) zależnych; z kaskadą → plan wyłącza zależne, a gdy wszyscy dotychczasowi dostawcy zależności
+  są odinstalowywani — odinstalowuje je. Zależny, którego zależność spełnia inny włączony dostawca (np. ta sama
+  nazwa wirtualna), nie jest ruszany.
 - Determinizm: ten sam stan wejścia → ten sam plan (remisy rozstrzygane leksykograficznie po `id`).
+
+### 6.1. Szczegóły semantyki (implementacja referencyjna)
+
+- Zależność bez `version` akceptuje każdą wersję, **także prerelease**.
+- Zainstalowana wersja spełniająca zależność jest zachowywana (brak niezamówionych aktualizacji); wyłączona,
+  spełniająca — jest włączana, zanim resolver sięgnie po nowszą z repozytorium. Automatycznych obniżeń wersji
+  nie ma (tylko instalacja z pliku).
+- Wirtualne: najpierw włączony dostawca (nic nie zmienia), potem zainstalowany wyłączony (włączenie), potem
+  dostępni — wg najwyższej wersji, remis po `id`. Wybór spośród > 1 kandydata daje ostrzeżenie.
+- `conflicts`, cykle i konflikty przechwytywania dotyczą tylko **włączonych** paczek (wyłączona paczka nie działa).
+- Paczki, które zostają włączone i niezmienione, nie są ponownie filtrowane ani rozwiązywane: jeśli zmiana je
+  psuje, odmowa (`has-dependents`/`breaks-dependent`) albo — z kaskadą — ich wyłączenie.
+- `updateAll` jest „best effort": paczka, której nie da się zaktualizować bez psucia innych, zostaje
+  (ostrzeżenie `update-held-back`). Pojedyncze `update` w takiej sytuacji kończy się odmową z przyczyną.
+- Przeszukiwanie z nawrotami ma limit kroków (domyślnie 10 000) → `resolution-too-complex`.
+
+### 6.2. Kody odmów i ostrzeżeń resolvera
+
+| Kod | Rodzaj | Znaczenie |
+|---|---|---|
+| `unsatisfiable-dependency` | odmowa | brak wersji/dostawcy spełniającego zależność lub żądanie |
+| `no-compatible-version` | odmowa | wersje istnieją, ale filtr urządzenia odrzucił wszystkie (powody w łańcuchu) |
+| `dependency-cycle` | odmowa | cykl zależności w docelowym zbiorze włączonych |
+| `conflict` | odmowa | `conflicts` między włączonymi paczkami |
+| `intercept-conflict` | odmowa | nakładające się przechwytywanie bez `extends` (ADR-0009) |
+| `has-dependents` | odmowa | wyłączenie/odinstalowanie zepsułoby włączone paczki (lista; kaskada pomaga) |
+| `breaks-dependent` | odmowa | zmiana wersji zepsułaby włączoną paczkę |
+| `not-installed` | odmowa | operacja na niezainstalowanej paczce |
+| `not-found` | odmowa | żadne repozytorium ani plik nie oferuje paczki |
+| `filtered` | odmowa | jawnie żądana wersja odrzucona przez filtr urządzenia |
+| `invalid-request` | odmowa | sprzeczne operacje na tym samym `id` |
+| `resolution-too-complex` | odmowa | przekroczony limit kroków |
+| `already-installed`, `already-enabled`, `already-disabled`, `up-to-date` | ostrzeżenie | nic do zrobienia |
+| `newer-version-incompatible` | ostrzeżenie | nowsza wersja pominięta przez filtr (np. `minSdk`) |
+| `update-held-back` | ostrzeżenie | `updateAll` nie mógł zaktualizować paczki |
+| `virtual-provider-chosen` | ostrzeżenie | wybrano jednego z kilku dostawców nazwy wirtualnej |
+| `cascade-disabled`, `cascade-removed` | ostrzeżenie | paczka wyłączona/odinstalowana przez kaskadę |
