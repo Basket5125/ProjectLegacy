@@ -47,15 +47,3 @@ Silnik działa jako uid aplikacji i nie może bindować portów < 1024.
 - `app_process` z `CLASSPATH` działa od Androida 1.x; na 5.x+ może wymagać `/system/bin/app_process32`
   w zależności od ABI — wykrywane przy starcie.
 - E2E na emulatorach testuje tryb forwardera; tryb iptables — na Galaxy S4 (jeśli ma NAT) i w testach jednostkowych.
-
-## Uzupełnienia z implementacji (fork E)
-
-- **Wątpliwość do p. 2:** dla pakietów generowanych lokalnie (łańcuch `OUTPUT`) `REDIRECT` zamienia adres docelowy
-  na `127.0.0.1`, nie zachowuje `127.80.x.y`. Silnik dlatego nasłuchuje **też** na `127.0.0.1:18443/18080`; przy
-  iptables rozpoznanie hosta działa wtedy tylko przez SNI. Do sprawdzenia na Galaxy S4; jeśli się potwierdzi —
-  moduł `root` powinien użyć `DNAT --to-destination <ten sam 127.80.x.y>:18443` zamiast `REDIRECT`.
-- **Protokół forwardera** (stdin/stdout, jedna odpowiedź na linię): `LISTEN <ip> <port> <targetPort>`,
-  `UNLISTEN <ip> <port>`, `PING`, `QUIT`; odpowiedzi `OK …` / `ERR …`; pierwsza linia `OK ready`.
-- **SELinux na emulatorach API 19+:** testowe su (ADR-0012) zostawia procesowi kontekst `untrusted_app`, który
-  nie może bindować portów < 1024 ani zapisywać `/system`. `scripts/e2e.sh` wykonuje `setenforce 0` **tylko na
-  emulatorze** (`ro.kernel.qemu=1`). Prawdziwe SuperSU/Magisk uruchamiają su w kontekście uprzywilejowanym.
