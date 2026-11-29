@@ -61,7 +61,26 @@ if [[ -n $AVD ]]; then
   SERIAL=emulator-$PORT
 fi
 ADB="adb -s $SERIAL"
-sh_() { $ADB shell "$@" </dev/null | tr -d '\r'; }
+# Runs a command with a time limit (macOS has no timeout(1)); returns 124 on timeout.
+with_timeout() {
+  local secs=$1; shift
+  "$@" &
+  local pid=$!
+  ( sleep "$secs"; kill "$pid" 2>/dev/null ) &
+  local watcher=$!
+  local rc=0
+  wait "$pid" || rc=$?
+  kill "$watcher" 2>/dev/null || true
+  wait "$watcher" 2>/dev/null || true
+  if (( rc == 143 )); then
+    echo "TIMEOUT after ${secs}s: $*" >&2
+    return 124
+  fi
+  return $rc
+}
+# Every remote shell command is bounded, so no step can hang the run.
+SH_TIMEOUT=${SH_TIMEOUT:-120}
+sh_() { with_timeout "$SH_TIMEOUT" $ADB shell "$@" </dev/null | tr -d '\r'; }
 
 cleanup() {
   if [[ $STARTED_EMU == 1 && $KEEP == 0 ]]; then
@@ -91,14 +110,27 @@ if [[ -n $AVD ]]; then
   $ADB root >/dev/null; sleep 3; $ADB wait-for-device
   $ADB remount >/dev/null || fail "adb remount failed"
   $ADB push "$TEST_SU" /data/local/tmp/ple-test-su >/dev/null
+  # Write next to it and rename: a running daemon keeps the old binary busy ("text busy" on overwrite).
   sh_ 'ls /system/xbin/su.ple-orig >/dev/null 2>&1 || cat /system/xbin/su > /system/xbin/su.ple-orig
-       cat /data/local/tmp/ple-test-su > /system/xbin/su && chown 0.0 /system/xbin/su && chmod 6755 /system/xbin/su'
+       cat /data/local/tmp/ple-test-su > /system/xbin/su.ple-new && chown 0.0 /system/xbin/su.ple-new &&
+       chmod 6755 /system/xbin/su.ple-new && mv /system/xbin/su.ple-new /system/xbin/su'
   [[ $(sh_ /system/xbin/su -v) == "ple-test-su 2" ]] || fail "test su not installed"
   # API 18+: zygote drops the capability bounding set of apps, so setuid alone cannot give them root; the test su
   # then talks to this daemon (started here as root by adbd), like SuperSU's daemonsu.
-  # stdio redirected: adbd on 2.3 keeps the shell open while the daemon holds the pty.
-  sh_ '/system/xbin/su --daemon </dev/null >/data/local/tmp/ple-su-daemon.log 2>&1'
-  sh_ cat /data/local/tmp/ple-su-daemon.log | grep -q 'ple-test-su daemon' || fail "test su daemon did not start"
+  # adbd on 2.3 never ends this shell session while the daemon lives (it waits for the session's process group),
+  # so start it in the background on the host, poll for the daemon's log line, then drop the local adb client.
+  sh_ 'rm /data/local/tmp/ple-su-daemon.log' >/dev/null 2>&1 || true
+  $ADB shell '/system/xbin/su --daemon </dev/null >/data/local/tmp/ple-su-daemon.log 2>&1' </dev/null >/dev/null 2>&1 &
+  DAEMON_ADB=$!
+  deadline=$((SECONDS + 20))
+  until sh_ cat /data/local/tmp/ple-su-daemon.log 2>/dev/null | grep -q 'ple-test-su daemon'; do
+    if (( SECONDS >= deadline )); then
+      kill $DAEMON_ADB 2>/dev/null || true
+      fail "test su daemon did not start"
+    fi
+    sleep 1
+  done
+  kill $DAEMON_ADB 2>/dev/null || true
   # ADR-0013: the test su keeps the app's untrusted_app SELinux context, which may not bind ports < 1024 or write
   # /system. Emulator only (checked above); real SuperSU/Magisk run su in a privileged context.
   sh_ 'setenforce 0 2>/dev/null; true'
@@ -145,11 +177,11 @@ BASE_BKS=$(bks_hash)
 # Sends one action and waits for its PLE_TEST result line.
 control() {
   local action=$1; shift
-  $ADB logcat -c
+  with_timeout 30 $ADB logcat -c || true
   # logcat -c is not always effective (stale lines from a killed engine process survived it on API 22), so only a
   # result line that appears after the broadcast counts.
   local before
-  before=$($ADB logcat -d -s PLE_TEST:I | tr -d '\r' | grep -c "PLE_TEST result action=$action" || true)
+  before=$(with_timeout 30 $ADB logcat -d -s PLE_TEST:I | tr -d '\r' | grep -c "PLE_TEST result action=$action" || true)
   local out
   out=$(sh_ am broadcast -n "$RECEIVER" -a "net.ple.engine.test.$action" "$@")
   echo "$out" | grep -q 'result=1' || fail "engine test receiver did not accept $action (is the debug engine
@@ -157,7 +189,7 @@ installed and does it implement the contract in this script's header?) — am sa
   local deadline=$((SECONDS + STEP_TIMEOUT)) line
   while (( SECONDS < deadline )); do
     local all
-    all=$($ADB logcat -d -s PLE_TEST:I | tr -d '\r' | grep "PLE_TEST result action=$action" || true)
+    all=$(with_timeout 30 $ADB logcat -d -s PLE_TEST:I | tr -d '\r' | grep "PLE_TEST result action=$action" || true)
     line=$(echo "$all" | tail -1)
     if [[ -n $line && $(echo "$all" | grep -c .) -gt $before ]]; then
       echo "$line"
@@ -176,7 +208,7 @@ control STATUS
 
 # --- 4. the old app ---------------------------------------------------------------------------------------------
 step "old client"
-$ADB logcat -c
+with_timeout 30 $ADB logcat -c || true
 sh_ am force-stop "$CLIENT_PKG" 2>/dev/null || true   # no force-stop on API 10; the reinstall above killed it
 sh_ am start -n "$CLIENT_PKG/.OldClientActivity" >/dev/null
 # Only lines of THIS client process count: stale lines from earlier runs can survive logcat -c.
@@ -189,7 +221,7 @@ done
 [[ -n $CLIENT_PID ]] || fail "old client process did not start"
 deadline=$((SECONDS + 90)); LOG=""
 while (( SECONDS < deadline )); do
-  LOG=$($ADB logcat -d -s PLE_E2E:I | tr -d '\r' | grep -E "\( *$CLIENT_PID\)" || true)
+  LOG=$(with_timeout 30 $ADB logcat -d -s PLE_E2E:I | tr -d '\r' | grep -E "\( *$CLIENT_PID\)" || true)
   [[ $LOG == *"PLE_E2E done"* ]] && break
   sleep 2
 done

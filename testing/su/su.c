@@ -174,6 +174,13 @@ static int run_daemon(void) {
         return 0;
     }
     setsid();
+    /* Fully detach: close every inherited descriptor except the listening socket, so adbd (2.3 waits for the
+     * session's pty) and callers never see this process as holding their streams. */
+    for (int fd = 3; fd < 1024; fd++) {
+        if (fd != s) {
+            close(fd);
+        }
+    }
     signal(SIGCHLD, SIG_IGN); /* auto-reap the per-request children */
     signal(SIGPIPE, SIG_IGN);
     int devnull = open("/dev/null", O_RDWR);
