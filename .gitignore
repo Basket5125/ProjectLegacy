@@ -24,6 +24,12 @@ out/
 !**/src/test/resources/**/*.pem
 keys/
 signing.properties
+# Exception (ADR-0012 §3): the E2E test key pair is committed on purpose. It is trusted only by debug builds and
+# protects nothing. No other file in testing/keys/ may be committed.
+!testing/keys/
+testing/keys/*
+!testing/keys/e2e.key
+!testing/keys/e2e.pub
 
 # Logs / dumps
 *.log
