@@ -9,6 +9,7 @@ android {
 
     defaultConfig {
         minSdk = libs.versions.android.minSdk.get().toInt() // ADR-0001
+        consumerProguardFiles("consumer-rules.pro")
     }
 
     compileOptions {

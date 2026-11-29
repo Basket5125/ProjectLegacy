@@ -1,0 +1,233 @@
+package net.ple.engine.tweak;
+
+import dalvik.system.DexClassLoader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import net.ple.engine.core.route.Route;
+import net.ple.engine.core.route.TweakRouter;
+import net.ple.engine.log.EngineLogImpl;
+import net.ple.engine.net.UpstreamStack;
+import net.ple.engine.state.JsonFiles;
+import net.ple.engine.state.StringMapFile;
+import net.ple.format.manifest.InterceptRule;
+import net.ple.format.manifest.Manifest;
+import net.ple.format.manifest.ManifestParseResult;
+import net.ple.format.manifest.ManifestParser;
+import net.ple.format.pkg.PackageContents;
+import net.ple.format.pkg.PackageReadResult;
+import net.ple.format.pkg.PackageReader;
+import net.ple.format.sign.TrustStore;
+import net.ple.format.verify.PackageVerifier;
+import net.ple.format.verify.VerificationReport;
+import net.ple.sdk.Tweak;
+
+/**
+ * Installed tweak packages on disk and their loading (prompt §7). Layout under {@code files/ple}:
+ * <pre>
+ *   tweaks/&lt;id&gt;/code.jar        verified .ple (a zip with classes.dex; loaded by DexClassLoader)
+ *   tweaks/&lt;id&gt;/manifest.json   extracted manifest
+ *   tweaks/&lt;id&gt;/assets/...      extracted assets
+ *   tweakdata/&lt;id&gt;/settings.json, secrets.json, storage.json
+ * </pre>
+ * Every file is re-hashed against CHECKSUMS while it is extracted ({@link PackageContents#extract}).
+ */
+public final class TweakManager {
+
+    /** A tweak running in the engine. */
+    public static final class Loaded {
+        public final Manifest manifest;
+        public final Tweak tweak;
+        public final List<Route> routes;
+        public final Set<String> extendsIds;
+
+        Loaded(Manifest manifest, Tweak tweak, List<Route> routes, Set<String> extendsIds) {
+            this.manifest = manifest;
+            this.tweak = tweak;
+            this.routes = routes;
+            this.extendsIds = extendsIds;
+        }
+    }
+
+    private final File root;
+    private final File dexOptDir;
+    private final EngineLogImpl log;
+    private final UpstreamStack upstream;
+
+    public TweakManager(File root, File dexOptDir, UpstreamStack upstream, EngineLogImpl log) {
+        this.root = root;
+        this.dexOptDir = dexOptDir;
+        this.upstream = upstream;
+        this.log = log;
+    }
+
+    public VerificationReport verify(File ple, TrustStore trust) throws IOException {
+        return PackageVerifier.verify(ple, trust);
+    }
+
+    private File packageDir(String id) {
+        return new File(new File(root, "tweaks"), id);
+    }
+
+    private File dataDir(String id) {
+        return new File(new File(root, "tweakdata"), id);
+    }
+
+    /** Stores a verified package, replacing a previous version. */
+    public void store(File ple, Manifest manifest) throws IOException {
+        File dir = packageDir(manifest.id());
+        File staging = new File(dir.getPath() + ".new");
+        deleteTree(staging);
+        if (!staging.mkdirs()) {
+            throw new IOException("Cannot create " + staging);
+        }
+        copy(ple, new File(staging, "code.jar"));
+        PackageReadResult r = PackageReader.read(ple);
+        if (!r.isOk()) {
+            throw new IOException("package became unreadable: " + r.issues());
+        }
+        PackageContents c = r.contents();
+        try {
+            for (String path : c.files()) {
+                if (path.equals("manifest.json") || path.startsWith("assets/") || path.equals("icon.png")) {
+                    File out = new File(staging, path);
+                    File parent = out.getParentFile();
+                    if (!parent.isDirectory() && !parent.mkdirs()) {
+                        throw new IOException("Cannot create " + parent);
+                    }
+                    OutputStream o = new FileOutputStream(out);
+                    try {
+                        c.extract(path, o);
+                    } finally {
+                        o.close();
+                    }
+                }
+            }
+        } catch (net.ple.format.FormatException e) {
+            throw new IOException("extract failed: " + e.getMessage(), e);
+        } finally {
+            c.close();
+        }
+        deleteTree(dir);
+        if (!staging.renameTo(dir)) {
+            throw new IOException("Cannot move " + staging + " to " + dir);
+        }
+    }
+
+    /** Manifest of an installed package, or {@code null} if missing/corrupt. */
+    public Manifest manifest(String id) {
+        File f = new File(packageDir(id), "manifest.json");
+        if (!f.isFile()) {
+            return null;
+        }
+        try {
+            ManifestParseResult r = ManifestParser.parse(JsonFiles.readAll(f));
+            return r.manifest();
+        } catch (IOException e) {
+            log.warn("engine", "cannot read manifest of " + id, e);
+            return null;
+        }
+    }
+
+    public void delete(String id) {
+        deleteTree(packageDir(id));
+        deleteTree(dataDir(id));
+        for (File f : listOrEmpty(dexOptDir)) {
+            if (f.getName().startsWith(id + "-")) {
+                f.delete();
+            }
+        }
+    }
+
+    /** Loads the tweak's dex, calls onLoad and onEnable, and collects its routes. */
+    public Loaded load(Manifest m) throws Exception {
+        File code = new File(packageDir(m.id()), "code.jar");
+        File opt = new File(dexOptDir, m.id() + "-" + m.version());
+        if (!opt.isDirectory() && !opt.mkdirs()) {
+            throw new IOException("Cannot create " + opt);
+        }
+        ClassLoader parent = new SdkOnlyClassLoader(TweakManager.class.getClassLoader());
+        DexClassLoader loader = new DexClassLoader(code.getPath(), opt.getPath(), null, parent);
+        Class<?> cls = loader.loadClass(m.entryPoint());
+        if (!Tweak.class.isAssignableFrom(cls)) {
+            throw new IllegalStateException(m.entryPoint() + " does not implement net.ple.sdk.Tweak");
+        }
+        Tweak tweak = (Tweak) cls.newInstance();
+        File data = dataDir(m.id());
+        TweakRouter router = new TweakRouter(m.id(), m.intercept());
+        TweakContextImpl ctx = new TweakContextImpl(m, router, new StringMapFile(new File(data, "settings.json")),
+                new StringMapFile(new File(data, "secrets.json")), new StringMapFile(new File(data, "storage.json")),
+                upstream, log);
+        tweak.onLoad(ctx);
+        tweak.onEnable();
+        Set<String> extendsIds = new HashSet<String>();
+        for (InterceptRule r : m.intercept()) {
+            if (r.extendsId() != null) {
+                extendsIds.add(r.extendsId());
+            }
+        }
+        List<Route> routes = router.routes();
+        log.info(m.id(), "loaded " + m + " with " + routes.size() + " route(s)");
+        return new Loaded(m, tweak, routes, Collections.unmodifiableSet(extendsIds));
+    }
+
+    /** onDisable + onUnload; failures are logged, never thrown (disable must always succeed). */
+    public void unload(Loaded t) {
+        try {
+            t.tweak.onDisable();
+        } catch (Throwable e) {
+            log.warn(t.manifest.id(), "onDisable failed", e);
+        }
+        try {
+            t.tweak.onUnload();
+        } catch (Throwable e) {
+            log.warn(t.manifest.id(), "onUnload failed", e);
+        }
+    }
+
+    private static void copy(File from, File to) throws IOException {
+        InputStream in = new FileInputStream(from);
+        try {
+            OutputStream out = new FileOutputStream(to);
+            try {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) >= 0) {
+                    out.write(buf, 0, n);
+                }
+            } finally {
+                out.close();
+            }
+        } finally {
+            in.close();
+        }
+    }
+
+    private static List<File> listOrEmpty(File dir) {
+        File[] files = dir.listFiles();
+        List<File> out = new ArrayList<File>();
+        if (files != null) {
+            Collections.addAll(out, files);
+        }
+        return out;
+    }
+
+    static void deleteTree(File f) {
+        if (f.isDirectory()) {
+            for (File c : listOrEmpty(f)) {
+                deleteTree(c);
+            }
+        }
+        if (f.exists() && !f.delete()) {
+            f.deleteOnExit();
+        }
+    }
+}
