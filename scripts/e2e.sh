@@ -18,7 +18,8 @@
 #             net.ple.engine.test.DISABLE        --es id <tweak id>
 #             net.ple.engine.test.UNINSTALL      --es id <tweak id>
 #             net.ple.engine.test.STATUS
-#   The receiver only accepts the request (broadcast result code 0 = accepted). The outcome is logged
+#   The receiver only accepts the request: setResultCode(1) + setResultData("accepted") (am prints result=1;
+#   result=0 means no receiver handled it — default code of an unanswered broadcast). The outcome is logged
 #   asynchronously, exactly one line per request, logcat tag PLE_TEST, priority I (ok) or E (error):
 #       PLE_TEST result action=<ACTION> id=<id or -> status=<ok|error> message=<free text, single line>
 #   STATUS additionally logs:  PLE_TEST status capability=<id> state=<AVAILABLE|NEEDS_SETUP|UNSUPPORTED|ACTIVE>
@@ -135,7 +136,7 @@ control() {
   $ADB logcat -c
   local out
   out=$(sh_ am broadcast -n "$RECEIVER" -a "net.ple.engine.test.$action" "$@")
-  echo "$out" | grep -q 'result=0' || fail "engine test receiver did not accept $action (is the debug engine
+  echo "$out" | grep -q 'result=1' || fail "engine test receiver did not accept $action (is the debug engine
 installed and does it implement the contract in this script's header?) — am said: $out"
   local deadline=$((SECONDS + STEP_TIMEOUT)) line
   while (( SECONDS < deadline )); do
