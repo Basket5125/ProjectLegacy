@@ -22,6 +22,8 @@ out/
 *.p12
 *.pem
 !**/src/test/resources/**/*.pem
+# Public Mozilla CA bundle for upstream trust (ADR-0004) — public certificates only.
+!engine-core/src/main/resources/net/ple/engine/core/upstream/cacert.pem
 keys/
 signing.properties
 # Exception (ADR-0012 §3): the E2E test key pair is committed on purpose. It is trusted only by debug builds and
