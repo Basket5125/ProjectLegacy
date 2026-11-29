@@ -7,11 +7,12 @@ plugins {
 dependencies {
     api(project(":sdk"))
     api(project(":format"))
+    // Upstream HTTP client (ADR-0004): last OkHttp line supporting API 9, with its Okio.
+    api(libs.okhttp)
+    implementation(libs.okio)
 
-    // Test-only: throwaway CA/leaf generation and an OkHttp 3.12 client like the upstream one.
+    // Test-only: throwaway CA/leaf generation.
     testImplementation(project(":third-party:bouncycastle"))
-    testImplementation(libs.okhttp)
-    testImplementation(libs.okio)
 }
 
 tasks.named<Test>("test") {
@@ -19,4 +20,6 @@ tasks.named<Test>("test") {
     val security = file("src/test/resources/legacy-tls.java.security")
     systemProperty("java.security.properties", security.absolutePath)
     inputs.file(security).withPropertyName("legacyTlsSecurity")
+    // Optional live-network tests (DoH/UDP against public resolvers): -Pple.liveNet=true
+    systemProperty("ple.liveNet", (project.findProperty("ple.liveNet") ?: "false").toString())
 }
