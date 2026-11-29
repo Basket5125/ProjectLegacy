@@ -15,9 +15,18 @@ import org.junit.jupiter.params.provider.ValueSource;
 class IptablesTest {
 
     @ParameterizedTest
-    @ValueSource(strings = {"ple10", "ple16"})
+    @ValueSource(strings = {"ple10", "ple16", "ple19", "ple22"})
     void emulatorKernelsWithoutNatAreDetected(String avd) throws Exception {
+        // Captured 2026-11-29: none of the x86 emulator kernels (API 10/16/19/22) has the nat table.
         assertEquals(Iptables.Support.NO_NAT, Iptables.classify(Captures.result(avd + "-nat-L-OUTPUT")));
+    }
+
+    @Test
+    void iptables137LacksCheckAndListRulesFlags() throws Exception {
+        // Android 2.3 ships iptables 1.3.7: -C and -S are unknown, hence the -L parsing approach.
+        assertTrue(Captures.text("ple10-version").contains("v1.3.7"));
+        assertTrue(Captures.text("ple10-nat-C-missing").contains("Unknown arg `-C'"));
+        assertTrue(Captures.text("ple10-nat-S").contains("Unknown arg `-S'"));
     }
 
     @Test
