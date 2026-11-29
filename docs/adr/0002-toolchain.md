@@ -1,88 +1,87 @@
 # ADR-0002: Toolchain — AGP 9.5.3, Gradle 9.6.0, JDK 17
 
-- **Status:** przyjęty
-- **Data:** 2026-11-29
-- **Faza:** 0
+- **Status:** accepted
+- **Date:** 2026-11-29
+- **Phase:** 0
 
-## Kontekst
+## Context
 
-Potrzebujemy przypiętego toolchainu, który **faktycznie** buduje APK z `minSdk 9` działający na
-Dalviku 2.3. Dokumentacja AGP nie podaje dolnej granicy `minSdk` — nie da się tego rozstrzygnąć
-na papierze, więc zrobiliśmy spike z trzema kandydatami:
+We need a pinned toolchain that **actually** builds an APK with `minSdk 9` that runs on Dalvik 2.3.
+The AGP documentation gives no lower bound for `minSdk` — this cannot be settled on paper, so we ran a spike
+with three candidates:
 
-- A: najnowszy stabilny AGP 9.x (9.5.3) + minimalny wymagany Gradle (9.6.0),
-- B: ostatni AGP 8.x (8.13.2) + Gradle 8.14.8,
-- C: AGP 7.4.2 + Gradle 7.5.1 (rezerwa; niesprawdzany, bo A przeszedł).
+- A: latest stable AGP 9.x (9.5.3) + minimum required Gradle (9.6.0),
+- B: last AGP 8.x (8.13.2) + Gradle 8.14.8,
+- C: AGP 7.4.2 + Gradle 7.5.1 (reserve; not checked because A passed).
 
-Kryteria dla każdego kandydata: build debug i release (R8), DEX w wersji `035`, podpis v1 (JAR),
-instalacja i start na emulatorach API 10/16/19/22, lint blokujący wywołanie API 11+ bez guarda,
-brak klas Kotlina w APK.
+Criteria for each candidate: debug and release (R8) build, DEX version `035`, v1 (JAR) signature,
+install and start on emulators API 10/16/19/22, lint blocking an unguarded API 11+ call,
+no Kotlin classes in the APK.
 
-## Decyzja
+## Decision
 
-| Element | Wersja |
+| Item | Version |
 |---|---|
 | Android Gradle Plugin | **9.5.3** |
-| Gradle (wrapper, z `distributionSha256Sum`) | **9.6.0** |
-| JDK dla daemona Gradle i kompilacji | **17** (`gradle/gradle-daemon-jvm.properties`) |
+| Gradle (wrapper, with `distributionSha256Sum`) | **9.6.0** |
+| JDK for the Gradle daemon and compilation | **17** (`gradle/gradle-daemon-jvm.properties`) |
 | compileSdk / build-tools | 34 / 36.0.0 |
 | minSdk / targetSdk | 9 / 22 (ADR-0001) |
-| animal-sniffer (moduły czysto javowe) | `ru.vyarus.animalsniffer` 2.0.1 + `android-api-level-9:2.3.1_r2` |
-| Testy JVM | JUnit 6.1.3 (Jupiter); JUnit 4.13.2 dostępny przez vintage engine |
-| Gradle build scripts | Kotlin DSL (tylko build — kod aplikacji w Javie) |
+| animal-sniffer (pure-Java modules) | `ru.vyarus.animalsniffer` 2.0.1 + `android-api-level-9:2.3.1_r2` |
+| JVM tests | JUnit 6.1.3 (Jupiter); JUnit 4.13.2 available via the vintage engine |
+| Gradle build scripts | Kotlin DSL (build only — app code is Java) |
 
-Ustawienia wynikające ze spike'u:
+Settings resulting from the spike:
 
-1. `NewApi`/`InlinedApi` mają severity **`fatal`**, nie `error` — `lintVital` przy
-   `assembleRelease` przerywa build wyłącznie na problemach `fatal`. CI uruchamia pełne `lint`.
-2. `kotlin.stdlib.default.dependency=false` — AGP 9 domyślnie dodaje `kotlin-stdlib`
-   (12 372 metody w debug APK). Ta flaga usuwa zależność bez ostrzeżeń
-   (alternatywa `android.builtInKotlin=false` jest oznaczona jako przestarzała).
-3. `ExpiredTargetSdkVersion`/`OldTargetApi` wyłączone — P:Le nie jest dystrybuowany przez
-   Google Play, a target 22 jest założeniem projektu.
-4. Animal-sniffer ignoruje `java.lang.Throwable`: try-with-resources odwołuje się do
-   `Throwable.addSuppressed` (API 19), ale D8 przepisuje to wywołanie dla `min-api < 19`
-   (zweryfikowane na API 10). Bezpośrednie wywołania metod `Throwable` z API 19 są zakazane
-   w code review.
+1. `NewApi`/`InlinedApi` have severity **`fatal`**, not `error` — `lintVital` during
+   `assembleRelease` aborts the build only on `fatal` issues. CI runs the full `lint`.
+2. `kotlin.stdlib.default.dependency=false` — AGP 9 adds `kotlin-stdlib` by default
+   (12,372 methods in the debug APK). This flag removes the dependency without warnings
+   (the alternative `android.builtInKotlin=false` is marked as deprecated).
+3. `ExpiredTargetSdkVersion`/`OldTargetApi` disabled — P:Le is not distributed through
+   Google Play, and target 22 is a project premise.
+4. Animal-sniffer ignores `java.lang.Throwable`: try-with-resources references
+   `Throwable.addSuppressed` (API 19), but D8 rewrites that call for `min-api < 19`
+   (verified on API 10). Direct calls to API-19 `Throwable` methods are forbidden
+   in code review.
 
-## Rozważane alternatywy
+## Alternatives considered
 
-| Opcja | Wynik spike'u | Powód odrzucenia |
+| Option | Spike result | Reason for rejection |
 |---|---|---|
-| AGP 8.13.2 + Gradle 8.14.8 | przechodzi na API 10 (nie testowano 16/19/22) | starsza linia, bez zysku; zostaje jako fallback |
-| AGP 7.4.2 + Gradle 7.5.1 | niesprawdzany | niepotrzebny |
-| Ant + stare build-tools | — | brak R8/D8, brak wsparcia, trudne CI |
+| AGP 8.13.2 + Gradle 8.14.8 | passes on API 10 (16/19/22 not tested) | older line, no gain; kept as a fallback |
+| AGP 7.4.2 + Gradle 7.5.1 | not checked | not needed |
+| Ant + old build-tools | — | no R8/D8, no support, hard CI |
 
-## Konsekwencje
+## Consequences
 
-- AGP nie zgłasza żadnych ostrzeżeń ani deprecjacji związanych z `minSdk 9`. Ryzyko, że przyszły
-  AGP podniesie dolną granicę, istnieje — **aktualizacja AGP wymaga powtórzenia spike'u**
-  (smoke na API 10 + Xperia Arc S).
-- AGP 9 podpisuje schematami v1+v2; urządzenia API < 24 weryfikują v1.
-- Animal-sniffer 2.0.1 używa API Gradle oznaczonego jako przestarzałe
-  (`ReportingExtension.file(String)`); zadziała na Gradle 9.x, zablokuje przejście na Gradle 10.
-  Do obserwacji: nowa wersja pluginu albo własne zadanie sprawdzające sygnatury.
-- Na tym Macu domyślne `JAVA_HOME` wskazuje JDK 26 — daemon wybiera JDK 17 sam
-  (kryteria daemon JVM); w CI JDK 17 instaluje `actions/setup-java`.
+- AGP reports no warnings or deprecations related to `minSdk 9`. There is a risk that a future AGP raises the
+  lower bound — **an AGP upgrade requires repeating the spike** (smoke on API 10 + Xperia Arc S).
+- AGP 9 signs with schemes v1+v2; devices with API < 24 verify v1.
+- Animal-sniffer 2.0.1 uses Gradle API marked as deprecated
+  (`ReportingExtension.file(String)`); it works on Gradle 9.x but will block the move to Gradle 10.
+  To watch: a new plugin version or our own signature-checking task.
+- On this Mac the default `JAVA_HOME` points to JDK 26 — the daemon picks JDK 17 by itself
+  (daemon JVM criteria); in CI JDK 17 is installed by `actions/setup-java`.
 
-## Weryfikacja
+## Verification
 
-Spike (scratchpad sesji Fazy 0), wyniki kandydata A:
+Spike (Phase 0 session scratchpad), results of candidate A:
 
-| Sprawdzenie | Wynik |
+| Check | Result |
 |---|---|
 | assembleDebug / assembleRelease (R8) / lint | ✅ |
-| Nagłówek DEX | `dex\n035` |
+| DEX header | `dex\n035` |
 | `apksigner verify --min-sdk-version 9` | v1 ✅, v2 ✅ |
-| Start na API 10, 16, 19, 22 (debug i release) | ✅ (`PLE_SPIKE_OK`) |
-| `getActionBar()` / `new android.util.JsonReader` bez guarda | build przerwany ✅ |
-| Brak `kotlin/` w APK | ✅ (z flagą z p. 2) |
-| Java-library: lambda + try-with-resources po D8 na API 10 | ✅ |
-| animal-sniffer: `java.util.Base64`, `Objects.hashCode` | build przerwany ✅ |
+| Start on API 10, 16, 19, 22 (debug and release) | ✅ (`PLE_SPIKE_OK`) |
+| `getActionBar()` / `new android.util.JsonReader` without a guard | build aborted ✅ |
+| No `kotlin/` in the APK | ✅ (with the flag from item 2) |
+| Java library: lambda + try-with-resources after D8 on API 10 | ✅ |
+| animal-sniffer: `java.util.Base64`, `Objects.hashCode` | build aborted ✅ |
 
-Repozytorium (szkielet Fazy 0): `./gradlew build` zielony; release APK 20 metod / 15 KiB;
-start potwierdzony na fizycznym Sony Xperia Arc S (LT18i, 2.3.4, ARMv7):
+Repository (Phase 0 skeleton): `./gradlew build` green; release APK 20 methods / 15 KiB;
+start confirmed on a physical Sony Xperia Arc S (LT18i, 2.3.4, ARMv7):
 `PLE_SMOKE_OK sdk=10`, `Displayed net.ple.manager/.MainActivity: +222ms`.
-Emulatory API 10/16/19/22 — `scripts/emu-smoke.sh` (wynik w opisie commita Fazy 0).
+Emulators API 10/16/19/22 — `scripts/emu-smoke.sh` (result in the Phase 0 commit message).
 
-Niezweryfikowane: obrazy ARM na emulatorze (na hoście x86 tylko obrazy x86), AGP 8 na API 16–22.
+Unverified: ARM images on the emulator (only x86 images on an x86 host), AGP 8 on API 16–22.

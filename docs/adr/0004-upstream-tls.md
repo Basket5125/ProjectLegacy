@@ -1,86 +1,85 @@
-# ADR-0004: TLS dla połączeń upstream — OkHttp 3.12.13 + Conscrypt 2.5.3 + własny bundle CA
+# ADR-0004: TLS for upstream connections — OkHttp 3.12.13 + Conscrypt 2.5.3 + own CA bundle
 
-- **Status:** przyjęty
-- **Data:** 2026-11-29
-- **Faza:** 0 (implementacja w Fazie 2)
+- **Status:** accepted
+- **Date:** 2026-11-29
+- **Phase:** 0 (implementation in Phase 2)
 
-## Kontekst
+## Context
 
-Handlery tweaków łączą się z **aktualnymi** API (upstream). Dzisiejsze serwery wymagają
-TLS 1.2+ i nowych szyfrów, a ich certyfikaty często wiszą na ISRG Root X1 (Let's Encrypt).
+Tweak handlers connect to **current** APIs (upstream). Today's servers require
+TLS 1.2+ and new cipher suites, and their certificates often chain to ISRG Root X1 (Let's Encrypt).
 
-Zmierzone w spike'u Fazy 0 (emulatory x86 API 10/16/22 + Sony Xperia Arc S LT18i, 2.3.4, ARMv7):
+Measured in the Phase 0 spike (x86 emulators API 10/16/22 + Sony Xperia Arc S LT18i, 2.3.4, ARMv7):
 
-| Wariant | API 10 emu | LT18i (2.3.4) | API 16 | API 22 |
+| Variant | API 10 emu | LT18i (2.3.4) | API 16 | API 22 |
 |---|---|---|---|---|
-| TLS platformy (OkHttp, howsmyssl) | TLS 1.0, `TLS_RSA_WITH_AES_128_CBC_SHA` | TLS 1.0 | TLS 1.0 | TLS 1.2 ECDHE-GCM |
-| TLS platformy → serwer Let's Encrypt | ❌ `tlsv1 alert protocol version` | ❌ | ❌ | ✅ |
-| Systemowy magazyn CA — ISRG Root X1 | ❌ brak | ❌ brak | ❌ | ❌ |
-| **Conscrypt 2.5.3** | ❌ **SIGSEGV w `libconscrypt_jni.so`** (init BoringSSL, `pthread_once`) | ✅ **TLS 1.3** `TLS_CHACHA20_POLY1305_SHA256`; LE: TLS 1.2 ECDHE-RSA-AES128-GCM | ✅ TLS 1.3 | ✅ TLS 1.3 |
+| Platform TLS (OkHttp, howsmyssl) | TLS 1.0, `TLS_RSA_WITH_AES_128_CBC_SHA` | TLS 1.0 | TLS 1.0 | TLS 1.2 ECDHE-GCM |
+| Platform TLS → Let's Encrypt server | ❌ `tlsv1 alert protocol version` | ❌ | ❌ | ✅ |
+| System CA store — ISRG Root X1 | ❌ missing | ❌ missing | ❌ | ❌ |
+| **Conscrypt 2.5.3** | ❌ **SIGSEGV in `libconscrypt_jni.so`** (BoringSSL init, `pthread_once`) | ✅ **TLS 1.3** `TLS_CHACHA20_POLY1305_SHA256`; LE: TLS 1.2 ECDHE-RSA-AES128-GCM | ✅ TLS 1.3 | ✅ TLS 1.3 |
 
-Dalsze fakty:
+Further facts:
 
-- OkHttp 3.12.x to ostatnia gałąź dla API 9+ (3.13+ wymaga API 21). Ostatnie wydanie: 3.12.13.
-- `conscrypt-android` **2.5.3 to ostatnia wersja z `minSdk 9`** (2.6.x+ ma `minSdk 21`).
-  ABI w AAR: `armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64` — **brak `armeabi` (ARMv5)**.
-  `.so` ~1,3 MB na `armeabi-v7a`.
-- OkHttp 3.12 **nie** wybiera Conscrypt sam (platforma zostaje `AndroidPlatform`) — trzeba
-  podać `SSLContext` z providera Conscrypt.
-- Conscrypt 2.5.3 na Androidzie **nie dostarcza `TrustManagerFactory`** („PKIX implementation not found”).
-- Crash Conscrypt to sygnał natywny — **nie da się go złapać w Javie**.
-- Zegar fabrycznej Xperii stał na 1980-01-06 → walidacja ważności prawdziwych certyfikatów
-  nie przechodzi („not valid until …”). Na starych telefonach to częsty stan (padnięta bateria RTC,
-  brak NITZ).
+- OkHttp 3.12.x is the last branch for API 9+ (3.13+ requires API 21). Last release: 3.12.13.
+- `conscrypt-android` **2.5.3 is the last version with `minSdk 9`** (2.6.x+ has `minSdk 21`).
+  ABIs in the AAR: `armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64` — **no `armeabi` (ARMv5)**.
+  `.so` ~1.3 MB for `armeabi-v7a`.
+- OkHttp 3.12 does **not** pick Conscrypt by itself (the platform stays `AndroidPlatform`) — an
+  `SSLContext` from the Conscrypt provider must be passed in.
+- Conscrypt 2.5.3 on Android **does not provide a `TrustManagerFactory`** ("PKIX implementation not found").
+- A Conscrypt crash is a native signal — **it cannot be caught in Java**.
+- The factory Xperia's clock was set to 1980-01-06 → validity checks of real certificates
+  fail ("not valid until …"). On old phones this is a common state (dead RTC battery, no NITZ).
 
-## Decyzja
+## Decision
 
-1. **Klient upstream:** OkHttp **3.12.13** + Okio **1.15.0**.
-2. **Provider TLS:** `conscrypt-android` **2.5.3** (przypięty — wyższe wersje odpadają przez minSdk).
-   `SSLContext.getInstance("TLS", conscryptProvider)` przekazywany jawnie do
-   `OkHttpClient.Builder.sslSocketFactory(factory, trustManager)`. **Nie** instalujemy Conscrypt
-   jako globalnego providera (`insertProviderAt`) — nie zmieniamy zachowania reszty procesu.
-3. **Zaufanie:** własny `X509TrustManager` zbudowany z dołączonego **Mozilla CA bundle**
-   (curl.se, przypięty SHA-256, aktualizowany skryptem; MPL-2.0). Magazyn systemowy nie jest używany
-   dla upstream. Bundle parsowany raz i cache'owany (parse na LT18i: 386–640 ms).
-4. **Sonda Conscrypt w osobnym procesie:** przy pierwszym starcie (i po aktualizacji P:Le/systemu)
-   silnik uruchamia `:probe` (osobny proces), który ładuje Conscrypt i wykonuje lokalny handshake.
-   Wynik zapisywany trwale: `CONSCRYPT_OK` / `CONSCRYPT_CRASHED` / `CONSCRYPT_NO_ABI`.
-   Proces `:engine` ładuje Conscrypt **tylko** przy `CONSCRYPT_OK`.
-5. **Fallback, gdy Conscrypt niedostępny** (ARMv5, crash, brak ABI):
-   - API 20+ (TLS 1.2 w platformie) → TLS platformy + bundle CA;
-   - API 9–19 → upstream lokalny **wyłączony**; tweak działa tylko w **trybie zdalnym** (prompt §6.5),
-     jeśli manifest na to pozwala, inaczej capability „upstream” = `UNSUPPORTED` z powodem.
-   TLS 1.0 platformy **nie** jest akceptowanym fallbackiem.
-6. **Zegar systemowy:** jeśli czas urządzenia jest wcześniejszy niż data buildu P:Le, silnik
-   zgłasza capability-błąd „Ustaw datę i godzinę” zamiast mylącego błędu TLS. Nie wyłączamy
-   walidacji ważności certyfikatów.
-7. **Bez ALPN `h2`** po stronie upstream nie jest wymagane — OkHttp 3.12 sam negocjuje h2/http1.1;
-   ograniczenie do HTTP/1.1 dotyczy wyłącznie **lokalnego** serwera (prompt §5.3).
+1. **Upstream client:** OkHttp **3.12.13** + Okio **1.15.0**.
+2. **TLS provider:** `conscrypt-android` **2.5.3** (pinned — higher versions are ruled out by minSdk).
+   `SSLContext.getInstance("TLS", conscryptProvider)` passed explicitly to
+   `OkHttpClient.Builder.sslSocketFactory(factory, trustManager)`. We do **not** install Conscrypt
+   as a global provider (`insertProviderAt`) — we do not change the behaviour of the rest of the process.
+3. **Trust:** our own `X509TrustManager` built from the bundled **Mozilla CA bundle**
+   (curl.se, pinned SHA-256, updated by a script; MPL-2.0). The system store is not used
+   for upstream. The bundle is parsed once and cached (parse on LT18i: 386–640 ms).
+4. **Conscrypt probe in a separate process:** on first start (and after a P:Le/system update)
+   the engine launches `:probe` (a separate process), which loads Conscrypt and performs a local handshake.
+   The result is stored persistently: `CONSCRYPT_OK` / `CONSCRYPT_CRASHED` / `CONSCRYPT_NO_ABI`.
+   The `:engine` process loads Conscrypt **only** on `CONSCRYPT_OK`.
+5. **Fallback when Conscrypt is unavailable** (ARMv5, crash, no ABI):
+   - API 20+ (TLS 1.2 in the platform) → platform TLS + CA bundle;
+   - API 9–19 → local upstream **disabled**; the tweak works only in **remote mode** (prompt §6.5)
+     if its manifest allows it, otherwise the "upstream" capability = `UNSUPPORTED` with a reason.
+   Platform TLS 1.0 is **not** an acceptable fallback.
+6. **System clock:** if the device time is earlier than the P:Le build date, the engine
+   reports a capability error "Set date and time" instead of a misleading TLS error. We do not disable
+   certificate validity checking.
+7. **No ALPN `h2`** restriction is needed on the upstream side — OkHttp 3.12 negotiates h2/http1.1 by itself;
+   the HTTP/1.1 restriction applies only to the **local** server (prompt §5.3).
 
-## Rozważane alternatywy
+## Alternatives considered
 
-| Opcja | Zalety | Wady | Powód odrzucenia |
+| Option | Pros | Cons | Reason for rejection |
 |---|---|---|---|
-| TLS platformy | 0 KB | TLS 1.0 na API 9–19, odrzucany przez nowe serwery | nie działa |
-| Conscrypt 2.6+ | nowsze poprawki | `minSdk 21` | sprzeczne z ADR-0001 |
-| Globalny `insertProviderAt` | prostota | zmienia zachowanie całego procesu; crash = śmierć silnika | ryzyko |
-| Własny build BoringSSL/wolfSSL przez JNI | pełna kontrola, ARMv5 | ogromny koszt utrzymania, NDK | nieproporcjonalne |
-| Tylko tryb zdalny dla 2.3 | brak natywnych bibliotek | zależność od serwera, prywatność | zostaje fallbackiem |
+| Platform TLS | 0 KB | TLS 1.0 on API 9–19, rejected by new servers | does not work |
+| Conscrypt 2.6+ | newer fixes | `minSdk 21` | contradicts ADR-0001 |
+| Global `insertProviderAt` | simplicity | changes the behaviour of the whole process; crash = engine death | risk |
+| Own BoringSSL/wolfSSL build via JNI | full control, ARMv5 | huge maintenance cost, NDK | disproportionate |
+| Only remote mode for 2.3 | no native libraries | dependence on a server, privacy | remains the fallback |
 
-## Konsekwencje
+## Consequences
 
-- APK rośnie o `.so` Conscrypt: ~1,3 MB (v7a) + ~2,3 MB (x86). Rozważyć osobne APK per ABI
-  albo wycięcie `x86_64`/`arm64-v8a` (64-bit nie występuje w zakresie API 9–20) — decyzja w Fazie 2.
-- Liczba metod: OkHttp+Okio ~1,1 tys. po R8; Conscrypt ~3,3–4,4 tys. po R8 (zależnie od reguł keep).
-  Wąskie reguły keep Conscrypt **niezweryfikowane w runtime** — do sprawdzenia w Fazie 2.
-- **E2E na emulatorze API 10 x86 przejdzie ścieżką fallback**, nie Conscrypt. Ścieżkę Conscrypt
-  na 2.3 testujemy na fizycznym LT18i (ARMv7).
-- Zasoby Java z JAR-ów (np. `publicsuffixes.gz` OkHttp) muszą trafić do APK — sprawdzić w buildzie.
-- OkHttp 3.12 nie dostaje już poprawek bezpieczeństwa — upstream to jedyna ścieżka sieciowa
-  z zewnętrznym światem, więc trzymamy minimalną powierzchnię (bez cookies, bez cache HTTP OkHttp).
+- The APK grows by the Conscrypt `.so`: ~1.3 MB (v7a) + ~2.3 MB (x86). Consider per-ABI APKs
+  or dropping `x86_64`/`arm64-v8a` (64-bit does not occur in the API 9–20 range) — decision in Phase 2.
+- Method count: OkHttp+Okio ~1.1k after R8; Conscrypt ~3.3–4.4k after R8 (depending on keep rules).
+  Narrow Conscrypt keep rules are **not verified at runtime** — to be checked in Phase 2.
+- **E2E on the x86 API 10 emulator will take the fallback path**, not Conscrypt. The Conscrypt path
+  on 2.3 is tested on the physical LT18i (ARMv7).
+- Java resources from JARs (e.g. OkHttp's `publicsuffixes.gz`) must end up in the APK — check in the build.
+- OkHttp 3.12 no longer receives security fixes — upstream is the only network path
+  to the outside world, so we keep the surface minimal (no cookies, no OkHttp HTTP cache).
 
-## Weryfikacja
+## Verification
 
-Logi spike'u: `spike-libs/logs/` (scratchpad sesji Fazy 0), m.in. `lt18i-*.txt`,
-`conscrypt-crash-api10.txt`. Niezweryfikowane: przyczyna crasha Conscrypt na x86 API 10;
-urządzenie ARMv5; zaufanie z bundle na LT18i z poprawnym zegarem (zegar telefonu: 1980).
+Spike logs: `spike-libs/logs/` (Phase 0 session scratchpad), e.g. `lt18i-*.txt`,
+`conscrypt-crash-api10.txt`. Unverified: cause of the Conscrypt crash on x86 API 10;
+an ARMv5 device; bundle trust on the LT18i with a correct clock (the phone's clock: 1980).

@@ -1,60 +1,60 @@
-# ADR-0003: Poziom języka Java i kontrola API w modułach czysto javowych
+# ADR-0003: Java language level and API checks in pure-Java modules
 
-- **Status:** proponowany (do przyjęcia po spike'u toolchainu — ADR-0002)
-- **Data:** 2026-11-29
-- **Faza:** 0
+- **Status:** proposed (to be accepted after the toolchain spike — ADR-0002)
+- **Date:** 2026-11-29
+- **Phase:** 0
 
-## Kontekst
+## Context
 
-- Kod musi działać na Dalviku z Androida 2.3 (API 9). Dalvik nie zna bajtkodu Java 8 —
-  konstrukcje Java 8 są przepisywane (desugaring) przez D8 podczas dexowania.
-- Moduły `app`, `engine`, `root` to biblioteki Androida — sprawdza je Android lint (`NewApi`).
-- Moduły `sdk`, `format`, `pki` i `tools/ple-cli` to czysta Java (testy na JVM, współdzielenie
-  z CLI). **Android lint ich nie sprawdza**, a kompilator JDK przepuści API, którego nie ma
-  w Androidzie 2.3. Błąd wychodzi dopiero jako `NoSuchMethodError` / `NoClassDefFoundError`
-  na urządzeniu.
-- Tweaki (`classes.dex`) są kompilowane osobno przeciw `sdk.jar` i ładowane przez
-  `DexClassLoader`. Desugaring publicznego API SDK (metody `default`/`static` w interfejsach)
-  wymagałby spójnego desugaringu po obu stronach granicy DEX — źródło trudnych do
-  zdiagnozowania błędów.
+- Code must run on Dalvik from Android 2.3 (API 9). Dalvik does not understand Java 8 bytecode —
+  Java 8 constructs are rewritten (desugared) by D8 during dexing.
+- The `app`, `engine`, `root` modules are Android libraries — Android lint (`NewApi`) checks them.
+- The `sdk`, `format`, `pki` and `tools/ple-cli` modules are pure Java (JVM tests, sharing
+  with the CLI). **Android lint does not check them**, and the JDK compiler lets through API that does not exist
+  in Android 2.3. The error shows up only as `NoSuchMethodError` / `NoClassDefFoundError`
+  on the device.
+- Tweaks (`classes.dex`) are compiled separately against `sdk.jar` and loaded through
+  `DexClassLoader`. Desugaring the public SDK API (`default`/`static` methods in interfaces)
+  would require consistent desugaring on both sides of the DEX boundary — a source of errors that are hard
+  to diagnose.
 
-Typowe pułapki (API ≠ obecne na API 9): `java.nio.charset.StandardCharsets` (19),
+Typical pitfalls (API ≠ present on API 9): `java.nio.charset.StandardCharsets` (19),
 `java.util.Objects` (19), `Integer.compare`/`Long.compare` (19), `Throwable.addSuppressed` (19),
 `java.util.Base64` (26), `String.join` (26), `java.time.*` (26), `java.util.stream.*` (24),
-`java.util.function.*` (24), `ConcurrentHashMap.keySet()` zwracające `KeySetView`
-(kompilacja z nowym JDK generuje sygnaturę nieistniejącą na Androidzie).
+`java.util.function.*` (24), `ConcurrentHashMap.keySet()` returning `KeySetView`
+(compiling with a new JDK generates a signature that does not exist on Android).
 
-## Decyzja
+## Decision
 
-1. **Składnia:** Java 8 (`sourceCompatibility`/`targetCompatibility` = 8) we wszystkich modułach
-   trafiających na urządzenie. Dozwolone: lambdy, referencje do metod, try-with-resources
-   (D8 przepisuje je dla min-api < 19 — do potwierdzenia w spike'u).
-2. **Bez `coreLibraryDesugaring`** — biblioteka standardowa ograniczona do API 9.
-3. **Publiczne API `sdk`** pisane w stylu Java 7: bez metod `default`/`static` w interfejsach,
-   bez typów z `java.util.function` w sygnaturach. Lambdy wolno używać wewnątrz implementacji.
-4. **Moduły czysto javowe** (`sdk`, `format`, `pki`) sprawdzane przez **animal-sniffer**
-   z sygnaturą `android-api-level-9` — naruszenie = błąd buildu. Kompilacja z `--release 8`.
-   `tools/ple-cli` działa tylko na desktopie i nie podlega temu ograniczeniu, ale kod
-   współdzielony z `format` — tak.
-5. Kodowanie znaków: `Charset.forName("UTF-8")` przez współdzieloną stałą, nie `StandardCharsets`.
+1. **Syntax:** Java 8 (`sourceCompatibility`/`targetCompatibility` = 8) in all modules
+   that reach the device. Allowed: lambdas, method references, try-with-resources
+   (D8 rewrites them for min-api < 19 — to be confirmed in the spike).
+2. **No `coreLibraryDesugaring`** — the standard library is limited to API 9.
+3. **The public `sdk` API** is written in Java 7 style: no `default`/`static` methods in interfaces,
+   no `java.util.function` types in signatures. Lambdas may be used inside implementations.
+4. **Pure-Java modules** (`sdk`, `format`, `pki`) are checked by **animal-sniffer**
+   with the `android-api-level-9` signature — a violation = build error. Compiled with `--release 8`.
+   `tools/ple-cli` runs only on the desktop and is not subject to this restriction, but code
+   shared with `format` is.
+5. Character encoding: `Charset.forName("UTF-8")` through a shared constant, not `StandardCharsets`.
 
-## Rozważane alternatywy
+## Alternatives considered
 
-| Opcja | Zalety | Wady | Powód odrzucenia |
+| Option | Pros | Cons | Reason for rejection |
 |---|---|---|---|
-| Java 7 bez desugaringu | brak zależności od D8 | brak lambd, więcej kodu | mały zysk, D8 i tak dexuje |
-| Java 8 + core library desugaring | `java.time`, streamy | wsparcie dla minSdk < 21 niepewne, rośnie DEX i LinearAlloc | ryzyko + budżet metod |
-| Moduły czysto javowe jako Android library | lint `NewApi` za darmo | brak zwykłych testów JVM i współdzielenia z CLI | testy JVM są wymagane |
-| Tylko testy na emulatorze API 10 | wykrywa realne błędy | późno, wolno, nie pokrywa wszystkich ścieżek | uzupełnienie, nie zamiennik |
+| Java 7 without desugaring | no dependency on D8 | no lambdas, more code | small gain, D8 dexes anyway |
+| Java 8 + core library desugaring | `java.time`, streams | support for minSdk < 21 uncertain, DEX and LinearAlloc grow | risk + method budget |
+| Pure-Java modules as Android libraries | lint `NewApi` for free | no plain JVM tests and no sharing with the CLI | JVM tests are required |
+| Only tests on an API 10 emulator | catches real errors | late, slow, does not cover all paths | a complement, not a replacement |
 
-## Konsekwencje
+## Consequences
 
-- Każdy moduł czysto javowy ma plugin animal-sniffer w buildzie i w CI.
-- Autorzy tweaków dostają w `docs/tweak-authoring.md` listę zakazanych API i zalecenie
+- Every pure-Java module has the animal-sniffer plugin in its build and in CI.
+- Tweak authors get in `docs/tweak-authoring.md` a list of forbidden APIs and the recommendation
   `ple build` (d8 `--min-api 9`).
-- Przy aktualizacji JDK/Gradle trzeba sprawdzić zgodność pluginu animal-sniffer.
+- When upgrading JDK/Gradle, check the compatibility of the animal-sniffer plugin.
 
-## Weryfikacja
+## Verification
 
-- Do zrobienia w spike'u (Faza 0): `java.util.Base64` w module `java-library` przerywa build;
-  kod zgodny z API 9 przechodzi; try-with-resources i lambdy po d8 `--min-api 9` działają na API 10.
+- To do in the spike (Phase 0): `java.util.Base64` in a `java-library` module aborts the build;
+  API 9 compliant code passes; try-with-resources and lambdas after d8 `--min-api 9` work on API 10.

@@ -1,27 +1,27 @@
-# ADR-NNNN: Tytuł decyzji
+# ADR-NNNN: Decision title
 
-- **Status:** proponowany | przyjęty | zastąpiony przez ADR-XXXX | odrzucony
-- **Data:** RRRR-MM-DD
-- **Faza:** 0–6
+- **Status:** proposed | accepted | superseded by ADR-XXXX | rejected
+- **Date:** YYYY-MM-DD
+- **Phase:** 0–6
 
-## Kontekst
+## Context
 
-Jaki problem rozwiązujemy, jakie są ograniczenia (API 9–22, DEX, RAM), co już wiemy
-i **co zostało zweryfikowane** (z odnośnikiem do dowodu: log, test, wynik spike'u).
+What problem we are solving, what the constraints are (API 9–22, DEX, RAM), what we already know
+and **what has been verified** (with a pointer to the evidence: log, test, spike result).
 
-## Decyzja
+## Decision
 
-Co wybieramy — konkretnie, z wersjami.
+What we choose — concretely, with versions.
 
-## Rozważane alternatywy
+## Alternatives considered
 
-| Opcja | Zalety | Wady | Powód odrzucenia |
+| Option | Pros | Cons | Reason for rejection |
 |---|---|---|---|
 
-## Konsekwencje
+## Consequences
 
-Pozytywne, negatywne, ryzyka, co trzeba monitorować, kiedy decyzję zrewidować.
+Positive, negative, risks, what must be monitored, when to revisit the decision.
 
-## Weryfikacja
+## Verification
 
-Jak sprawdzono (komendy, urządzenia/emulatory, wyniki). Rzeczy niezweryfikowane — wypisane wprost.
+How it was verified (commands, devices/emulators, results). Unverified items — listed explicitly.

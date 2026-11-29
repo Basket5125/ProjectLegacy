@@ -1,50 +1,50 @@
-# ADR-0007: Strumieniowy parser JSON
+# ADR-0007: Streaming JSON parser
 
-- **Status:** proponowany
-- **Data:** 2026-11-29
-- **Faza:** 0 (implementacja w Fazie 1)
+- **Status:** proposed
+- **Date:** 2026-11-29
+- **Phase:** 0 (implementation in Phase 1)
 
-## Kontekst
+## Context
 
-- JSON jest wszędzie: `manifest.json`, `index.json` repozytoriów, odpowiedzi nowych API
-  tłumaczone przez handlery, odpowiedzi generowane dla starych aplikacji.
-- Urządzenia mają 256–1024 MB RAM i wolne CPU; odpowiedzi API (np. feedy) potrafią mieć
-  setki kB — parsowanie do drzewa (DOM) kosztuje pamięć i GC na Dalviku.
-- `android.util.JsonReader`/`JsonWriter` są dopiero od API 11. `org.json` jest od API 1, ale
-  buduje drzewo, różni się zachowaniem między wersjami Androida i nie ma go na JVM (testy, CLI).
-- Ten sam parser musi działać na urządzeniu, w testach JVM i w `ple-cli`.
+- JSON is everywhere: `manifest.json`, repositories' `index.json`, responses of new APIs
+  translated by handlers, responses generated for old apps.
+- Devices have 256–1024 MB RAM and slow CPUs; API responses (e.g. feeds) can be
+  hundreds of kB — parsing into a tree (DOM) costs memory and GC on Dalvik.
+- `android.util.JsonReader`/`JsonWriter` exist only from API 11. `org.json` exists from API 1, but
+  builds a tree, behaves differently between Android versions and is not available on the JVM (tests, CLI).
+- The same parser must work on the device, in JVM tests and in `ple-cli`.
 
-## Decyzja
+## Decision
 
-**Dołączamy (vendoring) pakiet `com.google.gson.stream` z Gson** (klasy `JsonReader`,
-`JsonWriter`, `JsonToken`, `JsonScope`, `MalformedJsonException`) przepakowany do
-`net.ple.sdk.json`, w przypiętej wersji, z zachowaniem licencji Apache-2.0 (nagłówki + NOTICE).
+**We vendor the `com.google.gson.stream` package from Gson** (classes `JsonReader`,
+`JsonWriter`, `JsonToken`, `JsonScope`, `MalformedJsonException`) repackaged to
+`net.ple.sdk.json`, at a pinned version, keeping the Apache-2.0 licence (headers + NOTICE).
 
-- `android.util.JsonReader` jest portem tego samego kodu, więc API jest znane autorom tweaków.
-- Moduł `sdk` eksportuje go jako publiczne API dla tweaków; `format` i CLI używają tego samego kodu.
-- Na kod nałożone ograniczenia z ADR-0003 (animal-sniffer API 9).
-- Pomocnicze: mały, opcjonalny model drzewiasty tylko dla małych dokumentów (manifest),
-  zbudowany na readerze — nie dla odpowiedzi API.
+- `android.util.JsonReader` is a port of the same code, so the API is familiar to tweak authors.
+- The `sdk` module exports it as public API for tweaks; `format` and the CLI use the same code.
+- The restrictions of ADR-0003 apply to the code (animal-sniffer API 9).
+- Helper: a small, optional tree model only for small documents (manifest),
+  built on top of the reader — not for API responses.
 
-## Rozważane alternatywy
+## Alternatives considered
 
-| Opcja | Zalety | Wady | Powód odrzucenia |
+| Option | Pros | Cons | Reason for rejection |
 |---|---|---|---|
-| `android.util.JsonReader` + fallback | 0 metod na 4.x | brak na API 9–10 i na JVM; dwie ścieżki kodu | i tak potrzebny własny parser |
-| `org.json` | wbudowany | DOM, różnice między wersjami, brak strumienia | pamięć, niespójność |
-| Cały Gson | data binding | ~1–2 tys. metod, refleksja wolna na Dalviku | za ciężki do potrzeb |
-| Jackson core | szybki | duży, nowsze wersje wymagają nowszej Javy/Androida | rozmiar, zgodność |
-| Napisać od zera | pełna kontrola | ryzyko błędów w przypadkach brzegowych | sprawdzony kod istnieje na licencji Apache-2.0 |
+| `android.util.JsonReader` + fallback | 0 methods on 4.x | missing on API 9–10 and on the JVM; two code paths | own parser needed anyway |
+| `org.json` | built in | DOM, version differences, no streaming | memory, inconsistency |
+| Full Gson | data binding | ~1–2k methods, reflection slow on Dalvik | too heavy for the need |
+| Jackson core | fast | large, newer versions require newer Java/Android | size, compatibility |
+| Write from scratch | full control | risk of bugs in edge cases | proven code exists under Apache-2.0 |
 
-## Konsekwencje
+## Consequences
 
-- Utrzymujemy kopię kodu: aktualizacje Gson przeglądamy ręcznie (głównie poprawki bezpieczeństwa,
-  np. limity głębokości zagnieżdżenia).
-- Dodajemy własne limity: maksymalna głębokość zagnieżdżenia i maksymalna długość stringa —
-  ochrona przed złośliwym `index.json`/odpowiedzią upstream.
-- Wpis w `docs/dependencies.md` jako kod dołączony (nie artefakt Maven).
+- We maintain a copy of the code: Gson updates are reviewed manually (mainly security fixes,
+  e.g. nesting depth limits).
+- We add our own limits: maximum nesting depth and maximum string length —
+  protection against a malicious `index.json`/upstream response.
+- Entry in `docs/dependencies.md` as vendored code (not a Maven artifact).
 
-## Weryfikacja
+## Verification
 
-- Do zrobienia w Fazie 1: wybór i przypięcie wersji Gson, sprawdzenie animal-sniffer API 9,
-  testy JVM (w tym złośliwe wejścia), test na emulatorze API 10.
+- To do in Phase 1: choose and pin the Gson version, check animal-sniffer API 9,
+  JVM tests (including malicious inputs), test on the API 10 emulator.

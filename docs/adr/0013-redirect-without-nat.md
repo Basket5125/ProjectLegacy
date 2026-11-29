@@ -1,49 +1,49 @@
-# ADR-0013: Przekierowanie portów bez tablicy NAT — forwarder z rootem
+# ADR-0013: Port redirection without the NAT table — root forwarder
 
-- **Status:** przyjęty
-- **Data:** 2026-11-29
-- **Faza:** 2
+- **Status:** accepted
+- **Date:** 2026-11-29
+- **Phase:** 2
 
-## Kontekst
+## Context
 
-Prompt §5.2: ruch na `127.80.0.0/16:443/80` przekierowujemy iptables (`nat`/`REDIRECT`) na porty silnika
-(18443/18080). Spike Fazy 2: **żaden emulator (API 10/16/19/22) nie ma w jądrze tablicy `nat`**
-(`can't initialize iptables table 'nat': Table does not exist`). Część ROM-ów na prawdziwych telefonach też
-może jej nie mieć. Prompt przewiduje fallback: „bind bezpośrednio na 443/80 przez proces z rootem”.
+Prompt §5.2: traffic to `127.80.0.0/16:443/80` is redirected with iptables (`nat`/`REDIRECT`) to the engine's
+ports (18443/18080). Phase 2 spike: **no emulator (API 10/16/19/22) has the `nat` table in its kernel**
+(`can't initialize iptables table 'nat': Table does not exist`). Some ROMs on real phones may lack it too.
+The prompt provides a fallback: "bind directly to 443/80 through a process with root".
 
-Silnik działa jako uid aplikacji i nie może bindować portów < 1024.
+The engine runs as the app uid and cannot bind ports < 1024.
 
-## Decyzja
+## Decision
 
-1. **Silnik zawsze nasłuchuje na adresie hosta:** dla każdego przechwytywanego hosta `127.80.x.y:18443` (TLS)
-   i `127.80.x.y:18080` (HTTP) — oprócz tego, że `127.0.0.1` nie jest używane. Lokalny adres gniazda nadal
-   identyfikuje host (fallback dla klientów bez SNI).
-2. **Tryb `iptables_redirect`** (gdy `Iptables.probe() == AVAILABLE`): reguły `PLE_OUTPUT` jak w §5.2
-   (`-d 127.80.0.0/16 --dport 443 -j REDIRECT --to-ports 18443`). `REDIRECT` zachowuje adres docelowy
-   `127.80.x.y`, więc trafia w gniazdo z p. 1.
-3. **Tryb `root_forwarder`** (gdy NAT niedostępny, root jest): silnik uruchamia przez `su` proces
-   `app_process` z klasą `net.ple.engine.forwarder.ForwarderMain` z własnego APK
-   (`CLASSPATH=<apk> app_process /system/bin net.ple.engine.forwarder.ForwarderMain`), który:
-   - binduje `127.80.x.y:443` i `:80` dla aktualnej listy hostów (tylko adresy z `127.80.0.0/16` — inne odrzuca),
-   - każde połączenie przekazuje bajt-w-bajt do **tego samego adresu** na porcie 18443/18080,
-   - przyjmuje polecenia (lista hostów, stop) przez `stdin` sesji su, kończy się, gdy silnik zamknie `stdin`,
-   - nie ma dostępu do kluczy (nie dotyka TLS — przekazuje surowe bajty), loguje tylko błędy bindowania.
-4. Capability `iptables_redirect` z manifestów jest spełniona przez **którykolwiek** z trybów; silnik
-   wybiera NAT, jeśli jest, i raportuje w UI („Przekierowanie: iptables” / „Przekierowanie: proces root”).
-5. Rekoncyliacja przy starcie: jeśli forwarder nie żyje (np. su zabity), silnik go uruchamia ponownie.
+1. **The engine always listens on the host's address:** for every intercepted host `127.80.x.y:18443` (TLS)
+   and `127.80.x.y:18080` (HTTP) — apart from that, `127.0.0.1` is not used. The local socket address still
+   identifies the host (fallback for clients without SNI).
+2. **`iptables_redirect` mode** (when `Iptables.probe() == AVAILABLE`): `PLE_OUTPUT` rules as in §5.2
+   (`-d 127.80.0.0/16 --dport 443 -j REDIRECT --to-ports 18443`). `REDIRECT` keeps the destination address
+   `127.80.x.y`, so it hits the socket from item 1.
+3. **`root_forwarder` mode** (when NAT is unavailable and root is present): the engine starts through `su` an
+   `app_process` process with the class `net.ple.engine.forwarder.ForwarderMain` from its own APK
+   (`CLASSPATH=<apk> app_process /system/bin net.ple.engine.forwarder.ForwarderMain`), which:
+   - binds `127.80.x.y:443` and `:80` for the current list of hosts (only addresses from `127.80.0.0/16` — it rejects others),
+   - forwards every connection byte-for-byte to **the same address** on port 18443/18080,
+   - accepts commands (host list, stop) through the `stdin` of the su session, exits when the engine closes `stdin`,
+   - has no access to keys (does not touch TLS — it forwards raw bytes), logs only binding errors.
+4. The `iptables_redirect` capability from manifests is satisfied by **either** mode; the engine
+   picks NAT if available and reports it in the UI ("Redirection: iptables" / "Redirection: root process").
+5. Reconciliation at start: if the forwarder is not alive (e.g. su was killed), the engine starts it again.
 
-## Rozważane alternatywy
+## Alternatives considered
 
-| Opcja | Powód odrzucenia |
+| Option | Reason for rejection |
 |---|---|
-| Statyczny iptables z modułem NAT | NAT to moduł **jądra** — binarka userspace go nie doda |
-| Przekazanie deskryptora gniazda 443 do aplikacji (SCM_RIGHTS) | brak publicznego API Javy do zrobienia `ServerSocket` z FD na API 9 |
-| Cały silnik jako root | klucz CA i kod tweaków w procesie roota — za duże ryzyko |
-| Hosts na `127.0.0.1` + jeden port | traci identyfikację hosta dla klientów bez SNI |
+| Static iptables with the NAT module | NAT is a **kernel** module — a userspace binary will not add it |
+| Passing the port-443 socket descriptor to the app (SCM_RIGHTS) | no public Java API to make a `ServerSocket` from an FD on API 9 |
+| The whole engine as root | CA key and tweak code in a root process — too much risk |
+| Hosts on `127.0.0.1` + one port | loses host identification for clients without SNI |
 
-## Konsekwencje
+## Consequences
 
-- Dodatkowa kopia bajtów w trybie forwardera — pomijalne przy ruchu jednej starej aplikacji.
-- `app_process` z `CLASSPATH` działa od Androida 1.x; na 5.x+ może wymagać `/system/bin/app_process32`
-  w zależności od ABI — wykrywane przy starcie.
-- E2E na emulatorach testuje tryb forwardera; tryb iptables — na Galaxy S4 (jeśli ma NAT) i w testach jednostkowych.
+- An extra copy of bytes in forwarder mode — negligible for the traffic of one old app.
+- `app_process` with `CLASSPATH` works since Android 1.x; on 5.x+ it may require `/system/bin/app_process32`
+  depending on the ABI — detected at start.
+- E2E on emulators tests forwarder mode; iptables mode — on the Galaxy S4 (if it has NAT) and in unit tests.

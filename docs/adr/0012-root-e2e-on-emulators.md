@@ -1,44 +1,44 @@
-# ADR-0012: Testy E2E trybu root na emulatorach — testowe `su` i haki debug
+# ADR-0012: Root-mode E2E tests on emulators — test `su` and debug hooks
 
-- **Status:** przyjęty
-- **Data:** 2026-11-29
-- **Faza:** 2
+- **Status:** accepted
+- **Date:** 2026-11-29
+- **Phase:** 2
 
-## Kontekst
+## Context
 
-Kryterium Fazy 2: E2E na API 10, 16, 19, 22 w trybie root. Emulatory (obrazy `default`) mają `adb root`, ale
-systemowe `su` z AOSP wpuszcza tylko uid `root` i `shell` („su: uid N not allowed to su”) — **aplikacja nie
-dostanie roota**. Fizyczne urządzenia: Galaxy S4 (4.4.2, root), Xperia Arc S (2.3.4, bez roota).
-UI menedżera powstaje dopiero w Fazie 3, a E2E musi zainstalować i włączyć tweak bez klikania.
+Phase 2 criterion: E2E on API 10, 16, 19, 22 in root mode. The emulators (`default` images) have `adb root`, but
+the system `su` from AOSP admits only the `root` and `shell` uids ("su: uid N not allowed to su") — **the app
+will not get root**. Physical devices: Galaxy S4 (4.4.2, rooted), Xperia Arc S (2.3.4, not rooted).
+The manager UI is built only in Phase 3, and E2E must install and enable a tweak without tapping.
 
-## Decyzja
+## Decision
 
-1. **Testowe `su` dla emulatorów** (`testing/su/su.c`): minimalny program (`setgid(0)`, `setuid(0)`,
-   `execv("/system/bin/sh", ...)` z przekazaniem argumentów `-c`), kompilowany statycznie dla `x86`
-   kompilatorem krzyżowym **Zig** (`zig cc -target x86-linux-musl -static`) — mały, jednoplikowy toolchain,
-   bez pobierania NDK. `scripts/e2e.sh` po `adb root && adb remount` podmienia `/system/xbin/su`
-   (z kopią oryginału) i nadaje `06755`. **Wyłącznie emulatory** — skrypt odmawia, jeśli
+1. **Test `su` for emulators** (`testing/su/su.c`): a minimal program (`setgid(0)`, `setuid(0)`,
+   `execv("/system/bin/sh", ...)` passing `-c` arguments through), compiled statically for `x86`
+   with the **Zig** cross-compiler (`zig cc -target x86-linux-musl -static`) — a small, single-file toolchain,
+   no NDK download. `scripts/e2e.sh`, after `adb root && adb remount`, replaces `/system/xbin/su`
+   (keeping a copy of the original) and sets `06755`. **Emulators only** — the script refuses if
    `ro.kernel.qemu != 1`.
-2. **Haki testowe tylko w buildzie debug:** `engine/src/debug/AndroidManifest.xml` deklaruje
-   `TestControlReceiver` (akcje: `INSTALL_FILE`, `ENABLE`, `DISABLE`, `UNINSTALL`, `STATUS`), chroniony
-   uprawnieniem `android.permission.DUMP` (ma je `adb shell`, nie mają zwykłe aplikacje). W buildzie release
-   klasa i wpis manifestu nie istnieją.
-3. **Klucz testowy:** `testing/keys/e2e.pub` zaufany wyłącznie w buildzie debug (`engine/src/debug/assets`);
-   `testing/keys/e2e.key` jest w repo **celowo** (klucz testowy, bez wartości poza E2E), wyjątek
-   w `.gitignore` udokumentowany.
-4. Fizyczne S4 (prawdziwe su) — ten sam skrypt z flagą `--device`, bez podmiany su.
+2. **Test hooks only in the debug build:** `engine/src/debug/AndroidManifest.xml` declares
+   `TestControlReceiver` (actions: `INSTALL_FILE`, `ENABLE`, `DISABLE`, `UNINSTALL`, `STATUS`), protected
+   by the `android.permission.DUMP` permission (held by `adb shell`, not by ordinary apps). In the release build
+   neither the class nor the manifest entry exists.
+3. **Test key:** `testing/keys/e2e.pub` trusted only in the debug build (`engine/src/debug/assets`);
+   `testing/keys/e2e.key` is in the repo **on purpose** (a test key, worthless outside E2E), the exception
+   in `.gitignore` is documented.
+4. Physical S4 (real su) — the same script with the `--device` flag, without replacing su.
 
-## Rozważane alternatywy
+## Alternatives considered
 
-| Opcja | Powód odrzucenia |
+| Option | Reason for rejection |
 |---|---|
-| NDK r15c/r16b do zbudowania su | ~800 MB pobierania dla 20 linii C; NDK i tak wróci przy statycznym iptables (osobny ADR) |
-| Obrazy z Google APIs + SuperSU | instalacja SuperSU na emulatorach 2.3–5.1 jest ręczna i krucha |
-| E2E przez UI Automator | UI dopiero w Fazie 3; UI Automator nie istnieje na API < 16 |
-| Haki testowe w release za flagą | powierzchnia ataku w produkcji |
+| NDK r15c/r16b to build su | ~800 MB download for 20 lines of C; the NDK will come back anyway for a static iptables (separate ADR) |
+| Google APIs images + SuperSU | installing SuperSU on 2.3–5.1 emulators is manual and brittle |
+| E2E through UI Automator | UI only in Phase 3; UI Automator does not exist on API < 16 |
+| Test hooks in release behind a flag | attack surface in production |
 
-## Konsekwencje
+## Consequences
 
-- Test-su daje roota **każdej** aplikacji na emulatorze — akceptowalne wyłącznie na jednorazowych AVD `ple*`.
-- Zig staje się narzędziem deweloperskim (tylko do zbudowania testowego su); binarka trafia do repo w
-  `testing/su/bin/su-x86` z sumą SHA-256 i skryptem odtworzenia.
+- The test su gives root to **every** app on the emulator — acceptable only on the disposable `ple*` AVDs.
+- Zig becomes a developer tool (only for building the test su); the binary goes into the repo in
+  `testing/su/bin/su-x86` with a SHA-256 sum and a script to reproduce it.

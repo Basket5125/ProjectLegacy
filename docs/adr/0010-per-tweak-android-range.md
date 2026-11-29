@@ -1,43 +1,44 @@
-# ADR-0010: Zakres wersji Androida tweaka i wybór wersji paczki
+# ADR-0010: A tweak's Android version range and package version selection
 
-- **Status:** przyjęty
-- **Data:** 2026-11-29
-- **Faza:** 1
-- **Źródło:** propozycja użytkownika — autor tweaka nie powinien być zmuszany do wspierania Androida 2.3.
+- **Status:** accepted
+- **Date:** 2026-11-29
+- **Phase:** 1
+- **Source:** user's proposal — a tweak author should not be forced to support Android 2.3.
 
-## Kontekst
+## Context
 
-P:Le działa na API 9–22, ale konkretny tweak może mieć sens tylko na części tego zakresu (np. upstream wymaga
-mechanizmu dostępnego od 4.1, albo docelowa aplikacja istniała tylko na 4.x). Autor może też chcieć wydać osobne
-warianty tego samego tweaka dla starszych i nowszych systemów.
+P:Le runs on API 9–22, but a particular tweak may make sense only on part of that range (e.g. upstream requires
+a mechanism available from 4.1, or the target app existed only on 4.x). An author may also want to release
+separate variants of the same tweak for older and newer systems.
 
-## Decyzja
+## Decision
 
-1. Manifest: `"android": { "minSdk": <int ≥ 9>, "maxSdk": <int> }`, oba opcjonalne
-   (domyślnie `minSdk = 9`, brak `maxSdk` = bez górnej granicy).
-2. Instalacja na urządzeniu spoza zakresu jest **blokowana** z czytelnym powodem (`android-too-old` /
-   `android-too-new`), np. „Ten tweak wymaga Androida 4.1 (API 16) lub nowszego. Ten telefon: 2.3.4 (API 10).”
-   Tryb deweloperski **nie** omija tej blokady (DEX mógłby się nie załadować).
-3. **Wybór wersji:** wiele wersji tej samej paczki może mieć różne zakresy. Resolver bierze **najwyższą wersję,
-   której zakres obejmuje urządzenie** (i która spełnia zakresy `depends`). Autor może więc wydać `1.4.0`
-   z `minSdk 16` i utrzymywać `1.3.x` z `minSdk 9` — telefon z 2.3 dostanie `1.3.x`, telefon z 4.4 — `1.4.0`.
-4. Aktualizacje: jeśli najnowsza wersja nie pasuje do urządzenia, menedżer **nie** proponuje aktualizacji do niej
-   (pokazuje informacyjnie „nowsza wersja wymaga Androida X”).
-5. Przeglądanie repozytorium (Faza 4): paczki bez żadnej pasującej wersji domyślnie ukryte, z przełącznikiem
-   „pokaż niedostępne” (wyszarzone, z powodem).
-6. W runtime autor nadal może rozgałęziać kod przez `TweakContext.deviceSdkInt()`.
+1. Manifest: `"android": { "minSdk": <int ≥ 9>, "maxSdk": <int> }`, both optional
+   (default `minSdk = 9`, no `maxSdk` = no upper bound).
+2. Installation on a device outside the range is **blocked** with a readable reason (`android-too-old` /
+   `android-too-new`), e.g. "This tweak requires Android 4.1 (API 16) or newer. This phone: 2.3.4 (API 10)."
+   Developer mode does **not** bypass this block (the DEX might fail to load).
+3. **Version selection:** several versions of the same package may have different ranges. The resolver takes
+   **the highest version whose range includes the device** (and which satisfies the `depends` ranges). So an
+   author can release `1.4.0` with `minSdk 16` and maintain `1.3.x` with `minSdk 9` — a phone with 2.3 gets
+   `1.3.x`, a phone with 4.4 gets `1.4.0`.
+4. Updates: if the newest version does not fit the device, the manager does **not** offer an update to it
+   (it shows, for information, "a newer version requires Android X").
+5. Browsing a repository (Phase 4): packages without any fitting version are hidden by default, with a
+   "show unavailable" toggle (greyed out, with the reason).
+6. At runtime an author can still branch the code via `TweakContext.deviceSdkInt()`.
 
-## Rozważane alternatywy
+## Alternatives considered
 
-| Opcja | Powód odrzucenia |
+| Option | Reason for rejection |
 |---|---|
-| Tylko `minSdk` | brak sposobu na wycofanie wsparcia dla nowszych systemów (np. zmiana zachowania sieci w 5.x) |
-| Ostrzeżenie zamiast blokady | DEX z API > urządzenia kończy się `VerifyError`/`NoSuchMethodError` w silniku |
-| Osobne `id` dla wariantów | rozbija zależności i aktualizacje, gorsze dla użytkownika |
+| Only `minSdk` | no way to drop support for newer systems (e.g. a network behaviour change in 5.x) |
+| Warning instead of a block | a DEX with API > device ends with `VerifyError`/`NoSuchMethodError` in the engine |
+| Separate `id` for variants | breaks dependencies and updates, worse for the user |
 
-## Konsekwencje
+## Consequences
 
-- `ple pack` ostrzega, gdy `android.minSdk` < 9 (błąd) albo gdy kod jest dexowany z `--min-api` wyższym niż
-  `minSdk` (Faza 1: `ple build` używa `--min-api = android.minSdk`).
-- Indeks repozytorium (Faza 4) musi zawierać `android.minSdk/maxSdk` każdej wersji, żeby wybór działał bez
-  pobierania paczek.
+- `ple pack` warns when `android.minSdk` < 9 (error) or when the code is dexed with a `--min-api` higher than
+  `minSdk` (Phase 1: `ple build` uses `--min-api = android.minSdk`).
+- The repository index (Phase 4) must contain `android.minSdk/maxSdk` of every version, so that selection works
+  without downloading packages.
