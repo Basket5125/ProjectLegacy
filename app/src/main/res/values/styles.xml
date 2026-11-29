@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- API 9–10: platform default light theme (no AppCompat, see ADR-0001). -->
+    <style name="AppTheme" parent="@android:style/Theme.Light" />
+</resources>

@@ -1,0 +1,30 @@
+plugins {
+    alias(libs.plugins.android.library)
+}
+
+android {
+    namespace = "net.ple.engine"
+    compileSdk = libs.versions.android.compileSdk.get().toInt()
+    buildToolsVersion = libs.versions.android.buildTools.get()
+
+    defaultConfig {
+        minSdk = libs.versions.android.minSdk.get().toInt() // ADR-0001
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
+    }
+
+    lint {
+        lintConfig = rootProject.file("lint.xml")
+        abortOnError = true
+    }
+}
+
+dependencies {
+    api(project(":sdk"))
+    implementation(project(":format"))
+    implementation(project(":pki"))
+    implementation(project(":root"))
+}

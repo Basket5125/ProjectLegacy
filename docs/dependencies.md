@@ -1,0 +1,27 @@
+# Zależności zewnętrzne
+
+Każda zależność musi mieć tu wpis **przed** dodaniem do buildu: wersja, minSdk (zweryfikowany),
+liczba metod po d8 `--min-api 9`, licencja, uzasadnienie. Patrz ADR-0008 (budżet DEX).
+
+| Artefakt | Wersja | Moduł | minSdk (zweryfikowany) | Metody (d8) | Licencja | Uzasadnienie / ADR |
+|---|---|---|---|---|---|---|
+| `com.squareup.okhttp3:okhttp` | 3.12.13 | engine | 9 (changelog; runtime API 10/16/22 + LT18i) | 2 273 (≈1 058 z Okio po R8) | Apache-2.0 | upstream HTTP — ADR-0004 |
+| `com.squareup.okio:okio` | 1.15.0 | engine | 9 (zależność OkHttp) | 768 | Apache-2.0 | j.w. |
+| `org.conscrypt:conscrypt-android` | 2.5.3 | engine | 9 (manifest AAR; ✅ LT18i ARMv7, ❌ crash x86 API 10) | 3 636 (≈3,3–4,4 tys. po R8) + `.so` ~1,3 MB (v7a) | Apache-2.0 (+ BoringSSL: OpenSSL/ISC — do NOTICE) | TLS 1.2/1.3 na 2.3 — ADR-0004 |
+| `org.bouncycastle:bcprov-jdk15to18` | 1.87 | pki, format (relokowany `ple.bc`) | bajtkod Java 5; ✅ API 10 + LT18i po relokacji | 34 369 (całość) | Bouncy Castle (MIT) | Ed25519, BKS-V1 — ADR-0005/0006 |
+| `org.bouncycastle:bcutil-jdk15to18` | 1.87 | j.w. | j.w. | 5 089 | Bouncy Castle (MIT) | j.w. |
+| `org.bouncycastle:bcpkix-jdk15to18` | 1.87 | pki (relokowany) | j.w. | 8 641 | Bouncy Castle (MIT) | X.509v3 + SAN — ADR-0006 |
+| BC razem po R8 (Ed25519 + X.509 + BKS-V1, bez providera JCA) | | | | **≈3 930** | | ADR-0006 |
+| Mozilla CA bundle (curl.se `cacert.pem`) | 2026-11-05 | engine (asset) | — | 0 | MPL-2.0 | zaufanie upstream — ADR-0004 |
+| Gson `com.google.gson.stream` (vendoring) | do przypięcia w Fazie 1 | sdk | do sprawdzenia animal-sniffer | — | Apache-2.0 | strumieniowy JSON — ADR-0007 |
+
+## Narzędzia budowania (nie trafiają do APK)
+
+| Artefakt | Wersja | Zastosowanie | Licencja |
+|---|---|---|---|
+| Android Gradle Plugin | 9.5.3 | build Androida | Apache-2.0 |
+| Gradle | 9.6.0 | build | Apache-2.0 |
+| `ru.vyarus.animalsniffer` | 2.0.1 | kontrola API 9 w modułach czysto javowych | MIT |
+| `net.sf.androidscents.signature:android-api-level-9` | 2.3.1_r2 | sygnatura API Androida 2.3 | Apache-2.0 |
+| JUnit (BOM, Jupiter, platform launcher) | 6.1.3 | testy JVM | EPL-2.0 |
+| JUnit 4 (+ vintage engine) | 4.13.2 | testy JVM (opcjonalnie) | EPL-1.0 |

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">P:Le</string>
+    <string name="status_format">%1$s %2$s\nAndroid %3$s (API %4$d)\nABI: %5$s</string>
+</resources>

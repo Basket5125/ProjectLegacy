@@ -1,0 +1,30 @@
+# Gradle / build
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+out/
+
+# OS
+.DS_Store
+
+# Secrets / keys — never commit signing or package keys
+*.jks
+*.keystore
+*.p12
+*.pem
+!**/src/test/resources/**/*.pem
+keys/
+signing.properties
+
+# Logs / dumps
+*.log
+*.hprof
