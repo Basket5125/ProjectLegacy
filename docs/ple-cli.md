@@ -1,58 +1,58 @@
-# `ple` — narzędzie autora tweaków
+# `ple` — the tweak author's tool
 
-Desktopowe narzędzie do tworzenia, budowania, pakowania, podpisywania i sprawdzania paczek `.ple`
-(specyfikacja: [format/specyfikacja-ple.md](format/specyfikacja-ple.md)). Wymaga JDK 17+ i — do `ple build` —
-Android SDK z build-tools (d8).
+A desktop tool for creating, building, packing, signing and checking `.ple` packages
+(specification: [format/ple-format-spec.md](format/ple-format-spec.md)). Requires JDK 17+ and — for `ple build` —
+an Android SDK with build-tools (d8).
 
-## Instalacja z repozytorium
+## Installing from the repository
 
 ```sh
 ./gradlew :tools:ple-cli:installDist
 export PATH="$PWD/tools/ple-cli/build/install/ple/bin:$PATH"
-export ANDROID_HOME="$HOME/Library/Android/sdk"     # albo --android-home przy ple build
+export ANDROID_HOME="$HOME/Library/Android/sdk"     # or --android-home with ple build
 ```
 
-## Od zera do podpisanej paczki
+## From zero to a signed package
 
 ```sh
-ple keygen ~/.ple/keys/moj-klucz --comment "Jan Kowalski"    # raz; .key ma uprawnienia 0600 — nie commituj
-ple init moj-tweak --id net.example.moj-tweak --host api.example.com
-#   … edycja moj-tweak/manifest.json i src/main/java/… …
-ple build moj-tweak                                          # → moj-tweak/build/ple/classes.dex
-ple pack  moj-tweak --key ~/.ple/keys/moj-klucz.key          # → moj-tweak/build/ple/<id>-<wersja>.ple
-ple verify moj-tweak/build/ple/*.ple --trust ~/.ple/keys/moj-klucz.pub
-ple inspect moj-tweak/build/ple/*.ple
+ple keygen ~/.ple/keys/my-key --comment "Jane Doe"          # once; .key has 0600 permissions — never commit it
+ple init my-tweak --id net.example.my-tweak --host api.example.com
+#   … edit my-tweak/manifest.json and src/main/java/… …
+ple build my-tweak                                          # → my-tweak/build/ple/classes.dex
+ple pack  my-tweak --key ~/.ple/keys/my-key.key             # → my-tweak/build/ple/<id>-<version>.ple
+ple verify my-tweak/build/ple/*.ple --trust ~/.ple/keys/my-key.pub
+ple inspect my-tweak/build/ple/*.ple
 ```
 
-## Komendy
+## Commands
 
-| Komenda | Co robi |
+| Command | What it does |
 |---|---|
-| `ple init <dir> --id <id> [--name] [--host] [--author]` | szkielet projektu: `manifest.json`, klasa wejściowa, `assets/` |
-| `ple build <dir> [--android-home <sdk>] [--strict]` | walidacja manifestu, `javac --release 8` przeciw SDK, `d8 --min-api <android.minSdk>` → `build/ple/classes.dex` (jeden DEX `035`) |
-| `ple pack <dir> [--output <plik>] [--key <klucz.key>] [--strict]` | deterministyczna paczka (te same pliki → identyczne bajty), opcjonalnie podpisana; na końcu samosprawdzenie |
-| `ple sign <plik.ple> --key <klucz.key> [--output <plik>]` | dodaje/podmienia `SIGNATURE` (domyślnie w miejscu, atomowo) |
-| `ple verify <plik.ple> [--trust <klucz.pub>]… [--allow-untrusted]` | pełna weryfikacja wg spec §5.1; kod 0 tylko dla zaufanego podpisu (lub z `--allow-untrusted` — semantyka trybu deweloperskiego) |
-| `ple inspect <plik.ple> [--trust <klucz.pub>]…` | czytelne podsumowanie: przechwytywane hosty, capabilities, zależności, ustawienia, podpis, pliki |
-| `ple keygen <ścieżka/nazwa> [--comment <tekst>]` | para kluczy Ed25519: `<nazwa>.key` (0600) i `<nazwa>.pub`; nie nadpisuje istniejących |
+| `ple init <dir> --id <id> [--name] [--host] [--author]` | project skeleton: `manifest.json`, entry-point class, `assets/` |
+| `ple build <dir> [--android-home <sdk>] [--strict]` | manifest validation, `javac --release 8` against the SDK, `d8 --min-api <android.minSdk>` → `build/ple/classes.dex` (one DEX `035`) |
+| `ple pack <dir> [--output <file>] [--key <key.key>] [--strict]` | deterministic package (same files → identical bytes), optionally signed; self-check at the end |
+| `ple sign <file.ple> --key <key.key> [--output <file>]` | adds/replaces `SIGNATURE` (in place by default, atomically) |
+| `ple verify <file.ple> [--trust <key.pub>]… [--allow-untrusted]` | full verification per spec §5.1; exit code 0 only for a trusted signature (or with `--allow-untrusted` — developer-mode semantics) |
+| `ple inspect <file.ple> [--trust <key.pub>]…` | readable summary: intercepted hosts, capabilities, dependencies, settings, signature, files |
+| `ple keygen <path/name> [--comment <text>]` | Ed25519 key pair: `<name>.key` (0600) and `<name>.pub`; does not overwrite existing files |
 
-`--strict` traktuje ostrzeżenia manifestu (np. `unknown-field`) jak błędy.
+`--strict` treats manifest warnings (e.g. `unknown-field`) as errors.
 
-## Kody wyjścia
+## Exit codes
 
-| Kod | Znaczenie |
+| Code | Meaning |
 |---|---|
-| 0 | sukces |
-| 1 | weryfikacja nie przeszła (błędy paczki albo podpis niezaufany) |
-| 64 | złe użycie (argumenty) |
-| 65 | błędne dane (manifest, błąd kompilacji, uszkodzony klucz) |
-| 66 | brak pliku wejściowego (manifest, `classes.dex`, klucz, SDK) |
-| 70 | błąd wewnętrzny |
-| 73 | nie można utworzyć wyniku (np. odmowa nadpisania) |
-| 74 | błąd wejścia/wyjścia |
+| 0 | success |
+| 1 | verification failed (package errors or untrusted signature) |
+| 64 | usage error (arguments) |
+| 65 | invalid data (manifest, compilation error, damaged key) |
+| 66 | missing input file (manifest, `classes.dex`, key, SDK) |
+| 70 | internal error |
+| 73 | cannot create the output (e.g. refused to overwrite) |
+| 74 | input/output error |
 
-## Ograniczenia (Faza 1)
+## Limitations (Phase 1)
 
-- `ple build` nie sprawdza jeszcze użycia API powyżej `android.minSdk` w kodzie tweaka (d8 tego nie robi);
-  błędy wyjdą dopiero na urządzeniu. Planowane: sprawdzanie sygnaturą API jak animal-sniffer w repo (ADR-0003).
-- `ple repo index` (podpisany indeks repozytorium) — Faza 4.
+- `ple build` does not yet check the tweak code for API above `android.minSdk` (d8 does not do that);
+  such errors show up only on the device. Planned: checking with an API signature, like animal-sniffer in the repo (ADR-0003).
+- `ple repo index` (signed repository index) — Phase 4.
