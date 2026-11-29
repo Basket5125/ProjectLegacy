@@ -15,3 +15,6 @@ Decyzji przyjętej nie edytujemy merytorycznie — zastępujemy ją nowym ADR-em
 | [0008](0008-budzet-dex-i-linearalloc.md) | Budżet DEX i LinearAlloc | proponowany |
 | [0009](0009-konflikty-przechwytywania.md) | Konflikty przechwytywania i `extends` | przyjęty |
 | [0010](0010-zakres-wersji-androida-tweakow.md) | Zakres wersji Androida tweaka i wybór wersji paczki | przyjęty |
+| [0011](0011-architektura-silnika.md) | Architektura silnika i podział na moduły | przyjęty |
+| [0012](0012-testy-e2e-root-na-emulatorach.md) | E2E trybu root na emulatorach: testowe su, haki debug | przyjęty |
+| [0013](0013-przekierowanie-bez-nat.md) | Przekierowanie bez NAT: forwarder z rootem | przyjęty |
