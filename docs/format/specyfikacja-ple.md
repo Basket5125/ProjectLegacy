@@ -260,6 +260,40 @@ Sprawdzana na zweryfikowanym manifeście z informacjami o urządzeniu (`DevicePr
 - `capability-unsupported` — wymagana capability `UNSUPPORTED` (z powodem),
 - `wildcard-needs-vpn` — wpis z wildcardem, a capability `vpn` niedostępna.
 
+### 5.3. Kody błędów paczki
+
+Kody zgłaszane przez czytnik paczki (`net.ple.format.pkg.PackageReader`), parser `CHECKSUMS`, pliki kluczy
+i weryfikację podpisu (`net.ple.format.sign`). `path` w raporcie to ścieżka pliku w paczce (pusta dla problemów
+całego archiwum). Wszystkie mają `severity = ERROR`.
+
+| Kod | Etap 5.1 | Znaczenie |
+|---|---|---|
+| `zip-malformed` | 1 | uszkodzone archiwum: brak rekordu EOCD na końcu pliku, dane za EOCD, centralny katalog nie kończy się tuż przed EOCD, nagłówki nachodzą na siebie, katalog z treścią, błąd dekompresji |
+| `zip64-unsupported` | 1 | archiwum ZIP64 (lokalizator ZIP64, liczniki `0xFFFF` lub rozmiary/przesunięcia `0xFFFFFFFF`) |
+| `zip-multi-disk` | 1 | archiwum wieloczęściowe |
+| `too-many-entries` | 1 | więcej niż 4096 wpisów |
+| `duplicate-entry` | 1 | ta sama nazwa wpisu więcej niż raz (sprawdzane na własnym parserze centralnego katalogu — niezależnie od tego, co robi `ZipFile` danej platformy) |
+| `local-header-mismatch` | 1 | nagłówek lokalny różni się od centralnego (nazwa, metoda, szyfrowanie) |
+| `invalid-path` | 1 | nazwa narusza regułę ścieżki 1.2 (w tym bajty spoza ASCII) |
+| `case-collision` | 1 | dwie ścieżki różniące się tylko wielkością liter |
+| `encrypted-entry` | 1 | wpis zaszyfrowany |
+| `unsupported-compression` | 1 | metoda kompresji inna niż STORED/DEFLATED |
+| `entry-too-large` | 1–2 | plik ponad limit (32 MiB; `manifest.json` 256 KiB, `CHECKSUMS` 512 KiB, `SIGNATURE` 4 KiB) — według deklaracji **lub** faktycznie odczytanych bajtów |
+| `package-too-large` | 1–2 | suma rozpakowanych plików ponad 64 MiB |
+| `entry-size-mismatch` | 2 | liczba faktycznie odczytanych bajtów różna od rozmiaru w centralnym katalogu |
+| `missing-checksums` | 2 | brak `CHECKSUMS` |
+| `checksums-not-canonical` | 2 | `CHECKSUMS` nie jest w postaci kanonicznej (sekcja 3) |
+| `unlisted-file` | 2 | plik w archiwum, którego nie ma w `CHECKSUMS` |
+| `missing-file` | 2 | plik z `CHECKSUMS`, którego nie ma w archiwum |
+| `missing-manifest` | 2 | `CHECKSUMS` nie wymienia `manifest.json` |
+| `missing-dex` | 2 | `CHECKSUMS` nie wymienia `classes.dex` |
+| `checksum-mismatch` | 2 | SHA-256 pliku różne od `CHECKSUMS` |
+| `invalid-dex-header` | 4 | `classes.dex` nie zaczyna się od `dex\n035\0` |
+| `signature-malformed` | 5 | `SIGNATURE` niezgodny z formatem sekcji 4 → `INVALID` |
+| `signature-unknown-algorithm` | 5 | algorytm inny niż `ed25519` → `INVALID` |
+| `signature-invalid` | 5 | klucz znany, podpis się nie zgadza → `INVALID` |
+| `key-malformed` | — | plik klucza `.pub`/`.key` niezgodny z 4.1 (`ple-cli`, import kluczy w menedżerze) |
+
 ## 6. Rozwiązywanie zależności
 
 Opisane w ADR-0009/0010; implementacja `net.ple.format.resolve`. Wejście: zainstalowane paczki (ze stanem
