@@ -6,6 +6,7 @@ plugins {
 dependencies {
     implementation(project(":format"))
     implementation(project(":pki"))
+    implementation(project(":sdk"))
 }
 
 tasks.named<JavaCompile>("compileJava") { options.release.set(17) }
@@ -13,4 +14,12 @@ tasks.named<JavaCompile>("compileJava") { options.release.set(17) }
 application {
     applicationName = "ple"
     mainClass.set("net.ple.cli.Main")
+}
+
+tasks.withType<Test>().configureEach {
+    // BuildCommandTest runs real javac + d8; it needs the Android SDK location.
+    val androidHome = System.getenv("ANDROID_HOME") ?: "${System.getProperty("user.home")}/Library/Android/sdk"
+    if (file(androidHome).isDirectory) {
+        environment("ANDROID_HOME", androidHome)
+    }
 }

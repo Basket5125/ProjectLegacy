@@ -29,6 +29,7 @@ public final class Main {
         this.out = out;
         this.err = err;
         register(new InitCommand());
+        register(new BuildCommand());
     }
 
     private void register(Command c) {
