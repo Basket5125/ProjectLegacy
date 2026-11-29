@@ -1,134 +1,134 @@
-# Specyfikacja formatu paczki `.ple` — wersja formatu 1
+# `.ple` package format specification — format version 1
 
-- **Status:** obowiązująca od Fazy 1
-- **Implementacja referencyjna:** moduł `format` (`net.ple.format`), narzędzie `ple-cli`
-- **Schemat manifestu:** [manifest.schema.json](manifest.schema.json) (pomocniczy — wiążąca jest ta specyfikacja i walidator)
-- **Powiązane ADR:** 0005 (podpis), 0006 (BC), 0007 (JSON), 0009 (konflikty przechwytywania), 0010 (zakres wersji Androida)
+- **Status:** in force since Phase 1
+- **Reference implementation:** module `format` (`net.ple.format`), tool `ple-cli`
+- **Manifest schema:** [manifest.schema.json](manifest.schema.json) (a helper — this specification and the validator are binding)
+- **Related ADRs:** 0005 (signature), 0006 (BC), 0007 (JSON), 0009 (interception conflicts), 0010 (Android version range)
 
-Słowa MUSI / NIE WOLNO / POWINIEN mają znaczenie jak w RFC 2119.
+The key words MUST, MUST NOT and SHOULD are to be interpreted as described in RFC 2119.
 
 ---
 
-## 1. Kontener
+## 1. Container
 
-Paczka to archiwum ZIP z rozszerzeniem `.ple` (MIME `application/vnd.ple.tweak`).
+A package is a ZIP archive with the `.ple` extension (MIME `application/vnd.ple.tweak`).
 
-| Ścieżka | Wymagany | Opis |
+| Path | Required | Description |
 |---|---|---|
-| `manifest.json` | tak | manifest (sekcja 2) |
-| `classes.dex` | tak | kod tweaka, DEX `035`, skompilowany przeciw `sdk` (d8 `--min-api 9`) |
-| `assets/**` | nie | dowolne pliki tweaka |
-| `icon.png` | nie | ikona PNG, zalecane 96×96 |
-| `CHECKSUMS` | tak | sumy SHA-256 (sekcja 3) |
-| `SIGNATURE` | nie* | podpis Ed25519 `CHECKSUMS` (sekcja 4) |
+| `manifest.json` | yes | manifest (section 2) |
+| `classes.dex` | yes | tweak code, DEX `035`, compiled against `sdk` (d8 `--min-api 9`) |
+| `assets/**` | no | any tweak files |
+| `icon.png` | no | PNG icon, 96×96 recommended |
+| `CHECKSUMS` | yes | SHA-256 sums (section 3) |
+| `SIGNATURE` | no* | Ed25519 signature of `CHECKSUMS` (section 4) |
 
-\* Paczka bez `SIGNATURE` jest „niepodpisana” — instalowalna tylko w trybie deweloperskim.
+\* A package without `SIGNATURE` is "unsigned" — installable only in developer mode.
 
-### 1.1. Reguły bezpieczeństwa ZIP
+### 1.1. ZIP safety rules
 
-Czytnik MUSI odrzucić paczkę, gdy:
+A reader MUST reject the package when:
 
-1. Dwa wpisy mają tę samą nazwę (po normalizacji: dokładne porównanie bajtowe UTF-8). *Uzasadnienie: klasa błędów
-   „Android master key” — różne parsery widzą różne pliki.*
-2. Nazwa wpisu narusza regułę ścieżki (1.2).
-3. Wpis jest zaszyfrowany albo używa metody kompresji innej niż STORED (0) lub DEFLATED (8).
-4. Plik (nie katalog) znajduje się poza zbiorem `CHECKSUMS` ∪ {`CHECKSUMS`, `SIGNATURE`}.
-5. Plik wymieniony w `CHECKSUMS` nie istnieje w ZIP.
-6. Limity (liczone na **faktycznie odczytanych** bajtach, nie na deklaracjach z nagłówków):
-   - liczba wpisów ≤ 4096,
-   - pojedynczy plik po rozpakowaniu ≤ 32 MiB,
-   - suma po rozpakowaniu ≤ 64 MiB,
+1. Two entries have the same name (after normalisation: exact UTF-8 byte comparison). *Rationale: the
+   "Android master key" class of bugs — different parsers see different files.*
+2. An entry name violates the path rule (1.2).
+3. An entry is encrypted or uses a compression method other than STORED (0) or DEFLATED (8).
+4. A file (not a directory) is outside the set `CHECKSUMS` ∪ {`CHECKSUMS`, `SIGNATURE`}.
+5. A file listed in `CHECKSUMS` does not exist in the ZIP.
+6. Limits (counted on the bytes **actually read**, not on header declarations):
+   - number of entries ≤ 4096,
+   - a single file after decompression ≤ 32 MiB,
+   - total after decompression ≤ 64 MiB,
    - `manifest.json` ≤ 256 KiB, `CHECKSUMS` ≤ 512 KiB, `SIGNATURE` ≤ 4 KiB.
 
-Wpisy-katalogi (nazwa kończy się na `/`, rozmiar 0) są ignorowane. Jedynym źródłem prawdy o zawartości jest
-**centralny katalog** ZIP (`java.util.zip.ZipFile`); silnik rozpakowuje paczkę tym samym mechanizmem,
-którym ją zweryfikował.
+Directory entries (name ends with `/`, size 0) are ignored. The only source of truth about the contents is
+the ZIP **central directory** (`java.util.zip.ZipFile`); the engine extracts the package with the same mechanism
+it used to verify it.
 
-### 1.2. Reguła ścieżki
+### 1.2. Path rule
 
-Ścieżka pliku w paczce MUSI:
+A file path in the package MUST:
 
-- składać się z segmentów rozdzielonych `/`, każdy segment pasuje do `[A-Za-z0-9_][A-Za-z0-9._-]*`,
-- nie zawierać segmentów `.` ani `..`, nie zaczynać się od `/`, nie mieć pustych segmentów,
-- mieć długość ≤ 255 bajtów.
+- consist of segments separated by `/`, each segment matching `[A-Za-z0-9_][A-Za-z0-9._-]*`,
+- not contain `.` or `..` segments, not start with `/`, not have empty segments,
+- be ≤ 255 bytes long.
 
-Porównania ścieżek są wrażliwe na wielkość liter. Dwie ścieżki różniące się tylko wielkością liter
-są **błędem** (systemy plików FAT na kartach SD na starym Androidzie ich nie rozróżniają).
+Path comparisons are case-sensitive. Two paths that differ only in letter case
+are an **error** (FAT file systems on SD cards in old Android do not distinguish them).
 
 ---
 
 ## 2. `manifest.json`
 
-Kodowanie UTF-8 bez BOM. Dokument JSON (RFC 8259) — obiekt. Duplikat klucza w obiekcie = błąd.
-Głębokość zagnieżdżenia ≤ 32.
+UTF-8 encoding without BOM. A JSON document (RFC 8259) — an object. A duplicate key in an object = error.
+Nesting depth ≤ 32.
 
-### 2.1. Pola
+### 2.1. Fields
 
-| Pole | Typ | Wymagane | Reguły |
+| Field | Type | Required | Rules |
 |---|---|---|---|
-| `formatVersion` | int | tak | `1`. Wartość > 1 → błąd „paczka wymaga nowszego P:Le” |
-| `id` | string | tak | identyfikator (2.2) |
-| `name` | string | tak | 1–64 znaki, bez znaków sterujących |
-| `version` | string | tak | SemVer 2.0.0 (2.3) |
-| `author` | object | tak | `name` string 1–64 (wymagane), `contact` string ≤ 256 (opcjonalne) |
-| `description` | string | nie | ≤ 4000 znaków |
-| `sdkVersion` | int | tak | ≥ 1; wersja API `sdk`, przeciw której zbudowano tweak |
-| `android` | object | nie | `minSdk` int (domyślnie 9, ≥ 9), `maxSdk` int (brak = bez górnej granicy), `minSdk ≤ maxSdk` — ADR-0010 |
-| `targets` | array | nie | lista docelowych aplikacji (2.5) |
-| `intercept` | array | tak, ≥ 1 | przechwytywane hosty (2.6) |
-| `entryPoint` | string | tak | pełna nazwa klasy Java implementującej `net.ple.sdk.Tweak` |
-| `depends` | array | nie | zależności (2.7) |
-| `conflicts` | array | nie | `{ "id": <id lub virtual>, "version": <zakres, opcjonalnie> }` |
-| `provides` | array | nie | lista nazw wirtualnych `virtual:<nazwa>` (2.8) |
-| `requires` | array | nie | capability wymagane (2.9) |
-| `optional` | array | nie | capability opcjonalne (2.9) |
-| `settings` | array | nie | ustawienia (2.10) |
-| `remote` | object | nie | tryb zdalny (2.11) |
+| `formatVersion` | int | yes | `1`. A value > 1 → error "package requires a newer P:Le" |
+| `id` | string | yes | identifier (2.2) |
+| `name` | string | yes | 1–64 characters, no control characters |
+| `version` | string | yes | SemVer 2.0.0 (2.3) |
+| `author` | object | yes | `name` string 1–64 (required), `contact` string ≤ 256 (optional) |
+| `description` | string | no | ≤ 4000 characters |
+| `sdkVersion` | int | yes | ≥ 1; version of the `sdk` API the tweak was built against |
+| `android` | object | no | `minSdk` int (default 9, ≥ 9), `maxSdk` int (absent = no upper bound), `minSdk ≤ maxSdk` — ADR-0010 |
+| `targets` | array | no | list of target apps (2.5) |
+| `intercept` | array | yes, ≥ 1 | intercepted hosts (2.6) |
+| `entryPoint` | string | yes | fully qualified name of a Java class implementing `net.ple.sdk.Tweak` |
+| `depends` | array | no | dependencies (2.7) |
+| `conflicts` | array | no | `{ "id": <id or virtual>, "version": <range, optional> }` |
+| `provides` | array | no | list of virtual names `virtual:<name>` (2.8) |
+| `requires` | array | no | required capabilities (2.9) |
+| `optional` | array | no | optional capabilities (2.9) |
+| `settings` | array | no | settings (2.10) |
+| `remote` | object | no | remote mode (2.11) |
 
-Nieznane pole (na dowolnym poziomie) → **ostrzeżenie** `unknown-field` (nie błąd). `ple pack` wypisuje
-ostrzeżenia; `ple pack --strict` traktuje je jako błędy.
+An unknown field (at any level) → **warning** `unknown-field` (not an error). `ple pack` prints
+warnings; `ple pack --strict` treats them as errors.
 
-### 2.2. Identyfikator paczki
+### 2.2. Package identifier
 
 ```
 id      = segment 1*("." segment)
 segment = lower *(lower / digit) *("-" 1*(lower / digit))
 ```
 
-Co najmniej dwa segmenty, ≤ 128 znaków. Przykłady poprawne: `net.example.pinterest-legacy`, `net.ple.core-oauth`.
-Niepoprawne: `Pinterest`, `net..x`, `net.-x`, `net.x-`.
+At least two segments, ≤ 128 characters. Valid examples: `net.example.pinterest-legacy`, `net.ple.core-oauth`.
+Invalid: `Pinterest`, `net..x`, `net.-x`, `net.x-`.
 
-### 2.3. Wersje — SemVer 2.0.0
+### 2.3. Versions — SemVer 2.0.0
 
-`MAJOR.MINOR.PATCH[-PRERELEASE][+BUILD]`, bez zer wiodących w liczbach, kolejność według SemVer 2.0.0 §11
-(metadane `+BUILD` ignorowane przy porównaniu, ale dwie paczki o tym samym `id` i wersji różniące się tylko
-`+BUILD` to **ta sama wersja**).
+`MAJOR.MINOR.PATCH[-PRERELEASE][+BUILD]`, no leading zeros in numbers, ordering per SemVer 2.0.0 §11
+(`+BUILD` metadata is ignored in comparison, but two packages with the same `id` and versions differing only in
+`+BUILD` are **the same version**).
 
-### 2.4. Zakresy wersji
+### 2.4. Version ranges
 
 ```
-range       = comparators *( "||" comparators )      ; alternatywa
-comparators = comparator *( SP comparator )          ; koniunkcja
+range       = comparators *( "||" comparators )      ; alternative
+comparators = comparator *( SP comparator )          ; conjunction
 comparator  = [op] version / "*" / "^" version / "~" version
 op          = ">=" / "<=" / ">" / "<" / "="
 ```
 
-- Brak operatora = `=`.
+- No operator = `=`.
 - `^1.2.3` ≡ `>=1.2.3 <2.0.0`; `^0.2.3` ≡ `>=0.2.3 <0.3.0`; `^0.0.3` ≡ `>=0.0.3 <0.0.4`.
 - `~1.2.3` ≡ `>=1.2.3 <1.3.0`.
-- `*` ≡ dowolna wersja wydania (bez prerelease).
-- **Prerelease:** wersja z prerelease spełnia zbiór komparatorów tylko wtedy, gdy któryś komparator w **tym samym**
-  zbiorze zawiera prerelease o tym samym `MAJOR.MINOR.PATCH` (reguła npm). Przykład: `1.3.0-beta.2` spełnia
-  `>=1.3.0-beta.1 <2.0.0`, ale nie `>=1.0.0 <2.0.0`.
-- Pusty string, nieznany operator, niepoprawna wersja → błąd z pozycją znaku.
+- `*` ≡ any release version (no prerelease).
+- **Prerelease:** a prerelease version satisfies a comparator set only if some comparator in **the same**
+  set contains a prerelease with the same `MAJOR.MINOR.PATCH` (the npm rule). Example: `1.3.0-beta.2` satisfies
+  `>=1.3.0-beta.1 <2.0.0`, but not `>=1.0.0 <2.0.0`.
+- Empty string, unknown operator, invalid version → error with the character position.
 
 ### 2.5. `targets`
 
-`{ "package": <nazwa pakietu Androida>, "versionCodes": { "min": int, "max": int } }`
+`{ "package": <Android package name>, "versionCodes": { "min": int, "max": int } }`
 
-- `package`: segmenty `[a-zA-Z][a-zA-Z0-9_]*` rozdzielone `.`, ≥ 2 segmenty.
-- `versionCodes` opcjonalne; `min`, `max` opcjonalne, ≥ 0, `min ≤ max`.
-- Informacyjne (UI pokazuje, czy aplikacja jest zainstalowana i czy wersja pasuje) — nie blokuje instalacji.
+- `package`: segments `[a-zA-Z][a-zA-Z0-9_]*` separated by `.`, ≥ 2 segments.
+- `versionCodes` optional; `min`, `max` optional, ≥ 0, `min ≤ max`.
+- Informational (the UI shows whether the app is installed and whether the version matches) — does not block installation.
 
 ### 2.6. `intercept`
 
@@ -137,272 +137,272 @@ op          = ">=" / "<=" / ">" / "<" / "="
   "paths": ["/v3/"], "mode": "handle", "extends": "net.ple.core-pinterest" }
 ```
 
-| Pole | Domyślnie | Reguły |
+| Field | Default | Rules |
 |---|---|---|
-| `host` | — | nazwa DNS w ASCII, małe litery (IDN jako punycode `xn--`), etykiety 1–63 znaki `[a-z0-9-]` bez `-` na brzegach, ≥ 2 etykiety, ≤ 253 znaki. Wildcard tylko jako pierwsza etykieta `*.` (`*.pinimg.com` = dowolna **jedna lub więcej** etykiet przed `pinimg.com`, nie sam `pinimg.com`). Adres IP → błąd. |
-| `schemes` | `["https"]` | niepusty podzbiór `{"http","https"}`, bez duplikatów |
-| `ports` | `[80]` dla http, `[443]` dla https (wg `schemes`) | 1–65535, bez duplikatów |
-| `paths` | `["/"]` | prefiksy ścieżek; każdy zaczyna się od `/`; służą **wyłącznie** do wykrywania konfliktów (ADR-0009) |
-| `mode` | `"handle"` | `"handle"` (handler tweaka) lub `"passthrough"` (ruch przekazywany do prawdziwego serwera) |
-| `extends` | brak | `id` paczki, którą ten wpis rozszerza (ADR-0009). Paczka MUSI mieć ją w `depends`. |
+| `host` | — | ASCII DNS name, lower case (IDN as punycode `xn--`), labels of 1–63 characters `[a-z0-9-]` without `-` at the edges, ≥ 2 labels, ≤ 253 characters. A wildcard only as the first label `*.` (`*.pinimg.com` = any **one or more** labels before `pinimg.com`, not `pinimg.com` itself). An IP address → error. |
+| `schemes` | `["https"]` | non-empty subset of `{"http","https"}`, no duplicates |
+| `ports` | `[80]` for http, `[443]` for https (per `schemes`) | 1–65535, no duplicates |
+| `paths` | `["/"]` | path prefixes; each starts with `/`; used **only** for conflict detection (ADR-0009) |
+| `mode` | `"handle"` | `"handle"` (tweak handler) or `"passthrough"` (traffic forwarded to the real server) |
+| `extends` | none | `id` of the package this entry extends (ADR-0009). The package MUST have it in `depends`. |
 
-Wpis z wildcardem wymaga capability obsługującej wildcardy (`vpn`) — w trybie `hosts` nie da się go
-zrealizować (prompt §5.1). Walidator manifestu tego **nie** sprawdza; robi to sprawdzenie instalowalności (5.2).
+An entry with a wildcard requires a capability that supports wildcards (`vpn`) — in `hosts` mode it cannot be
+realised (prompt §5.1). The manifest validator does **not** check this; the installability check does (5.2).
 
 ### 2.7. `depends`
 
-`{ "id": <id lub virtual:nazwa>, "version": <zakres> }`
+`{ "id": <id or virtual:name>, "version": <range> }`
 
-- `version` opcjonalne (brak = `*`). Dla `virtual:` pole `version` jest **zabronione** (wirtualne nie mają wersji).
-- Zależność od samego siebie → błąd. Duplikat `id` w `depends` → błąd.
+- `version` optional (absent = `*`). For `virtual:` the `version` field is **forbidden** (virtual names have no versions).
+- A dependency on itself → error. A duplicate `id` in `depends` → error.
 
 ### 2.8. `provides`
 
-Lista `virtual:<nazwa>`, `nazwa` = `[a-z0-9]+(-[a-z0-9]+)*`. Paczka może zależeć od nazwy wirtualnej; spełnia ją
-dowolna włączona paczka, która ją dostarcza. Paczka może jednocześnie `provides` i `conflicts` z tą samą nazwą
-wirtualną — wtedy tylko jeden dostawca może być włączony (wzorzec „wzajemnie wykluczające się implementacje”,
-jak w Debianie); własna paczka nie koliduje sama ze sobą.
+A list of `virtual:<name>`, `name` = `[a-z0-9]+(-[a-z0-9]+)*`. A package may depend on a virtual name; it is
+satisfied by any enabled package that provides it. A package may both `provides` and `conflicts` with the same
+virtual name — then only one provider can be enabled (the "mutually exclusive implementations" pattern,
+as in Debian); a package does not conflict with itself.
 
 ### 2.9. Capabilities
 
-Znane identyfikatory (formatVersion 1): `root`, `hosts`, `iptables_redirect`, `ca_trust`, `vpn`, `xposed`.
-Nieznany identyfikator w `requires` → **błąd**; w `optional` → ostrzeżenie. Ten sam identyfikator w `requires`
-i `optional` → błąd.
+Known identifiers (formatVersion 1): `root`, `hosts`, `iptables_redirect`, `ca_trust`, `vpn`, `xposed`.
+An unknown identifier in `requires` → **error**; in `optional` → warning. The same identifier in `requires`
+and `optional` → error.
 
 ### 2.10. `settings`
 
-Wspólne pola: `key` (`[a-zA-Z][a-zA-Z0-9_]{0,63}`, unikalny), `type`, `label` (1–64, wymagane),
-`required` (bool, domyślnie `false`), `description` (≤ 500, opcjonalne).
+Common fields: `key` (`[a-zA-Z][a-zA-Z0-9_]{0,63}`, unique), `type`, `label` (1–64, required),
+`required` (bool, default `false`), `description` (≤ 500, optional).
 
-| `type` | Dodatkowe pola | `default` |
+| `type` | Additional fields | `default` |
 |---|---|---|
-| `string` | `maxLength` (1–4096, domyślnie 256) | string |
-| `secret` | `maxLength` jak wyżej | **zabroniony** |
+| `string` | `maxLength` (1–4096, default 256) | string |
+| `secret` | `maxLength` as above | **forbidden** |
 | `bool` | — | bool |
-| `int` | `min`, `max` (opcjonalne, `min ≤ max`) | int w zakresie |
-| `enum` | `values`: niepusta lista unikalnych stringów | jeden z `values` |
+| `int` | `min`, `max` (optional, `min ≤ max`) | int within range |
+| `enum` | `values`: non-empty list of unique strings | one of `values` |
 
-Wartości `secret` nigdy nie trafiają do logów ani do trybu rejestratora (prompt §4.1).
+`secret` values never reach the logs or the recorder mode (prompt §4.1).
 
 ### 2.11. `remote`
 
-`{ "allowed": bool, "defaultEndpoint": <URL https lub null>, "pins": ["sha256/<base64>"...] }`
+`{ "allowed": bool, "defaultEndpoint": <https URL or null>, "pins": ["sha256/<base64>"...] }`
 
-- `allowed` domyślnie `false`.
-- `defaultEndpoint` MUSI mieć schemat `https`. Jeśli jest ustawiony, `pins` MUSI zawierać ≥ 1 odcisk SPKI
-  (SHA-256 z `SubjectPublicKeyInfo`, base64 standardowe z dopełnieniem, 44 znaki) — prompt §6.5.
-- `defaultEndpoint` ustawiony przy `allowed: false` → błąd.
+- `allowed` defaults to `false`.
+- `defaultEndpoint` MUST have the `https` scheme. If it is set, `pins` MUST contain ≥ 1 SPKI fingerprint
+  (SHA-256 of `SubjectPublicKeyInfo`, standard base64 with padding, 44 characters) — prompt §6.5.
+- `defaultEndpoint` set with `allowed: false` → error.
 
-### 2.12. Raport błędów
+### 2.12. Error report
 
-Każdy problem walidacji ma: `severity` (`ERROR`/`WARNING`), `path` (JSONPath, np. `$.intercept[1].host`),
-`code` (stały identyfikator, np. `invalid-host`, `missing-field`, `unknown-field`, `duplicate-key`), `message`
-(czytelny opis, po angielsku w kodzie; UI tłumaczy po `code`). Walidator zbiera **wszystkie** problemy, nie
-kończy na pierwszym.
+Every validation problem has: `severity` (`ERROR`/`WARNING`), `path` (JSONPath, e.g. `$.intercept[1].host`),
+`code` (a stable identifier, e.g. `invalid-host`, `missing-field`, `unknown-field`, `duplicate-key`), `message`
+(a readable description, in English in the code; the UI translates by `code`). The validator collects **all**
+problems, it does not stop at the first one.
 
-### 2.13. Kody błędów
+### 2.13. Error codes
 
-Kody są stałe (stała w `net.ple.format.manifest.ManifestCodes`); raz wydany kod nie zmienia znaczenia.
-Wektory zgodności: `format/src/test/resources/manifests/{valid,invalid}/` — każdy `invalid/X.json` ma
-`X.expected` z posortowanymi liniami `SEVERITY kod ścieżka`.
+Codes are stable (constants in `net.ple.format.manifest.ManifestCodes`); once issued, a code never changes meaning.
+Conformance vectors: `format/src/test/resources/manifests/{valid,invalid}/` — every `invalid/X.json` has
+`X.expected` with sorted lines `SEVERITY code path`.
 
-| Kod | Poziom | Kiedy |
+| Code | Level | When |
 |---|---|---|
-| `too-large` | ERROR | `manifest.json` > 256 KiB (sprawdzane przed parsowaniem) |
-| `invalid-encoding` | ERROR | BOM albo niepoprawne UTF-8 |
-| `invalid-json` | ERROR | błąd składni JSON (tryb ścisły), zagnieżdżenie > 32, string > 64 Ki znaków, dane po dokumencie |
-| `duplicate-key` | ERROR | powtórzony klucz w obiekcie (liczy się pierwsze wystąpienie) |
-| `missing-field` | ERROR | brak wymaganego pola (także `values` dla `enum`) |
-| `invalid-type` | ERROR | zły typ JSON (np. liczba zamiast stringa, ułamek zamiast liczby całkowitej, `null`) |
-| `unknown-field` | WARNING | nieznane pole na dowolnym poziomie |
-| `inapplicable-field` | WARNING | pole ustawienia nieobowiązujące dla danego `type` (np. `min` przy `bool`) — ignorowane |
-| `invalid-length` | ERROR | długość tekstu (w punktach kodowych) poza dozwolonym zakresem |
-| `control-character` | ERROR | znak sterujący C0/C1 (w `description` dozwolone `\n`, `\r`, `\t`) |
-| `empty-list` | ERROR | pusta lista tam, gdzie wymagany ≥ 1 element (`intercept`, `schemes`, `ports`, `paths`, `values`) |
-| `duplicate-value` | ERROR | powtórzona wartość na liście albo powtórzony `id`/`key`/`package` |
-| `out-of-range` | ERROR | liczba poza zakresem (`formatVersion` < 1, `sdkVersion` < 1, `minSdk` < 9, port, `versionCodes`, `maxLength`, `min > max`) |
-| `unsupported-format-version` | ERROR | `formatVersion` > 1 — dalsza walidacja jest pomijana |
-| `invalid-id` | ERROR | `id`, `extends`, `depends[].id`, `conflicts[].id` niezgodne z gramatyką 2.2 |
-| `invalid-version` | ERROR | `version` nie jest SemVer 2.0.0 |
-| `invalid-range` | ERROR | niepoprawny zakres wersji (2.4) |
+| `too-large` | ERROR | `manifest.json` > 256 KiB (checked before parsing) |
+| `invalid-encoding` | ERROR | BOM or invalid UTF-8 |
+| `invalid-json` | ERROR | JSON syntax error (strict mode), nesting > 32, string > 64 Ki characters, data after the document |
+| `duplicate-key` | ERROR | repeated key in an object (the first occurrence counts) |
+| `missing-field` | ERROR | a required field is missing (also `values` for `enum`) |
+| `invalid-type` | ERROR | wrong JSON type (e.g. a number instead of a string, a fraction instead of an integer, `null`) |
+| `unknown-field` | WARNING | unknown field at any level |
+| `inapplicable-field` | WARNING | a setting field not applicable to the given `type` (e.g. `min` with `bool`) — ignored |
+| `invalid-length` | ERROR | text length (in code points) outside the allowed range |
+| `control-character` | ERROR | a C0/C1 control character (`\n`, `\r`, `\t` allowed in `description`) |
+| `empty-list` | ERROR | empty list where ≥ 1 element is required (`intercept`, `schemes`, `ports`, `paths`, `values`) |
+| `duplicate-value` | ERROR | a repeated value in a list or a repeated `id`/`key`/`package` |
+| `out-of-range` | ERROR | number out of range (`formatVersion` < 1, `sdkVersion` < 1, `minSdk` < 9, port, `versionCodes`, `maxLength`, `min > max`) |
+| `unsupported-format-version` | ERROR | `formatVersion` > 1 — further validation is skipped |
+| `invalid-id` | ERROR | `id`, `extends`, `depends[].id`, `conflicts[].id` do not match the grammar in 2.2 |
+| `invalid-version` | ERROR | `version` is not SemVer 2.0.0 |
+| `invalid-range` | ERROR | invalid version range (2.4) |
 | `invalid-sdk-range` | ERROR | `android.maxSdk` < `android.minSdk` |
-| `invalid-entry-point` | ERROR | `entryPoint` nie jest pełną nazwą klasy Java (z pakietem, bez słów kluczowych) |
-| `invalid-package-name` | ERROR | `targets[].package` nie jest nazwą pakietu Androida |
-| `invalid-host` | ERROR | host niezgodny z 2.6 (wielkie litery, jedna etykieta, zły wildcard, niedozwolone znaki) |
-| `ip-host` | ERROR | host jest adresem IP (v4 lub v6) |
-| `invalid-scheme` | ERROR | schemat inny niż `http`/`https` |
-| `invalid-path` | ERROR | prefiks ścieżki nie zaczyna się od `/`, ma spacje, znaki spoza ASCII, `?` lub `#` |
-| `invalid-mode` | ERROR | `mode` inny niż `handle`/`passthrough` |
-| `extends-without-depends` | ERROR | `extends` wskazuje paczkę, której nie ma w `depends` (ADR-0009) |
-| `extends-self` | ERROR | `extends` wskazuje własne `id` |
-| `self-dependency` | ERROR | paczka zależy od samej siebie |
-| `self-conflict` | ERROR | paczka koliduje sama ze sobą |
-| `virtual-with-version` | ERROR | `version` przy nazwie wirtualnej (w `depends` lub `conflicts`) |
-| `invalid-virtual-name` | ERROR | nazwa wirtualna niezgodna z 2.8 |
-| `unknown-capability` | ERROR / WARNING | nieznana capability: w `requires` błąd, w `optional` ostrzeżenie (wpis zostaje — nowszy silnik może ją znać) |
-| `capability-required-and-optional` | ERROR | ta sama capability w `requires` i `optional` |
-| `invalid-setting-key` | ERROR | `key` niezgodny z `[a-zA-Z][a-zA-Z0-9_]{0,63}` |
-| `invalid-setting-type` | ERROR | nieznany `type` ustawienia |
-| `secret-default` | ERROR | `default` przy `secret` |
-| `invalid-default` | ERROR | `default` spoza `values`, spoza `[min, max]` albo dłuższy niż `maxLength` |
-| `invalid-endpoint` | ERROR | `defaultEndpoint` nie jest URL `https://host...` (bez danych logowania i fragmentu) |
-| `endpoint-not-allowed` | ERROR | `defaultEndpoint` ustawiony przy `allowed: false` |
-| `missing-pins` | ERROR | `defaultEndpoint` bez żadnego pinu |
-| `invalid-pin` | ERROR | pin nie ma postaci `sha256/` + 44 znaki base64 kodujące dokładnie 32 bajty |
+| `invalid-entry-point` | ERROR | `entryPoint` is not a fully qualified Java class name (with a package, without keywords) |
+| `invalid-package-name` | ERROR | `targets[].package` is not an Android package name |
+| `invalid-host` | ERROR | host not compliant with 2.6 (upper case, a single label, bad wildcard, disallowed characters) |
+| `ip-host` | ERROR | host is an IP address (v4 or v6) |
+| `invalid-scheme` | ERROR | scheme other than `http`/`https` |
+| `invalid-path` | ERROR | path prefix does not start with `/`, contains spaces, non-ASCII characters, `?` or `#` |
+| `invalid-mode` | ERROR | `mode` other than `handle`/`passthrough` |
+| `extends-without-depends` | ERROR | `extends` names a package that is not in `depends` (ADR-0009) |
+| `extends-self` | ERROR | `extends` names the package's own `id` |
+| `self-dependency` | ERROR | the package depends on itself |
+| `self-conflict` | ERROR | the package conflicts with itself |
+| `virtual-with-version` | ERROR | `version` on a virtual name (in `depends` or `conflicts`) |
+| `invalid-virtual-name` | ERROR | virtual name not compliant with 2.8 |
+| `unknown-capability` | ERROR / WARNING | unknown capability: an error in `requires`, a warning in `optional` (the entry stays — a newer engine may know it) |
+| `capability-required-and-optional` | ERROR | the same capability in `requires` and `optional` |
+| `invalid-setting-key` | ERROR | `key` does not match `[a-zA-Z][a-zA-Z0-9_]{0,63}` |
+| `invalid-setting-type` | ERROR | unknown setting `type` |
+| `secret-default` | ERROR | `default` on a `secret` |
+| `invalid-default` | ERROR | `default` outside `values`, outside `[min, max]` or longer than `maxLength` |
+| `invalid-endpoint` | ERROR | `defaultEndpoint` is not an `https://host...` URL (without credentials and fragment) |
+| `endpoint-not-allowed` | ERROR | `defaultEndpoint` set with `allowed: false` |
+| `missing-pins` | ERROR | `defaultEndpoint` without any pin |
+| `invalid-pin` | ERROR | the pin is not of the form `sha256/` + 44 base64 characters encoding exactly 32 bytes |
 
-Kody instalowalności (5.2, `net.ple.format.install.Installability`): `android-too-old`, `android-too-new`,
-`sdk-too-new`, `capability-unsupported`, `wildcard-needs-vpn` — zawsze ERROR.
+Installability codes (5.2, `net.ple.format.install.Installability`): `android-too-old`, `android-too-new`,
+`sdk-too-new`, `capability-unsupported`, `wildcard-needs-vpn` — always ERROR.
 
 ---
 
 ## 3. `CHECKSUMS`
 
-Kanoniczny plik tekstowy UTF-8, zgodny z wyjściem `sha256sum`:
+A canonical UTF-8 text file, compatible with the output of `sha256sum`:
 
 ```
-<64 małe hex>␠␠<ścieżka>\n
+<64 lowercase hex>␠␠<path>\n
 ```
 
-- Jedna linia na każdy plik paczki poza `CHECKSUMS` i `SIGNATURE`; posortowane rosnąco po bajtach UTF-8 ścieżki.
-- Separator: dokładnie dwie spacje; zakończenie linii `\n` (także po ostatniej); bez pustych linii, bez BOM.
-- Plik w niekanonicznej postaci (zła kolejność, wielkie litery hex, `\r`, duplikaty) → paczka odrzucona.
+- One line for every package file except `CHECKSUMS` and `SIGNATURE`; sorted ascending by the UTF-8 bytes of the path.
+- Separator: exactly two spaces; line ending `\n` (also after the last line); no empty lines, no BOM.
+- A file in non-canonical form (wrong order, upper-case hex, `\r`, duplicates) → package rejected.
 
 ## 4. `SIGNATURE`
 
 ```
 ple-signature-v1
 algorithm: ed25519
-key-id: <16 małych hex>
-signature: <base64 standardowe, 88 znaków>
+key-id: <16 lowercase hex>
+signature: <standard base64, 88 characters>
 ```
 
-- Linie w tej kolejności, zakończone `\n`, bez dodatkowych linii.
-- `key-id` = pierwsze 8 bajtów SHA-256 z 32-bajtowego klucza publicznego Ed25519, hex.
-- Podpisywana wiadomość: `"ple:checksums:v1"` ‖ `0x00` ‖ bajty pliku `CHECKSUMS`
-  (separacja domen — podpisu paczki nie da się użyć jako podpisu indeksu repozytorium i odwrotnie;
-  indeks w Fazie 4 użyje prefiksu `ple:index:v1`).
-- Ed25519 czysty (RFC 8032 §5.1), bez prehash i bez kontekstu.
+- Lines in this order, terminated by `\n`, no additional lines.
+- `key-id` = first 8 bytes of SHA-256 of the 32-byte Ed25519 public key, hex.
+- Signed message: `"ple:checksums:v1"` ‖ `0x00` ‖ bytes of the `CHECKSUMS` file
+  (domain separation — a package signature cannot be used as a repository index signature and vice versa;
+  the index in Phase 4 will use the prefix `ple:index:v1`).
+- Pure Ed25519 (RFC 8032 §5.1), no prehash and no context.
 
-### 4.1. Pliki kluczy (`ple keygen`)
+### 4.1. Key files (`ple keygen`)
 
-- Publiczny `<nazwa>.pub` — jedna linia: `ple-pubkey-v1 <base64 32 B> <komentarz>\n`.
-- Prywatny `<nazwa>.key` — jedna linia: `ple-secretkey-v1 <base64 32 B seed>\n`, uprawnienia `0600`.
-  `ple keygen` odmawia nadpisania istniejących plików.
+- Public `<name>.pub` — one line: `ple-pubkey-v1 <base64 32 B> <comment>\n`.
+- Private `<name>.key` — one line: `ple-secretkey-v1 <base64 32 B seed>\n`, permissions `0600`.
+  `ple keygen` refuses to overwrite existing files.
 
-## 5. Weryfikacja i instalowalność
+## 5. Verification and installability
 
-### 5.1. Weryfikacja paczki (kolejność)
+### 5.1. Package verification (order)
 
-1. Reguły ZIP (1.1) i ścieżek (1.2).
-2. Kanoniczność `CHECKSUMS`; zgodność zbioru plików; SHA-256 każdego pliku (liczone strumieniowo z limitem).
-3. Manifest: parsowanie i walidacja (sekcja 2). Błędy → odrzucenie.
-4. `classes.dex`: nagłówek `dex\n035\0` (inne wersje → błąd: Dalvik 2.3 ich nie wczyta).
-5. Podpis (jeśli jest): format, `key-id` znany w magazynie zaufanych kluczy, poprawność Ed25519.
+1. ZIP rules (1.1) and path rules (1.2).
+2. Canonical `CHECKSUMS`; matching file set; SHA-256 of every file (computed in a streaming fashion with a limit).
+3. Manifest: parsing and validation (section 2). Errors → rejection.
+4. `classes.dex`: header `dex\n035\0` (other versions → error: Dalvik 2.3 will not load them).
+5. Signature (if present): format, `key-id` known in the trusted-key store, Ed25519 validity.
 
-Wynik podpisu: `TRUSTED(keyId, label)` / `UNKNOWN_KEY(keyId)` / `UNSIGNED` / `INVALID(powód)`.
-`INVALID` zawsze blokuje instalację (także w trybie deweloperskim). `UNKNOWN_KEY` i `UNSIGNED` — tylko w trybie
-deweloperskim, z ostrzeżeniem.
+Signature result: `TRUSTED(keyId, label)` / `UNKNOWN_KEY(keyId)` / `UNSIGNED` / `INVALID(reason)`.
+`INVALID` always blocks installation (also in developer mode). `UNKNOWN_KEY` and `UNSIGNED` — only in developer
+mode, with a warning.
 
-### 5.2. Instalowalność na urządzeniu
+### 5.2. Installability on the device
 
-Sprawdzana na zweryfikowanym manifeście z informacjami o urządzeniu (`DeviceProfile`: `sdkInt`, obsługiwane
-`sdkVersion` silnika, stan capabilities). Powody odmowy (wszystkie zbierane):
+Checked on a verified manifest with information about the device (`DeviceProfile`: `sdkInt`, the engine's supported
+`sdkVersion`, capability state). Reasons for refusal (all collected):
 
-- `android-too-old` / `android-too-new` — `sdkInt` poza `[minSdk, maxSdk]` (ADR-0010),
-- `sdk-too-new` — `sdkVersion` > maksymalne wspierane przez silnik („zaktualizuj P:Le”),
-- `capability-unsupported` — wymagana capability `UNSUPPORTED` (z powodem),
-- `wildcard-needs-vpn` — wpis z wildcardem, a capability `vpn` niedostępna.
+- `android-too-old` / `android-too-new` — `sdkInt` outside `[minSdk, maxSdk]` (ADR-0010),
+- `sdk-too-new` — `sdkVersion` > the maximum supported by the engine ("update P:Le"),
+- `capability-unsupported` — a required capability is `UNSUPPORTED` (with a reason),
+- `wildcard-needs-vpn` — an entry with a wildcard while the `vpn` capability is unavailable.
 
-### 5.3. Kody błędów paczki
+### 5.3. Package error codes
 
-Kody zgłaszane przez czytnik paczki (`net.ple.format.pkg.PackageReader`), parser `CHECKSUMS`, pliki kluczy
-i weryfikację podpisu (`net.ple.format.sign`). `path` w raporcie to ścieżka pliku w paczce (pusta dla problemów
-całego archiwum). Wszystkie mają `severity = ERROR`.
+Codes reported by the package reader (`net.ple.format.pkg.PackageReader`), the `CHECKSUMS` parser, key files
+and signature verification (`net.ple.format.sign`). `path` in the report is the file path in the package (empty for
+problems of the whole archive). All have `severity = ERROR`.
 
-| Kod | Etap 5.1 | Znaczenie |
+| Code | Step in 5.1 | Meaning |
 |---|---|---|
-| `zip-malformed` | 1 | uszkodzone archiwum: brak rekordu EOCD na końcu pliku, dane za EOCD, centralny katalog nie kończy się tuż przed EOCD, nagłówki nachodzą na siebie, katalog z treścią, błąd dekompresji |
-| `zip64-unsupported` | 1 | archiwum ZIP64 (lokalizator ZIP64, liczniki `0xFFFF` lub rozmiary/przesunięcia `0xFFFFFFFF`) |
-| `zip-multi-disk` | 1 | archiwum wieloczęściowe |
-| `too-many-entries` | 1 | więcej niż 4096 wpisów |
-| `duplicate-entry` | 1 | ta sama nazwa wpisu więcej niż raz (sprawdzane na własnym parserze centralnego katalogu — niezależnie od tego, co robi `ZipFile` danej platformy) |
-| `local-header-mismatch` | 1 | nagłówek lokalny różni się od centralnego (nazwa, metoda, flagi; CRC i rozmiary, gdy brak deskryptora danych) |
-| `unsupported-zip-flags` | 1 | flagi ogólnego przeznaczenia spoza dozwolonych bitów 1, 2, 3, 11 |
-| `invalid-path` | 1 | nazwa narusza regułę ścieżki 1.2 (w tym bajty spoza ASCII) |
-| `case-collision` | 1 | dwie ścieżki różniące się tylko wielkością liter |
-| `encrypted-entry` | 1 | wpis zaszyfrowany |
-| `unsupported-compression` | 1 | metoda kompresji inna niż STORED/DEFLATED |
-| `entry-too-large` | 1–2 | plik ponad limit (32 MiB; `manifest.json` 256 KiB, `CHECKSUMS` 512 KiB, `SIGNATURE` 4 KiB) — według deklaracji **lub** faktycznie odczytanych bajtów |
-| `package-too-large` | 1–2 | suma rozpakowanych plików ponad 64 MiB |
-| `entry-size-mismatch` | 2 | liczba faktycznie odczytanych bajtów różna od rozmiaru w centralnym katalogu |
-| `missing-checksums` | 2 | brak `CHECKSUMS` |
-| `checksums-not-canonical` | 2 | `CHECKSUMS` nie jest w postaci kanonicznej (sekcja 3) |
-| `unlisted-file` | 2 | plik w archiwum, którego nie ma w `CHECKSUMS` |
-| `missing-file` | 2 | plik z `CHECKSUMS`, którego nie ma w archiwum |
-| `missing-manifest` | 2 | `CHECKSUMS` nie wymienia `manifest.json` |
-| `missing-dex` | 2 | `CHECKSUMS` nie wymienia `classes.dex` |
-| `checksum-mismatch` | 2 | SHA-256 pliku różne od `CHECKSUMS` |
-| `invalid-dex-header` | 4 | `classes.dex` nie zaczyna się od `dex\n035\0` |
-| `signature-malformed` | 5 | `SIGNATURE` niezgodny z formatem sekcji 4 → `INVALID` |
-| `signature-unknown-algorithm` | 5 | algorytm inny niż `ed25519` → `INVALID` |
-| `signature-invalid` | 5 | klucz znany, podpis się nie zgadza → `INVALID` |
-| `key-malformed` | — | plik klucza `.pub`/`.key` niezgodny z 4.1 (`ple-cli`, import kluczy w menedżerze) |
+| `zip-malformed` | 1 | damaged archive: no EOCD record at the end of the file, data after EOCD, central directory does not end right before EOCD, overlapping headers, a directory with content, decompression error |
+| `zip64-unsupported` | 1 | ZIP64 archive (ZIP64 locator, counters `0xFFFF` or sizes/offsets `0xFFFFFFFF`) |
+| `zip-multi-disk` | 1 | multi-part archive |
+| `too-many-entries` | 1 | more than 4096 entries |
+| `duplicate-entry` | 1 | the same entry name more than once (checked with our own central-directory parser — regardless of what the platform's `ZipFile` does) |
+| `local-header-mismatch` | 1 | the local header differs from the central one (name, method, flags; CRC and sizes when there is no data descriptor) |
+| `unsupported-zip-flags` | 1 | general-purpose flags outside the allowed bits 1, 2, 3, 11 |
+| `invalid-path` | 1 | the name violates path rule 1.2 (including non-ASCII bytes) |
+| `case-collision` | 1 | two paths differing only in letter case |
+| `encrypted-entry` | 1 | encrypted entry |
+| `unsupported-compression` | 1 | compression method other than STORED/DEFLATED |
+| `entry-too-large` | 1–2 | file over the limit (32 MiB; `manifest.json` 256 KiB, `CHECKSUMS` 512 KiB, `SIGNATURE` 4 KiB) — by declaration **or** by bytes actually read |
+| `package-too-large` | 1–2 | total of decompressed files over 64 MiB |
+| `entry-size-mismatch` | 2 | the number of bytes actually read differs from the size in the central directory |
+| `missing-checksums` | 2 | no `CHECKSUMS` |
+| `checksums-not-canonical` | 2 | `CHECKSUMS` is not in canonical form (section 3) |
+| `unlisted-file` | 2 | a file in the archive that is not in `CHECKSUMS` |
+| `missing-file` | 2 | a file from `CHECKSUMS` that is not in the archive |
+| `missing-manifest` | 2 | `CHECKSUMS` does not list `manifest.json` |
+| `missing-dex` | 2 | `CHECKSUMS` does not list `classes.dex` |
+| `checksum-mismatch` | 2 | a file's SHA-256 differs from `CHECKSUMS` |
+| `invalid-dex-header` | 4 | `classes.dex` does not start with `dex\n035\0` |
+| `signature-malformed` | 5 | `SIGNATURE` does not match the format of section 4 → `INVALID` |
+| `signature-unknown-algorithm` | 5 | algorithm other than `ed25519` → `INVALID` |
+| `signature-invalid` | 5 | key known, the signature does not match → `INVALID` |
+| `key-malformed` | — | a `.pub`/`.key` key file not compliant with 4.1 (`ple-cli`, key import in the manager) |
 
-## 6. Rozwiązywanie zależności
+## 6. Dependency resolution
 
-Opisane w ADR-0009/0010; implementacja `net.ple.format.resolve`. Wejście: zainstalowane paczki (ze stanem
-włączona/wyłączona), dostępne paczki (repozytoria + plik), profil urządzenia, żądanie (instaluj/aktualizuj/
-włącz/wyłącz/odinstaluj, opcja kaskady). Wyjście: **plan** (uporządkowana lista akcji) albo **odmowa** z pełnym
-wyjaśnieniem (łańcuch przyczyn). Resolver jest czystą funkcją — nic nie wykonuje.
+Described in ADR-0009/0010; implementation `net.ple.format.resolve`. Input: installed packages (with
+enabled/disabled state), available packages (repositories + file), the device profile, a request (install/update/
+enable/disable/uninstall, cascade option). Output: a **plan** (an ordered list of actions) or a **refusal** with a full
+explanation (a chain of causes). The resolver is a pure function — it executes nothing.
 
-Gwarancje planu:
+Plan guarantees:
 
-- Kandydaci odfiltrowani wg instalowalności (5.2); spośród pasujących wybierana najwyższa wersja.
-- Zależności spełnione dla każdej włączonej paczki; brak cykli w grafie zależności włączonych paczek
-  (cykl → odmowa ze ścieżką cyklu).
-- Brak konfliktów (`conflicts` sprawdzane w obie strony, z uwzględnieniem `provides`).
-- Brak konfliktów przechwytywania (ADR-0009).
-- Kolejność akcji: instalacja/włączenie w porządku topologicznym (zależności najpierw), wyłączenie/odinstalowanie
-  w odwrotnym.
-- Wyłączenie/odinstalowanie paczki, od której zależą włączone paczki: bez kaskady → odmowa z listą **wszystkich**
-  (także pośrednio) zależnych; z kaskadą → plan wyłącza zależne, a gdy wszyscy dotychczasowi dostawcy zależności
-  są odinstalowywani — odinstalowuje je. Zależny, którego zależność spełnia inny włączony dostawca (np. ta sama
-  nazwa wirtualna), nie jest ruszany.
-- Determinizm: ten sam stan wejścia → ten sam plan (remisy rozstrzygane leksykograficznie po `id`).
+- Candidates are filtered by installability (5.2); among the matching ones the highest version is chosen.
+- Dependencies are satisfied for every enabled package; no cycles in the dependency graph of enabled packages
+  (cycle → refusal with the cycle path).
+- No conflicts (`conflicts` checked in both directions, taking `provides` into account).
+- No interception conflicts (ADR-0009).
+- Action order: installation/enabling in topological order (dependencies first), disabling/uninstalling
+  in reverse.
+- Disabling/uninstalling a package that enabled packages depend on: without cascade → refusal listing **all**
+  (also indirect) dependents; with cascade → the plan disables the dependents, and when all current providers of a
+  dependency are being uninstalled — uninstalls them. A dependent whose dependency is satisfied by another enabled
+  provider (e.g. the same virtual name) is left alone.
+- Determinism: the same input state → the same plan (ties broken lexicographically by `id`).
 
-### 6.1. Szczegóły semantyki (implementacja referencyjna)
+### 6.1. Semantic details (reference implementation)
 
-- Zależność bez `version` akceptuje każdą wersję, **także prerelease**.
-- Zainstalowana wersja spełniająca zależność jest zachowywana (brak niezamówionych aktualizacji); wyłączona,
-  spełniająca — jest włączana, zanim resolver sięgnie po nowszą z repozytorium. Automatycznych obniżeń wersji
-  nie ma (tylko instalacja z pliku).
-- Wirtualne: najpierw włączony dostawca (nic nie zmienia), potem zainstalowany wyłączony (włączenie), potem
-  dostępni — wg najwyższej wersji, remis po `id`. Wybór spośród > 1 kandydata daje ostrzeżenie.
-- `conflicts`, cykle i konflikty przechwytywania dotyczą tylko **włączonych** paczek (wyłączona paczka nie działa).
-- Paczki, które zostają włączone i niezmienione, nie są ponownie filtrowane ani rozwiązywane: jeśli zmiana je
-  psuje, odmowa (`has-dependents`/`breaks-dependent`) albo — z kaskadą — ich wyłączenie.
-- `updateAll` jest „best effort": paczka, której nie da się zaktualizować bez psucia innych, zostaje
-  (ostrzeżenie `update-held-back`). Pojedyncze `update` w takiej sytuacji kończy się odmową z przyczyną.
-- Przeszukiwanie z nawrotami ma limit kroków (domyślnie 10 000) → `resolution-too-complex`.
+- A dependency without `version` accepts any version, **including prerelease**.
+- An installed version satisfying a dependency is kept (no unrequested updates); a disabled one that satisfies it
+  is enabled before the resolver reaches for a newer one from a repository. There are no automatic downgrades
+  (only installation from a file).
+- Virtual names: first an enabled provider (changes nothing), then an installed disabled one (enabling), then
+  available ones — by highest version, ties by `id`. Choosing among > 1 candidate produces a warning.
+- `conflicts`, cycles and interception conflicts apply only to **enabled** packages (a disabled package does not run).
+- Packages that stay enabled and unchanged are not re-filtered or re-resolved: if a change breaks them,
+  refusal (`has-dependents`/`breaks-dependent`) or — with cascade — they are disabled.
+- `updateAll` is "best effort": a package that cannot be updated without breaking others stays
+  (warning `update-held-back`). A single `update` in such a situation ends with a refusal stating the cause.
+- The backtracking search has a step limit (default 10,000) → `resolution-too-complex`.
 
-### 6.2. Kody odmów i ostrzeżeń resolvera
+### 6.2. Resolver refusal and warning codes
 
-| Kod | Rodzaj | Znaczenie |
+| Code | Kind | Meaning |
 |---|---|---|
-| `unsatisfiable-dependency` | odmowa | brak wersji/dostawcy spełniającego zależność lub żądanie |
-| `no-compatible-version` | odmowa | wersje istnieją, ale filtr urządzenia odrzucił wszystkie (powody w łańcuchu) |
-| `dependency-cycle` | odmowa | cykl zależności w docelowym zbiorze włączonych |
-| `conflict` | odmowa | `conflicts` między włączonymi paczkami |
-| `intercept-conflict` | odmowa | nakładające się przechwytywanie bez `extends` (ADR-0009) |
-| `has-dependents` | odmowa | wyłączenie/odinstalowanie zepsułoby włączone paczki (lista; kaskada pomaga) |
-| `breaks-dependent` | odmowa | zmiana wersji zepsułaby włączoną paczkę |
-| `not-installed` | odmowa | operacja na niezainstalowanej paczce |
-| `not-found` | odmowa | żadne repozytorium ani plik nie oferuje paczki |
-| `filtered` | odmowa | jawnie żądana wersja odrzucona przez filtr urządzenia |
-| `invalid-request` | odmowa | sprzeczne operacje na tym samym `id` |
-| `resolution-too-complex` | odmowa | przekroczony limit kroków |
-| `already-installed`, `already-enabled`, `already-disabled`, `up-to-date` | ostrzeżenie | nic do zrobienia |
-| `newer-version-incompatible` | ostrzeżenie | nowsza wersja pominięta przez filtr (np. `minSdk`) |
-| `update-held-back` | ostrzeżenie | `updateAll` nie mógł zaktualizować paczki |
-| `virtual-provider-chosen` | ostrzeżenie | wybrano jednego z kilku dostawców nazwy wirtualnej |
-| `cascade-disabled`, `cascade-removed` | ostrzeżenie | paczka wyłączona/odinstalowana przez kaskadę |
+| `unsatisfiable-dependency` | refusal | no version/provider satisfies the dependency or the request |
+| `no-compatible-version` | refusal | versions exist, but the device filter rejected all of them (reasons in the chain) |
+| `dependency-cycle` | refusal | dependency cycle in the target set of enabled packages |
+| `conflict` | refusal | `conflicts` between enabled packages |
+| `intercept-conflict` | refusal | overlapping interception without `extends` (ADR-0009) |
+| `has-dependents` | refusal | disabling/uninstalling would break enabled packages (list; cascade helps) |
+| `breaks-dependent` | refusal | a version change would break an enabled package |
+| `not-installed` | refusal | operation on a package that is not installed |
+| `not-found` | refusal | no repository or file offers the package |
+| `filtered` | refusal | an explicitly requested version rejected by the device filter |
+| `invalid-request` | refusal | contradictory operations on the same `id` |
+| `resolution-too-complex` | refusal | step limit exceeded |
+| `already-installed`, `already-enabled`, `already-disabled`, `up-to-date` | warning | nothing to do |
+| `newer-version-incompatible` | warning | a newer version skipped by the filter (e.g. `minSdk`) |
+| `update-held-back` | warning | `updateAll` could not update the package |
+| `virtual-provider-chosen` | warning | one of several providers of a virtual name was chosen |
+| `cascade-disabled`, `cascade-removed` | warning | package disabled/uninstalled by the cascade |
