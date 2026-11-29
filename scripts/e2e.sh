@@ -93,7 +93,13 @@ if [[ -n $AVD ]]; then
   $ADB push "$TEST_SU" /data/local/tmp/ple-test-su >/dev/null
   sh_ 'ls /system/xbin/su.ple-orig >/dev/null 2>&1 || cat /system/xbin/su > /system/xbin/su.ple-orig
        cat /data/local/tmp/ple-test-su > /system/xbin/su && chown 0.0 /system/xbin/su && chmod 6755 /system/xbin/su'
-  [[ $(sh_ /system/xbin/su -v) == "ple-test-su 1" ]] || fail "test su not installed"
+  [[ $(sh_ /system/xbin/su -v) == "ple-test-su 2" ]] || fail "test su not installed"
+  # API 18+: zygote drops the capability bounding set of apps, so setuid alone cannot give them root; the test su
+  # then talks to this daemon (started here as root by adbd), like SuperSU's daemonsu.
+  sh_ '/system/xbin/su --daemon' | grep -q 'ple-test-su daemon' || fail "test su daemon did not start"
+  # ADR-0013: the test su keeps the app's untrusted_app SELinux context, which may not bind ports < 1024 or write
+  # /system. Emulator only (checked above); real SuperSU/Magisk run su in a privileged context.
+  sh_ 'setenforce 0 2>/dev/null; true'
 else
   step "real device $SERIAL"
   [[ $(sh_ getprop ro.kernel.qemu) != 1 ]] || fail "use the <avd> form for emulators"
@@ -114,6 +120,10 @@ if [[ -z $PLE ]]; then
   "$PLE_CLI" pack tweaks/hello-legacy --key testing/keys/e2e.key --output "$PLE" >/dev/null
 fi
 [[ -f $PLE ]] || fail "missing package $PLE"
+# Clean start: no engine state from an earlier run, and no P:Le leftovers in the system (they would poison the
+# baseline used by the cleanup check below).
+$ADB uninstall "$APP_PKG" >/dev/null 2>&1 || true
+[[ $(sh_ cat /system/etc/hosts) != *"P:Le managed"* ]] || fail "dirty system: hosts already has a P:Le block"
 $ADB install -r "$APP_APK" | grep -q Success || fail "install $APP_APK"
 $ADB install -r "$CLIENT_APK" | grep -q Success || fail "install $CLIENT_APK"
 $ADB push "$PLE" "$REMOTE_PLE" >/dev/null
@@ -134,14 +144,20 @@ BASE_BKS=$(bks_hash)
 control() {
   local action=$1; shift
   $ADB logcat -c
+  # logcat -c is not always effective (stale lines from a killed engine process survived it on API 22), so only a
+  # result line that appears after the broadcast counts.
+  local before
+  before=$($ADB logcat -d -s PLE_TEST:I | tr -d '\r' | grep -c "PLE_TEST result action=$action" || true)
   local out
   out=$(sh_ am broadcast -n "$RECEIVER" -a "net.ple.engine.test.$action" "$@")
   echo "$out" | grep -q 'result=1' || fail "engine test receiver did not accept $action (is the debug engine
 installed and does it implement the contract in this script's header?) — am said: $out"
   local deadline=$((SECONDS + STEP_TIMEOUT)) line
   while (( SECONDS < deadline )); do
-    line=$($ADB logcat -d -s PLE_TEST:I | tr -d '\r' | grep "PLE_TEST result action=$action" | tail -1 || true)
-    if [[ -n $line ]]; then
+    local all
+    all=$($ADB logcat -d -s PLE_TEST:I | tr -d '\r' | grep "PLE_TEST result action=$action" || true)
+    line=$(echo "$all" | tail -1)
+    if [[ -n $line && $(echo "$all" | grep -c .) -gt $before ]]; then
       echo "$line"
       [[ $line == *"status=ok"* ]] || fail "$action: $line"
       return 0
@@ -159,10 +175,19 @@ control STATUS
 # --- 4. the old app ---------------------------------------------------------------------------------------------
 step "old client"
 $ADB logcat -c
+sh_ am force-stop "$CLIENT_PKG" 2>/dev/null || true   # no force-stop on API 10; the reinstall above killed it
 sh_ am start -n "$CLIENT_PKG/.OldClientActivity" >/dev/null
+# Only lines of THIS client process count: stale lines from earlier runs can survive logcat -c.
+CLIENT_PID=""
+deadline=$((SECONDS + 30))
+while [[ -z $CLIENT_PID ]] && (( SECONDS < deadline )); do
+  CLIENT_PID=$(sh_ ps | awk -v p="$CLIENT_PKG" '$NF == p {print $2}' | tail -1)
+  [[ -n $CLIENT_PID ]] || sleep 1
+done
+[[ -n $CLIENT_PID ]] || fail "old client process did not start"
 deadline=$((SECONDS + 90)); LOG=""
 while (( SECONDS < deadline )); do
-  LOG=$($ADB logcat -d -s PLE_E2E:I | tr -d '\r')
+  LOG=$($ADB logcat -d -s PLE_E2E:I | tr -d '\r' | grep -E "\( *$CLIENT_PID\)" || true)
   [[ $LOG == *"PLE_E2E done"* ]] && break
   sleep 2
 done
@@ -180,6 +205,9 @@ HOSTS_NOW=$(sh_ cat /system/etc/hosts)
 [[ $HOSTS_NOW == "$BASE_HOSTS" ]] || fail "hosts differs from the original"
 NAT=$(sh_ 'iptables -t nat -L -n 2>&1' || true)
 [[ $NAT != *PLE_OUTPUT* ]] || fail "iptables still has PLE_OUTPUT"
+# Root forwarder (ADR-0013) gone: nothing listens on port 443 (0x01BB) or 80 (0x0050) any more.
+LISTEN443=$(sh_ 'cat /proc/net/tcp /proc/net/tcp6 2>/dev/null' | awk '$4 == "0A" && ($2 ~ /:01BB$/ || $2 ~ /:0050$/)')
+[[ -z $LISTEN443 ]] || fail "something still listens on 443/80 (forwarder left running?): $LISTEN443"
 [[ $(sh_ ls /system/etc/security/cacerts 2>/dev/null || true) == "$BASE_CACERTS" ]] || fail "cacerts directory changed"
 [[ $(bks_hash) == "$BASE_BKS" ]] || fail "cacerts.bks content changed"
 

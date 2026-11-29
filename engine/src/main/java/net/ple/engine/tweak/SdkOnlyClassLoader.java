@@ -14,8 +14,9 @@ final class SdkOnlyClassLoader extends ClassLoader {
     private final ClassLoader app;
 
     SdkOnlyClassLoader(ClassLoader app) {
-        // Parent null = boot class loader; app classes are reached only through loadClass below.
-        super(null);
+        // Android rejects a null parent ("parentLoader == null && !nullAllowed"). The system loader is never consulted
+        // anyway: loadClass below decides visibility and delegates to the app loader itself.
+        super(ClassLoader.getSystemClassLoader());
         this.app = app;
     }
 
