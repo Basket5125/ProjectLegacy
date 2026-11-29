@@ -131,7 +131,7 @@ public final class DnsMessage {
     }
 
     private static void writeName(ByteArrayOutputStream out, String name) {
-        String n = name.endsWith(".") ? name.substring(0, name.length() - 1) : name;
+        String n = (name.endsWith(".") ? name.substring(0, name.length() - 1) : name).toLowerCase(Locale.US);
         if (n.length() == 0 || n.length() > 253) {
             throw new IllegalArgumentException("Invalid DNS name length: " + name);
         }
