@@ -241,6 +241,28 @@ public final class BodyStreams {
         }
     }
 
+    /** Wraps {@code body} so that {@code 100 Continue} is written to {@code out} on the first body read. */
+    public static ContinueTracker continueOnRead(InputStream body, OutputStream out) {
+        return new ContinueTracker(new ContinueOnRead(body, out));
+    }
+
+    /** Handle telling whether {@code 100 Continue} was sent. */
+    public static final class ContinueTracker {
+        private final ContinueOnRead stream;
+
+        ContinueTracker(ContinueOnRead stream) {
+            this.stream = stream;
+        }
+
+        public InputStream stream() {
+            return stream;
+        }
+
+        public boolean sent() {
+            return stream.continueSent();
+        }
+    }
+
     /**
      * Sends {@code 100 Continue} on the first read of the body (RFC 7231 §5.1.1): a client waiting for it only
      * sends the body if the handler actually wants it.
