@@ -5,4 +5,6 @@ plugins {
 
 dependencies {
     api(project(":sdk"))
+    // Relocated Bouncy Castle (ple.bc.*) for Ed25519 — ADR-0005/0006.
+    implementation(project(":third-party:bouncycastle"))
 }
