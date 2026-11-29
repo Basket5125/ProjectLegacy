@@ -1,0 +1,3 @@
+ERROR invalid-virtual-name $.depends[0].id
+ERROR invalid-virtual-name $.provides[0]
+ERROR invalid-virtual-name $.provides[1]

@@ -1,0 +1,4 @@
+ERROR duplicate-value $.intercept[0].ports[2]
+ERROR invalid-type $.intercept[0].ports[4]
+ERROR out-of-range $.intercept[0].ports[0]
+ERROR out-of-range $.intercept[0].ports[3]

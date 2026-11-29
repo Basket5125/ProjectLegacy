@@ -200,6 +200,59 @@ Każdy problem walidacji ma: `severity` (`ERROR`/`WARNING`), `path` (JSONPath, n
 (czytelny opis, po angielsku w kodzie; UI tłumaczy po `code`). Walidator zbiera **wszystkie** problemy, nie
 kończy na pierwszym.
 
+### 2.13. Kody błędów
+
+Kody są stałe (stała w `net.ple.format.manifest.ManifestCodes`); raz wydany kod nie zmienia znaczenia.
+Wektory zgodności: `format/src/test/resources/manifests/{valid,invalid}/` — każdy `invalid/X.json` ma
+`X.expected` z posortowanymi liniami `SEVERITY kod ścieżka`.
+
+| Kod | Poziom | Kiedy |
+|---|---|---|
+| `too-large` | ERROR | `manifest.json` > 256 KiB (sprawdzane przed parsowaniem) |
+| `invalid-encoding` | ERROR | BOM albo niepoprawne UTF-8 |
+| `invalid-json` | ERROR | błąd składni JSON (tryb ścisły), zagnieżdżenie > 32, string > 64 Ki znaków, dane po dokumencie |
+| `duplicate-key` | ERROR | powtórzony klucz w obiekcie (liczy się pierwsze wystąpienie) |
+| `missing-field` | ERROR | brak wymaganego pola (także `values` dla `enum`) |
+| `invalid-type` | ERROR | zły typ JSON (np. liczba zamiast stringa, ułamek zamiast liczby całkowitej, `null`) |
+| `unknown-field` | WARNING | nieznane pole na dowolnym poziomie |
+| `inapplicable-field` | WARNING | pole ustawienia nieobowiązujące dla danego `type` (np. `min` przy `bool`) — ignorowane |
+| `invalid-length` | ERROR | długość tekstu (w punktach kodowych) poza dozwolonym zakresem |
+| `control-character` | ERROR | znak sterujący C0/C1 (w `description` dozwolone `\n`, `\r`, `\t`) |
+| `empty-list` | ERROR | pusta lista tam, gdzie wymagany ≥ 1 element (`intercept`, `schemes`, `ports`, `paths`, `values`) |
+| `duplicate-value` | ERROR | powtórzona wartość na liście albo powtórzony `id`/`key`/`package` |
+| `out-of-range` | ERROR | liczba poza zakresem (`formatVersion` < 1, `sdkVersion` < 1, `minSdk` < 9, port, `versionCodes`, `maxLength`, `min > max`) |
+| `unsupported-format-version` | ERROR | `formatVersion` > 1 — dalsza walidacja jest pomijana |
+| `invalid-id` | ERROR | `id`, `extends`, `depends[].id`, `conflicts[].id` niezgodne z gramatyką 2.2 |
+| `invalid-version` | ERROR | `version` nie jest SemVer 2.0.0 |
+| `invalid-range` | ERROR | niepoprawny zakres wersji (2.4) |
+| `invalid-sdk-range` | ERROR | `android.maxSdk` < `android.minSdk` |
+| `invalid-entry-point` | ERROR | `entryPoint` nie jest pełną nazwą klasy Java (z pakietem, bez słów kluczowych) |
+| `invalid-package-name` | ERROR | `targets[].package` nie jest nazwą pakietu Androida |
+| `invalid-host` | ERROR | host niezgodny z 2.6 (wielkie litery, jedna etykieta, zły wildcard, niedozwolone znaki) |
+| `ip-host` | ERROR | host jest adresem IP (v4 lub v6) |
+| `invalid-scheme` | ERROR | schemat inny niż `http`/`https` |
+| `invalid-path` | ERROR | prefiks ścieżki nie zaczyna się od `/`, ma spacje, znaki spoza ASCII, `?` lub `#` |
+| `invalid-mode` | ERROR | `mode` inny niż `handle`/`passthrough` |
+| `extends-without-depends` | ERROR | `extends` wskazuje paczkę, której nie ma w `depends` (ADR-0009) |
+| `extends-self` | ERROR | `extends` wskazuje własne `id` |
+| `self-dependency` | ERROR | paczka zależy od samej siebie |
+| `self-conflict` | ERROR | paczka koliduje sama ze sobą |
+| `virtual-with-version` | ERROR | `version` przy nazwie wirtualnej (w `depends` lub `conflicts`) |
+| `invalid-virtual-name` | ERROR | nazwa wirtualna niezgodna z 2.8 |
+| `unknown-capability` | ERROR / WARNING | nieznana capability: w `requires` błąd, w `optional` ostrzeżenie (wpis zostaje — nowszy silnik może ją znać) |
+| `capability-required-and-optional` | ERROR | ta sama capability w `requires` i `optional` |
+| `invalid-setting-key` | ERROR | `key` niezgodny z `[a-zA-Z][a-zA-Z0-9_]{0,63}` |
+| `invalid-setting-type` | ERROR | nieznany `type` ustawienia |
+| `secret-default` | ERROR | `default` przy `secret` |
+| `invalid-default` | ERROR | `default` spoza `values`, spoza `[min, max]` albo dłuższy niż `maxLength` |
+| `invalid-endpoint` | ERROR | `defaultEndpoint` nie jest URL `https://host...` (bez danych logowania i fragmentu) |
+| `endpoint-not-allowed` | ERROR | `defaultEndpoint` ustawiony przy `allowed: false` |
+| `missing-pins` | ERROR | `defaultEndpoint` bez żadnego pinu |
+| `invalid-pin` | ERROR | pin nie ma postaci `sha256/` + 44 znaki base64 kodujące dokładnie 32 bajty |
+
+Kody instalowalności (5.2, `net.ple.format.install.Installability`): `android-too-old`, `android-too-new`,
+`sdk-too-new`, `capability-unsupported`, `wildcard-needs-vpn` — zawsze ERROR.
+
 ---
 
 ## 3. `CHECKSUMS`

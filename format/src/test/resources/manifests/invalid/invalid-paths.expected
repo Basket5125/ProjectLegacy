@@ -1,0 +1,4 @@
+ERROR duplicate-value $.intercept[0].paths[4]
+ERROR invalid-path $.intercept[0].paths[0]
+ERROR invalid-path $.intercept[0].paths[1]
+ERROR invalid-path $.intercept[0].paths[2]

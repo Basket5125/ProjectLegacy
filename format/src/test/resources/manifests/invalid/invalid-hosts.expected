@@ -1,0 +1,7 @@
+ERROR invalid-host $.intercept[0].host
+ERROR invalid-host $.intercept[1].host
+ERROR invalid-host $.intercept[2].host
+ERROR invalid-host $.intercept[3].host
+ERROR invalid-host $.intercept[4].host
+ERROR invalid-host $.intercept[5].host
+ERROR invalid-host $.intercept[6].host

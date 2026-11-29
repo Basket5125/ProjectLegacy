@@ -1,0 +1,4 @@
+ERROR invalid-default $.settings[0].default
+ERROR invalid-default $.settings[1].default
+ERROR invalid-default $.settings[2].default
+ERROR invalid-type $.settings[3].default

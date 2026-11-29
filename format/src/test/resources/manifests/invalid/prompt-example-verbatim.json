@@ -1,0 +1,89 @@
+{
+  "formatVersion": 1,
+  "id": "net.example.pinterest-legacy",
+  "name": "Pinterest Legacy",
+  "version": "1.2.0",
+  "author": {
+    "name": "...",
+    "contact": "..."
+  },
+  "description": "...",
+  "sdkVersion": 1,
+  "android": {
+    "minSdk": 9,
+    "maxSdk": 22
+  },
+  "targets": [
+    {
+      "package": "com.pinterest",
+      "versionCodes": {
+        "min": 100,
+        "max": 450
+      }
+    }
+  ],
+  "intercept": [
+    {
+      "host": "api.pinterest.com",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ]
+    },
+    {
+      "host": "*.pinimg.com",
+      "schemes": [
+        "http",
+        "https"
+      ],
+      "mode": "passthrough"
+    }
+  ],
+  "entryPoint": "net.example.pinterest.PinterestTweak",
+  "depends": [
+    {
+      "id": "net.ple.core-oauth",
+      "version": ">=1.0.0 <2.0.0"
+    }
+  ],
+  "conflicts": [
+    {
+      "id": "net.other.pinterest-fix"
+    }
+  ],
+  "provides": [
+    "virtual:pinterest-api"
+  ],
+  "requires": [
+    "root",
+    "hosts",
+    "iptables_redirect",
+    "ca_trust"
+  ],
+  "optional": [
+    "xposed"
+  ],
+  "settings": [
+    {
+      "key": "token",
+      "type": "secret",
+      "label": "Token konta",
+      "required": true
+    },
+    {
+      "key": "imageQuality",
+      "type": "enum",
+      "values": [
+        "low",
+        "high"
+      ],
+      "default": "low"
+    }
+  ],
+  "remote": {
+    "allowed": true,
+    "defaultEndpoint": null
+  }
+}

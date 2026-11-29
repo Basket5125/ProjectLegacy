@@ -1,0 +1,3 @@
+ERROR duplicate-value $.settings[2].values[1]
+ERROR empty-list $.settings[1].values
+ERROR missing-field $.settings[0].values

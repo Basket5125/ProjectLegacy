@@ -1,0 +1,3 @@
+ERROR ip-host $.intercept[0].host
+ERROR ip-host $.intercept[1].host
+ERROR ip-host $.intercept[2].host

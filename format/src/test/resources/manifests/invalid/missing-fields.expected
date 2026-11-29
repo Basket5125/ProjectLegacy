@@ -1,0 +1,7 @@
+ERROR missing-field $.author
+ERROR missing-field $.entryPoint
+ERROR missing-field $.id
+ERROR missing-field $.intercept
+ERROR missing-field $.name
+ERROR missing-field $.sdkVersion
+ERROR missing-field $.version

@@ -1,0 +1,22 @@
+{
+  "formatVersion": 1,
+  "id": "net.example.hello",
+  "name": "Hello",
+  "version": "1.0.0",
+  "author": {
+    "name": "Ann"
+  },
+  "sdkVersion": 1,
+  "intercept": [
+    {
+      "host": "10.0.0.1"
+    },
+    {
+      "host": "[::1]"
+    },
+    {
+      "host": "::1"
+    }
+  ],
+  "entryPoint": "net.example.hello.HelloTweak"
+}

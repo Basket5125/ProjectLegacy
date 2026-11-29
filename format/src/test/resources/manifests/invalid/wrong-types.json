@@ -1,0 +1,10 @@
+{
+  "formatVersion": 1,
+  "id": "net.example.hello",
+  "name": 5,
+  "version": "1.0.0",
+  "author": [],
+  "sdkVersion": "1",
+  "intercept": {},
+  "entryPoint": "net.example.hello.HelloTweak"
+}

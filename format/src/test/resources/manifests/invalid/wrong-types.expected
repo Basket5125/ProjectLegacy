@@ -1,0 +1,4 @@
+ERROR invalid-type $.author
+ERROR invalid-type $.intercept
+ERROR invalid-type $.name
+ERROR invalid-type $.sdkVersion
