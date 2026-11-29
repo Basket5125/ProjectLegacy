@@ -25,6 +25,7 @@ android {
 dependencies {
     api(project(":sdk"))
     implementation(project(":format"))
+    implementation(project(":engine-core"))
     implementation(project(":pki"))
     implementation(project(":root"))
 }

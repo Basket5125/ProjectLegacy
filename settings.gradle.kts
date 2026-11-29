@@ -18,6 +18,7 @@ rootProject.name = "ple"
 
 include(":app")
 include(":engine")
+include(":engine-core")
 include(":root")
 include(":sdk")
 include(":format")
