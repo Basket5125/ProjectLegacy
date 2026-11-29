@@ -40,11 +40,18 @@ public final class PassthroughHandler implements UnmatchedHandler {
 
     private final OkHttpClient client;
     private final EngineLog log;
+    private final int portOverride;
 
     /** @param base shared upstream client; a no-redirect variant is derived from it */
     public PassthroughHandler(OkHttpClient base, EngineLog log) {
+        this(base, log, -1);
+    }
+
+    /** Tests only: forward to {@code portOverride} instead of the scheme's default port. */
+    PassthroughHandler(OkHttpClient base, EngineLog log, int portOverride) {
         this.client = UpstreamClientFactory.forPassthrough(base);
         this.log = log;
+        this.portOverride = portOverride;
     }
 
     @Override
@@ -55,6 +62,9 @@ public final class PassthroughHandler implements UnmatchedHandler {
         HttpUrl url = HttpUrl.parse(target);
         if (url == null) {
             return ErrorResponses.of(400, "cannot build upstream URL for passthrough");
+        }
+        if (portOverride > 0) {
+            url = url.newBuilder().port(portOverride).build();
         }
         Request.Builder b = new Request.Builder().url(url);
         for (String name : request.headerNames()) {
