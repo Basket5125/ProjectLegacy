@@ -1,83 +1,83 @@
 # PROJECT:Legacy (P:Le)
 
-Menedżer tweaków sieciowych dla Androida 2.3–5.1. Tweak przywraca działanie **oryginalnej,
-niezmodyfikowanej** starej aplikacji, której serwery już nie istnieją: P:Le przechwytuje jej
-ruch, a handler tweaka tłumaczy zapytania na aktualne API i odsyła odpowiedź w formacie,
-którego stara aplikacja oczekuje.
+A network tweak manager for Android 2.3–5.1. A tweak brings an **original, unmodified** old app back to life
+after its servers have shut down: P:Le intercepts the app's traffic, and the tweak's handler translates each
+request into calls to today's API and answers in the format the old app expects.
 
-P:Le **nie modyfikuje ani nie rozpowszechnia** plików APK aplikacji. Tweaki zawierają wyłącznie
-logikę tłumaczenia ruchu.
+P:Le **never modifies or redistributes** app APKs. Tweaks contain only traffic-translation logic.
 
-> Status: **Faza 1 — format paczek i narzędzia** ukończona: specyfikacja `.ple`, walidacja manifestu, podpisy
-> Ed25519, resolver zależności, narzędzie `ple`. Aplikacja na telefonie jeszcze nic nie robi (Faza 2: silnik).
+> Status: **Phase 2 — interception engine** in progress. Phase 1 (package format and tooling) is complete:
+> `.ple` specification, manifest validation, Ed25519 signatures, dependency resolver, the `ple` CLI.
 
-## Wspierane systemy
+## Supported systems
 
 | | |
 |---|---|
-| Minimalny | Android 2.3 (API 9) |
-| Docelowy / max. oficjalnie | Android 5.1 (API 22) |
-| 6.0+ | może działać, bez gwarancji |
+| Minimum | Android 2.3 (API 9) |
+| Target / officially supported maximum | Android 5.1 (API 22) |
+| 6.0+ | may work, not guaranteed |
 
-Uzasadnienie: [ADR-0001](docs/adr/0001-zakres-wersji-androida.md).
+Rationale: [ADR-0001](docs/adr/0001-zakres-wersji-androida.md).
 
-## Moduły
+## Modules
 
-| Moduł | Rola |
+| Module | Role |
 |---|---|
-| `app` | menedżer (UI) |
-| `engine` | silnik przechwytywania: serwer TLS, router, capabilities (proces `:engine`) |
-| `sdk` | publiczne API dla autorów tweaków |
-| `format` | format paczek `.ple`: manifest, podpisy, resolver zależności |
-| `pki` | CA urządzenia i certyfikaty leaf |
-| `root` | helper `su`: hosts, iptables, systemowy magazyn CA |
-| `tools/ple-cli` | narzędzie desktopowe do budowania i podpisywania paczek |
-| `third-party/bouncycastle` | BouncyCastle 1.87 przepakowany do `ple.bc` (ADR-0006) |
-| `tweaks/hello-legacy` | przykładowy tweak |
+| `app` | manager (UI) |
+| `engine` | Android side of the interception engine: service (`:engine` process), capabilities, tweak loading |
+| `engine-core` | platform-independent engine parts: TLS/HTTP server, router, upstream client, DNS |
+| `sdk` | public API for tweak authors |
+| `format` | `.ple` package format: manifest, signatures, dependency resolver |
+| `pki` | on-device CA and leaf certificates |
+| `root` | `su` helper: hosts file, iptables, system CA store |
+| `tools/ple-cli` | desktop tool for building and signing packages |
+| `third-party/bouncycastle` | BouncyCastle 1.87 relocated to `ple.bc` (ADR-0006) |
+| `tweaks/hello-legacy` | example tweak |
+| `testapps/oldclient` | "old app" used by end-to-end tests |
 
-Decyzje architektoniczne: [docs/adr/](docs/adr/README.md). Zależności: [docs/dependencies.md](docs/dependencies.md).
-Format paczek: [docs/format/specyfikacja-ple.md](docs/format/specyfikacja-ple.md). Narzędzie autora: [docs/ple-cli.md](docs/ple-cli.md).
+Architecture decisions: [docs/adr/](docs/adr/README.md). Dependencies: [docs/dependencies.md](docs/dependencies.md).
+Package format: [docs/format/specyfikacja-ple.md](docs/format/specyfikacja-ple.md). Author tool: [docs/ple-cli.md](docs/ple-cli.md).
+(Design documents in `docs/` are written in Polish; code and comments are in English.)
 
-## Ryzyka dla użytkownika — przeczytaj przed użyciem
+## Risks for users — read before use
 
-**1. P:Le instaluje w telefonie własny „urząd certyfikacji” (CA).**
-Dzięki temu może udawać serwery starych aplikacji. Skutek uboczny: każdy, kto zdobyłby klucz
-tego CA, mógłby podsłuchiwać szyfrowane połączenia telefonu. Dlatego:
-- CA jest generowane **na Twoim telefonie** i jest unikalne — nie ma wspólnego klucza dla wszystkich;
-- klucz prywatny CA nigdy nie opuszcza telefonu i nie jest eksportowany;
-- przechwytywane są **tylko** adresy zadeklarowane przez włączone tweaki.
+**1. P:Le installs its own certificate authority (CA) on the phone.**
+That is how it can impersonate the old apps' servers. The side effect: anyone who obtained this CA's private
+key could eavesdrop on the phone's encrypted connections. Therefore:
+- the CA is generated **on your phone** and is unique — there is no key shared between users;
+- the CA private key never leaves the phone and is never exported;
+- **only** hosts declared by enabled tweaks are intercepted.
 
-**2. Tweak to kod, który widzi ruch przechwyconych aplikacji.**
-Złośliwy tweak mógłby odczytać to, co stara aplikacja wysyła (np. loginy). Instaluj tweaki tylko
-z zaufanych repozytoriów. Paczki niepodpisane wymagają włączenia trybu deweloperskiego
-i wyraźnego potwierdzenia.
+**2. A tweak is code that sees the intercepted apps' traffic.**
+A malicious tweak could read what the old app sends (e.g. logins). Install tweaks only from repositories you
+trust. Unsigned packages require developer mode and an explicit confirmation.
 
-**3. Tryb root zmienia pliki systemowe.**
-Z uprawnieniami roota P:Le edytuje `/system/etc/hosts`, reguły iptables i systemowy magazyn CA.
-Zawsze robi kopię zapasową i przywraca stan po wyłączeniu ostatniego tweaka. **Przed
-odinstalowaniem P:Le użyj przycisku „Wyczyść system”** — Android nie informuje aplikacji
-o jej odinstalowaniu, więc bez tego zmiany w systemie mogą zostać.
+**3. Root mode changes system files.**
+With root, P:Le edits `/system/etc/hosts`, iptables rules and the system CA store. It always makes a backup and
+restores the original state when the last tweak is disabled. **Before uninstalling P:Le, use the "Clean up
+system" button** — Android does not notify an app that it is being uninstalled, so otherwise the changes may stay.
 
-**4. Stare systemy są podatne na ataki.**
-Android 2.3–5.1 nie dostaje poprawek bezpieczeństwa. P:Le używa nowoczesnego TLS do połączeń
-z aktualnymi serwerami, ale nie łata systemu. Nie używaj takiego telefonu do bankowości.
+**4. Old systems are vulnerable.**
+Android 2.3–5.1 receives no security updates. P:Le uses modern TLS for its own connections to current servers,
+but it does not patch the system. Do not use such a phone for banking.
 
-**5. Tryb zdalny.**
-Niektóre tweaki mogą przesyłać zapytania przez serwer autora tweaka. Menedżer zawsze pokazuje,
-który tweak to robi i przez jaki serwer.
+**5. Remote mode.**
+Some tweaks may route requests through their author's server. The manager always shows which tweak does this and
+through which server.
 
-P:Le nie wysyła żadnej telemetrii.
+P:Le sends no telemetry.
 
-## Budowanie
+## Building
 
-Wymagania: JDK 17 (Gradle wybiera go sam, niezależnie od `JAVA_HOME`), Android SDK
-z `platforms;android-34` i `build-tools;36.0.0`. Wersje: [ADR-0002](docs/adr/0002-toolchain.md).
+Requirements: JDK 17 (Gradle selects it itself, regardless of `JAVA_HOME`), Android SDK with
+`platforms;android-34` and `build-tools;36.0.0`. Versions: [ADR-0002](docs/adr/0002-toolchain.md).
 
 ```sh
-echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # raz, ścieżka do SDK
-./gradlew build                 # debug + release (R8), lint, testy JVM, animal-sniffer
-scripts/ci.sh                   # to samo co CI + budżet DEX + kontrola podpisu v1
-scripts/emu-smoke.sh ple10 app/build/outputs/apk/debug/app-debug.apk   # smoke na emulatorze
+echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # once: path to the SDK
+./gradlew build                 # debug + release (R8), lint, JVM tests, animal-sniffer
+scripts/ci.sh                   # same as CI + DEX budget + v1 signature check
+scripts/emu-smoke.sh ple10 app/build/outputs/apk/debug/app-debug.apk   # emulator smoke test
+scripts/e2e.sh ple10            # end-to-end interception test on an emulator (ADR-0012)
 ```
 
-APK: `app/build/outputs/apk/{debug,release}/`. Release w Fazie 0 jest podpisany kluczem debug.
+APKs: `app/build/outputs/apk/{debug,release}/`. Release builds are currently signed with the debug key.
