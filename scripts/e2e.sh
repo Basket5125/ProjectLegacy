@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+# End-to-end test of root mode (prompt §11, ADR-0012):
+#   install hello-legacy -> enable -> old client gets the answer over HTTPS -> disable -> system is clean.
+#
+# Usage:
+#   scripts/e2e.sh <avd> [--port N] [--ple file.ple] [--keep]      emulator (ple10/ple16/ple19/ple22)
+#   scripts/e2e.sh --device <serial> [--ple file.ple]                real rooted device (no su swap)
+#
+# Needs: debug APKs built (./gradlew :app:assembleDebug :testapps:oldclient:assembleDebug), ANDROID_HOME, JDK 17.
+# Without --ple the script builds and signs tweaks/hello-legacy with testing/keys/e2e.key (trusted in debug only).
+#
+# ---------------------------------------------------------------------------------------------------------------
+# CONTRACT with the engine's debug-only test hooks (engine/src/debug, ADR-0012 §2). The engine must implement:
+#
+#   Receiver  net.ple.manager/net.ple.engine.test.TestControlReceiver   (permission android.permission.DUMP)
+#   Actions   net.ple.engine.test.INSTALL_FILE   --es path <absolute .ple path, world-readable>
+#             net.ple.engine.test.ENABLE         --es id <tweak id>
+#             net.ple.engine.test.DISABLE        --es id <tweak id>
+#             net.ple.engine.test.UNINSTALL      --es id <tweak id>
+#             net.ple.engine.test.STATUS
+#   The receiver only accepts the request: setResultCode(1) + setResultData("accepted") (am prints result=1;
+#   result=0 means no receiver handled it — default code of an unanswered broadcast). The outcome is logged
+#   asynchronously, exactly one line per request, logcat tag PLE_TEST, priority I (ok) or E (error):
+#       PLE_TEST result action=<ACTION> id=<id or -> status=<ok|error> message=<free text, single line>
+#   STATUS additionally logs:  PLE_TEST status capability=<id> state=<AVAILABLE|NEEDS_SETUP|UNSUPPORTED|ACTIVE>
+#                              PLE_TEST status tweak=<id> state=<enabled|disabled|error>
+# ---------------------------------------------------------------------------------------------------------------
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+ANDROID_HOME=${ANDROID_HOME:-$HOME/Library/Android/sdk}
+APP_PKG=net.ple.manager
+RECEIVER=$APP_PKG/net.ple.engine.test.TestControlReceiver
+CLIENT_PKG=net.ple.testapp.oldclient
+TWEAK_ID=net.ple.hello-legacy
+REMOTE_PLE=/data/local/tmp/ple-e2e.ple
+APP_APK=app/build/outputs/apk/debug/app-debug.apk
+CLIENT_APK=testapps/oldclient/build/outputs/apk/debug/oldclient-debug.apk
+TEST_SU=testing/su/bin/su-x86
+STEP_TIMEOUT=${STEP_TIMEOUT:-120}
+
+AVD=""; SERIAL=""; PORT=5560; PLE=""; KEEP=0
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --device) SERIAL=${2:?}; shift 2 ;;
+    --port) PORT=${2:?}; shift 2 ;;
+    --ple) PLE=${2:?}; shift 2 ;;
+    --keep) KEEP=1; shift ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    -*) echo "unknown option $1" >&2; exit 64 ;;
+    *) AVD=$1; shift ;;
+  esac
+done
+[[ -n $AVD || -n $SERIAL ]] || { echo "usage: $0 <avd> [--port N] | --device <serial>" >&2; exit 64; }
+
+step() { echo; echo "=== $*"; }
+fail() { echo "E2E FAILED: $*" >&2; exit 1; }
+
+STARTED_EMU=0
+if [[ -n $AVD ]]; then
+  SERIAL=emulator-$PORT
+fi
+ADB="adb -s $SERIAL"
+sh_() { $ADB shell "$@" </dev/null | tr -d '\r'; }
+
+cleanup() {
+  if [[ $STARTED_EMU == 1 && $KEEP == 0 ]]; then
+    $ADB emu kill >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+
+# --- 1. device --------------------------------------------------------------------------------------------------
+if [[ -n $AVD ]]; then
+  step "boot $AVD on $SERIAL"
+  if ! adb devices | grep -q "^$SERIAL[[:space:]]"; then
+    # -writable-system: on API 19+ images /system writes fail with EROFS without it, even after remount.
+    "$ANDROID_HOME/emulator/emulator" -avd "$AVD" -port "$PORT" -writable-system -no-window -no-audio \
+      -no-snapshot -no-boot-anim -gpu swiftshader_indirect >"${TMPDIR:-/tmp}/ple-e2e-$AVD.log" 2>&1 &
+    STARTED_EMU=1
+  fi
+  $ADB wait-for-device
+  deadline=$((SECONDS + 300))
+  until [[ $(sh_ getprop sys.boot_completed) == 1 ]]; do
+    (( SECONDS < deadline )) || fail "$AVD did not boot"
+    sleep 3
+  done
+  [[ $(sh_ getprop ro.kernel.qemu) == 1 ]] || fail "$SERIAL is not an emulator; refusing to replace su"
+
+  step "root + test su (emulator only)"
+  $ADB root >/dev/null; sleep 3; $ADB wait-for-device
+  $ADB remount >/dev/null || fail "adb remount failed"
+  $ADB push "$TEST_SU" /data/local/tmp/ple-test-su >/dev/null
+  sh_ 'ls /system/xbin/su.ple-orig >/dev/null 2>&1 || cat /system/xbin/su > /system/xbin/su.ple-orig
+       cat /data/local/tmp/ple-test-su > /system/xbin/su && chown 0.0 /system/xbin/su && chmod 6755 /system/xbin/su'
+  [[ $(sh_ /system/xbin/su -v) == "ple-test-su 1" ]] || fail "test su not installed"
+else
+  step "real device $SERIAL"
+  [[ $(sh_ getprop ro.kernel.qemu) != 1 ]] || fail "use the <avd> form for emulators"
+  sh_ 'su -c id' | grep -q 'uid=0' || fail "su on $SERIAL did not give uid 0 (grant root to shell first)"
+fi
+SDK=$(sh_ getprop ro.build.version.sdk)
+echo "API $SDK"
+
+# --- 2. artifacts -----------------------------------------------------------------------------------------------
+step "artifacts"
+[[ -f $APP_APK ]] || fail "missing $APP_APK — run ./gradlew :app:assembleDebug"
+[[ -f $CLIENT_APK ]] || fail "missing $CLIENT_APK — run ./gradlew :testapps:oldclient:assembleDebug"
+if [[ -z $PLE ]]; then
+  ./gradlew -q :tools:ple-cli:installDist
+  PLE_CLI=tools/ple-cli/build/install/ple/bin/ple
+  "$PLE_CLI" build tweaks/hello-legacy >/dev/null
+  PLE=tweaks/hello-legacy/build/ple/e2e.ple
+  "$PLE_CLI" pack tweaks/hello-legacy --key testing/keys/e2e.key --output "$PLE" >/dev/null
+fi
+[[ -f $PLE ]] || fail "missing package $PLE"
+$ADB install -r "$APP_APK" | grep -q Success || fail "install $APP_APK"
+$ADB install -r "$CLIENT_APK" | grep -q Success || fail "install $CLIENT_APK"
+$ADB push "$PLE" "$REMOTE_PLE" >/dev/null
+sh_ "chmod 644 $REMOTE_PLE"
+
+# Baseline for the cleanup check.
+BASE_HOSTS=$(sh_ cat /system/etc/hosts)
+BASE_CACERTS=$(sh_ ls /system/etc/security/cacerts 2>/dev/null || true)
+bks_hash() {  # restore rewrites the file (new mtime), so compare content, not ls -l
+  local f; f=$(mktemp "${TMPDIR:-/tmp}/ple-bks.XXXXXX")
+  $ADB pull /system/etc/security/cacerts.bks "$f" >/dev/null 2>&1 && shasum -a 256 "$f" | cut -d' ' -f1 || echo none
+  rm -f "$f"
+}
+BASE_BKS=$(bks_hash)
+
+# --- 3. engine control ------------------------------------------------------------------------------------------
+# Sends one action and waits for its PLE_TEST result line.
+control() {
+  local action=$1; shift
+  $ADB logcat -c
+  local out
+  out=$(sh_ am broadcast -n "$RECEIVER" -a "net.ple.engine.test.$action" "$@")
+  echo "$out" | grep -q 'result=1' || fail "engine test receiver did not accept $action (is the debug engine
+installed and does it implement the contract in this script's header?) — am said: $out"
+  local deadline=$((SECONDS + STEP_TIMEOUT)) line
+  while (( SECONDS < deadline )); do
+    line=$($ADB logcat -d -s PLE_TEST:I | tr -d '\r' | grep "PLE_TEST result action=$action" | tail -1 || true)
+    if [[ -n $line ]]; then
+      echo "$line"
+      [[ $line == *"status=ok"* ]] || fail "$action: $line"
+      return 0
+    fi
+    sleep 2
+  done
+  fail "$action: no PLE_TEST result within ${STEP_TIMEOUT}s"
+}
+
+step "install + enable $TWEAK_ID"
+control INSTALL_FILE --es path "$REMOTE_PLE"
+control ENABLE --es id "$TWEAK_ID"
+control STATUS
+
+# --- 4. the old app ---------------------------------------------------------------------------------------------
+step "old client"
+$ADB logcat -c
+sh_ am start -n "$CLIENT_PKG/.OldClientActivity" >/dev/null
+deadline=$((SECONDS + 90)); LOG=""
+while (( SECONDS < deadline )); do
+  LOG=$($ADB logcat -d -s PLE_E2E:I | tr -d '\r')
+  [[ $LOG == *"PLE_E2E done"* ]] && break
+  sleep 2
+done
+echo "$LOG" | grep 'PLE_E2E client=' || fail "old client produced no result"
+for client in urlconnection apache; do
+  echo "$LOG" | grep "client=$client status=200" | grep -q 'Hello from P:Le' \
+    || fail "$client did not get the hello-legacy answer"
+done
+
+# --- 5. disable and check the system is back to its original state ------------------------------------------------
+step "disable + cleanup check"
+control DISABLE --es id "$TWEAK_ID"
+HOSTS_NOW=$(sh_ cat /system/etc/hosts)
+[[ $HOSTS_NOW != *"P:Le managed"* ]] || fail "hosts still has the managed block"
+[[ $HOSTS_NOW == "$BASE_HOSTS" ]] || fail "hosts differs from the original"
+NAT=$(sh_ 'iptables -t nat -L -n 2>&1' || true)
+[[ $NAT != *PLE_OUTPUT* ]] || fail "iptables still has PLE_OUTPUT"
+[[ $(sh_ ls /system/etc/security/cacerts 2>/dev/null || true) == "$BASE_CACERTS" ]] || fail "cacerts directory changed"
+[[ $(bks_hash) == "$BASE_BKS" ]] || fail "cacerts.bks content changed"
+
+control UNINSTALL --es id "$TWEAK_ID"
+sh_ "rm $REMOTE_PLE"
+echo
+echo "E2E PASSED on $SERIAL (API $SDK)"

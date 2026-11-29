@@ -1,0 +1,4 @@
+$ iptables -t natx -L -n
+iptables v1.4.11.1: can't initialize iptables table `natx': Table does not exist (do you need to insmod?)
+Perhaps iptables or your kernel needs to be upgraded.
+EXIT=3

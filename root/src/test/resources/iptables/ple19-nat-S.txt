@@ -1,0 +1,4 @@
+$ iptables -t nat -S
+iptables v1.4.11.1: can't initialize iptables table `nat': Table does not exist (do you need to insmod?)
+Perhaps iptables or your kernel needs to be upgraded.
+EXIT=3

@@ -1,0 +1,13 @@
+$ cat /proc/mounts
+rootfs / rootfs ro,relatime 0 0
+tmpfs /dev tmpfs rw,relatime,mode=755 0 0
+devpts /dev/pts devpts rw,relatime,mode=600 0 0
+proc /proc proc rw,relatime 0 0
+sysfs /sys sysfs rw,relatime 0 0
+debugfs /sys/kernel/debug debugfs rw,relatime 0 0
+tmpfs /mnt/asec tmpfs rw,relatime,mode=755,gid=1000 0 0
+tmpfs /mnt/obb tmpfs rw,relatime,mode=755,gid=1000 0 0
+/dev/block/vda /system ext4 ro,relatime,data=ordered 0 0
+/dev/block/vdb /cache ext4 rw,nosuid,nodev,relatime,data=ordered 0 0
+/dev/block/vdc /data ext4 rw,nosuid,nodev,relatime,data=ordered 0 0
+EXIT=0

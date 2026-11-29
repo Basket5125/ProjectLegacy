@@ -20,4 +20,15 @@ android {
         lintConfig = rootProject.file("lint.xml")
         abortOnError = true
     }
+
+    testOptions {
+        // Pure text/command logic is tested on the JVM; it must not touch android.* APIs.
+        unitTests.all { it.useJUnitPlatform() }
+    }
+}
+
+dependencies {
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }

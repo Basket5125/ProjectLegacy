@@ -1,0 +1,6 @@
+$ iptables -t nat -C OUTPUT -j PLE_OUTPUT
+getsockopt for multiport failed strangely: No such file or directory
+getsockopt for multiport failed strangely: No such file or directory
+iptables v1.3.7: Unknown arg `-C'
+Try `iptables -h' or 'iptables --help' for more information.
+EXIT=2

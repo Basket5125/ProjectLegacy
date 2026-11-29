@@ -1,0 +1,5 @@
+$ iptables -V
+getsockopt for multiport failed strangely: No such file or directory
+getsockopt for multiport failed strangely: No such file or directory
+iptables v1.3.7
+EXIT=0
