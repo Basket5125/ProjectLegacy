@@ -1,0 +1,130 @@
+{
+  "formatVersion": 1,
+  "id": "net.example.full-1",
+  "name": "Pełny przykład ✓",
+  "version": "2.0.0-rc.1+build.7",
+  "author": {
+    "name": "Zoë",
+    "contact": "https://example.net/contact"
+  },
+  "description": "Line one\nLine two\twith tab",
+  "sdkVersion": 1,
+  "android": {
+    "minSdk": 16,
+    "maxSdk": 22
+  },
+  "targets": [
+    {
+      "package": "com.example.app",
+      "versionCodes": {
+        "min": 1
+      }
+    },
+    {
+      "package": "com.example.other_app"
+    }
+  ],
+  "intercept": [
+    {
+      "host": "api.example.com",
+      "schemes": [
+        "http",
+        "https"
+      ],
+      "ports": [
+        80,
+        443,
+        8443
+      ],
+      "paths": [
+        "/v1/",
+        "/v2/users"
+      ],
+      "mode": "handle",
+      "extends": "net.example.base"
+    },
+    {
+      "host": "xn--bcher-kva.example",
+      "paths": [
+        "/"
+      ]
+    }
+  ],
+  "entryPoint": "net.example.full.FullTweak$Entry",
+  "depends": [
+    {
+      "id": "net.example.base",
+      "version": "^1.2.0 || ~2.0.0"
+    },
+    {
+      "id": "virtual:image-loader"
+    }
+  ],
+  "conflicts": [
+    {
+      "id": "net.example.legacy",
+      "version": "<1.0.0"
+    },
+    {
+      "id": "virtual:feed-api"
+    }
+  ],
+  "provides": [
+    "virtual:feed-api"
+  ],
+  "requires": [
+    "ca_trust"
+  ],
+  "optional": [
+    "vpn",
+    "xposed"
+  ],
+  "settings": [
+    {
+      "key": "user",
+      "type": "string",
+      "label": "User",
+      "maxLength": 32,
+      "default": "guest",
+      "description": "Login"
+    },
+    {
+      "key": "api_key",
+      "type": "secret",
+      "label": "API key",
+      "required": true,
+      "maxLength": 128
+    },
+    {
+      "key": "hd",
+      "type": "bool",
+      "label": "HD",
+      "default": false
+    },
+    {
+      "key": "pageSize",
+      "type": "int",
+      "label": "Page size",
+      "min": 1,
+      "max": 100,
+      "default": 25
+    },
+    {
+      "key": "region",
+      "type": "enum",
+      "label": "Region",
+      "values": [
+        "eu",
+        "us"
+      ],
+      "default": "eu"
+    }
+  ],
+  "remote": {
+    "allowed": true,
+    "defaultEndpoint": "https://backend.example.net/ple",
+    "pins": [
+      "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+    ]
+  }
+}

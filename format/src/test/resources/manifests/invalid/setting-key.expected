@@ -1,0 +1,2 @@
+ERROR duplicate-value $.settings[2].key
+ERROR invalid-setting-key $.settings[0].key

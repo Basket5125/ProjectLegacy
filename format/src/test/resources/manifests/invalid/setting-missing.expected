@@ -1,0 +1,2 @@
+ERROR missing-field $.settings[0].key
+ERROR missing-field $.settings[0].label

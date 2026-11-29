@@ -13,7 +13,7 @@ liczba metod po d8 `--min-api 9`, licencja, uzasadnienie. Patrz ADR-0008 (budże
 | `org.bouncycastle:bcpkix-jdk15to18` | 1.87 | pki (relokowany) | j.w. | 8 641 | Bouncy Castle (MIT) | X.509v3 + SAN — ADR-0006 |
 | BC razem po R8 (Ed25519 + X.509 + BKS-V1, bez providera JCA) | | | | **≈3 930** | | ADR-0006 |
 | Mozilla CA bundle (curl.se `cacert.pem`) | 2026-11-05 | engine (asset) | — | 0 | MPL-2.0 | zaufanie upstream — ADR-0004 |
-| Gson `com.google.gson.stream` (vendoring) | do przypięcia w Fazie 1 | sdk | do sprawdzenia animal-sniffer | — | Apache-2.0 | strumieniowy JSON — ADR-0007 |
+| Gson `com.google.gson.stream` (vendoring → `net.ple.sdk.json`) | 2.15.0 (sources jar SHA-1 `e7b8e6617ee5eca3b23ff03b94486bd3ad642223`) | sdk | 9 (animal-sniffer API 9 ✅ po łatkach: `Objects`, `Character.isSurrogate`) | 172 (d8 `--min-api 9`, 30 KB DEX) | Apache-2.0 (`sdk/NOTICE`) | strumieniowy JSON — ADR-0007; tryb ścisły, limit zagnieżdżenia 32, limit długości stringa |
 
 ## Narzędzia budowania (nie trafiają do APK)
 
@@ -25,3 +25,4 @@ liczba metod po d8 `--min-api 9`, licencja, uzasadnienie. Patrz ADR-0008 (budże
 | `net.sf.androidscents.signature:android-api-level-9` | 2.3.1_r2 | sygnatura API Androida 2.3 | Apache-2.0 |
 | JUnit (BOM, Jupiter, platform launcher) | 6.1.3 | testy JVM | EPL-2.0 |
 | JUnit 4 (+ vintage engine) | 4.13.2 | testy JVM (opcjonalnie) | EPL-1.0 |
+| `com.networknt:json-schema-validator` (+ Jackson, tranzytywnie) | 1.5.9 | testy JVM `format`: wektory vs `docs/format/manifest.schema.json` | Apache-2.0 |

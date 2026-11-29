@@ -1,0 +1,2 @@
+ERROR invalid-id $.conflicts[0].id
+ERROR invalid-range $.conflicts[1].version
