@@ -5,4 +5,6 @@ plugins {
 
 dependencies {
     api(project(":sdk"))
+    // Relocated Bouncy Castle (ple.bc.*), lightweight API only — ADR-0006.
+    implementation(project(":third-party:bouncycastle"))
 }
