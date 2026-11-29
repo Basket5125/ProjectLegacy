@@ -18,6 +18,9 @@ public interface TweakContext {
     /** Log visible in the P:Le manager; secrets are masked by the engine. */
     Logger log();
 
+    /** Client for today's servers: engine DNS, modern TLS, bundled CA list (prompt §5.4). */
+    UpstreamClient upstream();
+
     /** {@code Build.VERSION.SDK_INT} of the device (ADR-0010: branch on it if behaviour differs). */
     int deviceSdkInt();
 }
