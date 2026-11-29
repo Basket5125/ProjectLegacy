@@ -3,6 +3,7 @@ package net.ple.sdk;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import net.ple.sdk.json.JsonReader;
 
 /** An intercepted HTTP/1.1 request from the old app. Implemented by the engine. */
 public interface Request {
@@ -52,4 +53,10 @@ public interface Request {
      * @throws IOException if the body exceeds the engine's in-memory limit — stream {@link #body()} instead
      */
     String bodyAsString() throws IOException;
+
+    /**
+     * Streaming JSON reader over the body (charset from {@code Content-Type}, UTF-8 if absent). Strict parsing,
+     * nesting limit 32. Read the body at most once — this consumes {@link #body()}.
+     */
+    JsonReader json() throws IOException;
 }
