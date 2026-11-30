@@ -47,3 +47,18 @@ The engine runs as the app uid and cannot bind ports < 1024.
 - `app_process` with `CLASSPATH` works since Android 1.x; on 5.x+ it may require `/system/bin/app_process32`
   depending on the ABI — detected at start.
 - E2E on emulators tests forwarder mode; iptables mode — on the Galaxy S4 (if it has NAT) and in unit tests.
+
+## Addendum (2026-11-30, implementation findings)
+
+- **Forwarder protocol** (stdin/stdout of the `su` session, one command per line): first line from the forwarder
+  is `OK ready`; commands `LISTEN <127.80.x.y> <port> <targetPort>`, `UNLISTEN <ip> <port>`, `PING`, `QUIT`;
+  replies `OK` / `ERR <reason>`. The forwarder exits when stdin closes.
+- **Open question for the iptables path:** `REDIRECT` in the `OUTPUT` chain may rewrite the destination to the
+  primary address of the loopback interface (`127.0.0.1`) instead of keeping `127.80.x.y`. Then SNI-less clients
+  could no longer be identified by local address. The engine therefore also listens on `127.0.0.1:18443/18080`.
+  If the S4 test confirms the rewrite, switch the rules to `DNAT --to-destination <same ip>:18443` per host.
+  Not verifiable on emulators (no `nat` table); to be tested on the rooted Galaxy S4 (4.4.2).
+- **Android 2.3 trust store caching:** `cacerts.bks` is read once in zygote. A CA added to the file is trusted only
+  after a framework soft restart (`stop; start`) or a reboot; after removal, running apps keep trusting the CA until
+  the next restart. The engine reports `restart=required` in its status; the Phase 3 UI must ask the user to restart.
+- The TLS server presents only the leaf certificate (no CA in the chain); verified harmless on API 16/19/22.

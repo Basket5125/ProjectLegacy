@@ -42,3 +42,17 @@ The manager UI is built only in Phase 3, and E2E must install and enable a tweak
 - The test su gives root to **every** app on the emulator — acceptable only on the disposable `ple*` AVDs.
 - Zig becomes a developer tool (only for building the test su); the binary goes into the repo in
   `testing/su/bin/su-x86` with a SHA-256 sum and a script to reproduce it.
+
+## Addendum (2026-11-30, implementation findings)
+
+- **Daemon mode is required from Android 4.3:** zygote drops capabilities from the bounding set, so a setuid `su`
+  executed by an app process cannot become effective root. The test `su` (v3) therefore works like SuperSU: `su --daemon`
+  is started once from the root `adb` shell, listens on an abstract Unix socket, and app-side `su` invocations pass
+  their stdio over it with `SCM_RIGHTS`. `scripts/e2e.sh` starts the daemon in the background and polls for readiness
+  (on 2.3 `adbd` keeps the shell session open while any child lives).
+- The test `su` runs `setenforce 0` only when `ro.kernel.qemu=1` (emulators with SELinux enforcing, API 19+).
+- E2E durations after fixes (one emulator at a time, reused between runs): API 10 ≈ 106–141 s (includes the
+  framework soft restart), API 16/19/22 ≈ 7–33 s. Running 4 emulators in parallel on the 16 GB development host
+  caused heavy swapping and is not supported; AVDs use `hw.ramSize=768`, `hw.cpu.ncore=2`.
+- Known flakiness: when `scripts/e2e-all.sh` runs the AVDs back to back, the test `su` daemon occasionally fails to
+  start on one AVD; the same AVD passes when run alone. Test-infrastructure issue, not an engine issue — open.
