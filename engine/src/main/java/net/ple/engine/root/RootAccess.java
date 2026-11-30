@@ -44,8 +44,34 @@ public final class RootAccess {
         return detection;
     }
 
-    /** Opens (once) and verifies the root shell. */
+    /**
+     * Opens (once) and verifies the root shell. Retried a few times: su clients that hand over to a root daemon
+     * (SuperSU, Magisk, the emulator test su) can fail transiently while the daemon is busy or (re)starting — seen once
+     * on API 22 as an immediately closed pipe.
+     */
     public synchronized SuSession shell() throws RootShellException {
+        RootShellException last = null;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                return openShell();
+            } catch (RootShellException e) {
+                last = e;
+                if (e.kind() == RootShellException.Kind.NO_ROOT && !detect().found) {
+                    throw e; // no su at all: retrying cannot help
+                }
+                log.warn("root", "root shell attempt " + attempt + " failed", e);
+                try {
+                    Thread.sleep(1500L * attempt);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
+        throw last;
+    }
+
+    private SuSession openShell() throws RootShellException {
         if (session != null) {
             return session;
         }
@@ -67,7 +93,13 @@ public final class RootAccess {
                 return log.mask(text);
             }
         });
-        CommandResult id = s.runChecked("id", 60000);
+        CommandResult id;
+        try {
+            id = s.runChecked("id", 60000);
+        } catch (RootShellException e) {
+            s.close();
+            throw e;
+        }
         if (!id.stdoutText().contains("uid=0")) {
             s.close();
             throw new RootShellException(RootShellException.Kind.NO_ROOT, "su did not give uid 0: " + id);
