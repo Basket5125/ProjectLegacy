@@ -135,18 +135,26 @@ if [[ -n $AVD ]]; then
   # then talks to this daemon (started here as root by adbd), like SuperSU's daemonsu.
   # adbd on 2.3 never ends this shell session while the daemon lives (it waits for the session's process group),
   # so start it in the background on the host, poll for the daemon's log line, then drop the local adb client.
-  sh_ 'rm /data/local/tmp/ple-su-daemon.log' >/dev/null 2>&1 || true
-  $ADB shell '/system/xbin/su --daemon </dev/null >/data/local/tmp/ple-su-daemon.log 2>&1' </dev/null >/dev/null 2>&1 &
-  DAEMON_ADB=$!
-  deadline=$((SECONDS + 20))
-  until sh_ cat /data/local/tmp/ple-su-daemon.log 2>/dev/null | has 'ple-test-su daemon'; do
-    if (( SECONDS >= deadline )); then
-      kill $DAEMON_ADB 2>/dev/null || true
-      fail "test su daemon did not start"
-    fi
-    sleep 1
+  # The first start right after `adb root`/remount sometimes produces no daemon (seen on API 16/19, cause not
+  # found); a second attempt has always worked, so retry a few times.
+  daemon_up=0
+  for attempt in 1 2 3; do
+    sh_ 'rm /data/local/tmp/ple-su-daemon.log' >/dev/null 2>&1 || true
+    $ADB shell '/system/xbin/su --daemon </dev/null >/data/local/tmp/ple-su-daemon.log 2>&1' </dev/null >/dev/null 2>&1 &
+    DAEMON_ADB=$!
+    deadline=$((SECONDS + 10))
+    while (( SECONDS < deadline )); do
+      if sh_ cat /data/local/tmp/ple-su-daemon.log 2>/dev/null | has 'ple-test-su daemon'; then
+        daemon_up=1
+        break
+      fi
+      sleep 1
+    done
+    kill $DAEMON_ADB 2>/dev/null || true
+    (( daemon_up == 1 )) && break
+    echo "test su daemon: attempt $attempt did not start, retrying"
   done
-  kill $DAEMON_ADB 2>/dev/null || true
+  (( daemon_up == 1 )) || fail "test su daemon did not start"
   # ADR-0013: the test su keeps the app's untrusted_app SELinux context, which may not bind ports < 1024 or write
   # /system. Emulator only (checked above); real SuperSU/Magisk run su in a privileged context.
   sh_ 'setenforce 0 2>/dev/null; true'
