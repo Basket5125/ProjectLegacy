@@ -65,6 +65,9 @@ if [[ -n $AVD ]]; then
   SERIAL=emulator-$PORT
 fi
 ADB="adb -s $SERIAL"
+# Substring test that consumes ALL of stdin. Unlike `| grep -q`, it never exits early, so under pipefail the writer
+# cannot die of SIGPIPE and turn a match into a failure (this made the su daemon poll flaky).
+has() { local data; data=$(cat); [[ $data == *"$1"* ]]; }
 # Runs a command with a time limit (macOS has no timeout(1)); returns 124 on timeout.
 with_timeout() {
   local secs=$1; shift
@@ -98,7 +101,7 @@ trap cleanup EXIT
 # --- 1. device --------------------------------------------------------------------------------------------------
 if [[ -n $AVD ]]; then
   step "boot $AVD on $SERIAL"
-  if adb devices | grep -q "^$SERIAL[[:space:]]"; then
+  if adb devices | has "$SERIAL"$'\t'; then
     running=$(with_timeout 20 $ADB emu avd name 2>/dev/null | head -1 | tr -d '\r')
     [[ $running == "$AVD" ]] || fail "$SERIAL runs AVD '$running', not '$AVD'; stop it or use another --port"
     echo "reusing running $AVD"
@@ -136,7 +139,7 @@ if [[ -n $AVD ]]; then
   $ADB shell '/system/xbin/su --daemon </dev/null >/data/local/tmp/ple-su-daemon.log 2>&1' </dev/null >/dev/null 2>&1 &
   DAEMON_ADB=$!
   deadline=$((SECONDS + 20))
-  until sh_ cat /data/local/tmp/ple-su-daemon.log 2>/dev/null | grep -q 'ple-test-su daemon'; do
+  until sh_ cat /data/local/tmp/ple-su-daemon.log 2>/dev/null | has 'ple-test-su daemon'; do
     if (( SECONDS >= deadline )); then
       kill $DAEMON_ADB 2>/dev/null || true
       fail "test su daemon did not start"
@@ -150,7 +153,7 @@ if [[ -n $AVD ]]; then
 else
   step "real device $SERIAL"
   [[ $(sh_ getprop ro.kernel.qemu) != 1 ]] || fail "use the <avd> form for emulators"
-  sh_ 'su -c id' | grep -q 'uid=0' || fail "su on $SERIAL did not give uid 0 (grant root to shell first)"
+  sh_ 'su -c id' | has 'uid=0' || fail "su on $SERIAL did not give uid 0 (grant root to shell first)"
 fi
 SDK=$(sh_ getprop ro.build.version.sdk)
 echo "API $SDK"
@@ -174,8 +177,8 @@ $ADB uninstall "$APP_PKG" >/dev/null 2>&1 || true
 [[ $(sh_ 'iptables -t nat -L -n 2>&1' || true) != *PLE_OUTPUT* ]] || fail "dirty system: iptables has PLE_OUTPUT"
 listeners() { sh_ 'cat /proc/net/tcp /proc/net/tcp6 2>/dev/null' | awk '$4 == "0A" && ($2 ~ /:01BB$/ || $2 ~ /:0050$/)'; }
 [[ -z $(listeners) ]] || fail "dirty system: something listens on 443/80 (forwarder from an earlier run?)"
-$ADB install -r "$APP_APK" | grep -q Success || fail "install $APP_APK"
-$ADB install -r "$CLIENT_APK" | grep -q Success || fail "install $CLIENT_APK"
+$ADB install -r "$APP_APK" | has Success || fail "install $APP_APK"
+$ADB install -r "$CLIENT_APK" | has Success || fail "install $CLIENT_APK"
 $ADB push "$PLE" "$REMOTE_PLE" >/dev/null
 sh_ "chmod 644 $REMOTE_PLE"
 
@@ -200,7 +203,7 @@ control() {
   before=$(with_timeout 30 $ADB logcat -d -s PLE_TEST:I | tr -d '\r' | grep -c "PLE_TEST result action=$action" || true)
   local out
   out=$(sh_ am broadcast -n "$RECEIVER" -a "net.ple.engine.test.$action" "$@")
-  echo "$out" | grep -q 'result=1' || fail "engine test receiver did not accept $action (is the debug engine
+  [[ $out == *result=1* ]] || fail "engine test receiver did not accept $action (is the debug engine
 installed and does it implement the contract in this script's header?) — am said: $out"
   local deadline=$((SECONDS + STEP_TIMEOUT)) line
   while (( SECONDS < deadline )); do
@@ -223,17 +226,17 @@ control ENABLE --es id "$TWEAK_ID"
 control STATUS
 # Android 2.3 (API < 14) reads cacerts.bks once, in zygote: the engine reports restart=required after adding the CA.
 # Soft-restart the framework (as a user would reboot), then let the engine restore its state.
-if with_timeout 30 $ADB logcat -d -s PLE_TEST:I | tr -d '\r' | grep -q 'PLE_TEST status restart=required'; then
+if with_timeout 30 $ADB logcat -d -s PLE_TEST:I | tr -d '\r' | has 'PLE_TEST status restart=required'; then
   step "framework soft restart (CA trust on API $SDK)"
   sh_ 'stop; sleep 2; start'
   deadline=$((SECONDS + 180))
-  until sh_ pm path android 2>/dev/null | grep -q package:; do
+  until sh_ pm path android 2>/dev/null | has package:; do
     (( SECONDS < deadline )) || fail "framework did not come back after soft restart"
     sleep 3
   done
   sleep 10 # let the package manager settle before broadcasting to the engine
   control STATUS
-  with_timeout 30 $ADB logcat -d -s PLE_TEST:I | tr -d '\r' | grep -q "PLE_TEST status tweak=$TWEAK_ID state=enabled" \
+  with_timeout 30 $ADB logcat -d -s PLE_TEST:I | tr -d '\r' | has "PLE_TEST status tweak=$TWEAK_ID state=enabled" \
     || fail "engine did not restore $TWEAK_ID after the soft restart"
 fi
 
@@ -258,7 +261,7 @@ while (( SECONDS < deadline )); do
 done
 echo "$LOG" | grep 'PLE_E2E client=' || fail "old client produced no result"
 for client in urlconnection apache; do
-  echo "$LOG" | grep "client=$client status=200" | grep -q 'Hello from P:Le' \
+  echo "$LOG" | grep "client=$client status=200" | has 'Hello from P:Le' \
     || fail "$client did not get the hello-legacy answer"
 done
 
