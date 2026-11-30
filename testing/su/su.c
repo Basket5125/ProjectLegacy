@@ -17,8 +17,8 @@
  *   su -c "cmd"             run cmd with /system/bin/sh -c
  *   su 0 | su root [...]    explicit target user (only root is supported)
  *   su - | su -l [...]      login flag, accepted and ignored
- *   su -v | su --version    prints "ple-test-su 2"
- *   su -V                   prints "2"
+ *   su -v | su --version    prints "ple-test-su 3"
+ *   su -V                   prints "3"
  *   su --daemon             start the root daemon (must already be root), returns immediately
  */
 #include <errno.h>
@@ -170,10 +170,15 @@ static int run_daemon(void) {
         return 1;
     }
     if (pid > 0) {
-        puts("ple-test-su daemon started");
-        return 0;
+        return 0; /* readiness is announced by the child, after it has left the caller's session */
     }
+    /* The caller (scripts/e2e.sh) kills its adb client as soon as it sees the readiness line; adbd then hangs up
+     * the session. Ignore SIGHUP and leave the session BEFORE announcing readiness, or the daemon can die in
+     * that window (seen as sporadic EPIPE from su on API 19/22). */
+    signal(SIGHUP, SIG_IGN);
     setsid();
+    puts("ple-test-su daemon started");
+    fflush(stdout);
     /* Fully detach: close every inherited descriptor except the listening socket, so adbd (2.3 waits for the
      * session's pty) and callers never see this process as holding their streams. */
     for (int fd = 3; fd < 1024; fd++) {
@@ -248,10 +253,10 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
         if (strcmp(a, "-v") == 0 || strcmp(a, "--version") == 0) {
-            puts("ple-test-su 2");
+            puts("ple-test-su 3");
             return 0;
         } else if (strcmp(a, "-V") == 0) {
-            puts("2");
+            puts("3");
             return 0;
         } else if (strcmp(a, "--daemon") == 0) {
             return run_daemon();

@@ -119,14 +119,14 @@ if [[ -n $AVD ]]; then
   if [[ $(sh_ id) != *"uid=0"* ]]; then
     $ADB root >/dev/null; sleep 3; $ADB wait-for-device
   fi
-  if [[ $(sh_ /system/xbin/su -v) != "ple-test-su 2" ]]; then
+  if [[ $(sh_ /system/xbin/su -v) != "ple-test-su 3" ]]; then
     $ADB remount >/dev/null || fail "adb remount failed"
     $ADB push "$TEST_SU" /data/local/tmp/ple-test-su >/dev/null
     # Write next to it and rename: a running daemon keeps the old binary busy ("text busy" on overwrite).
     sh_ 'ls /system/xbin/su.ple-orig >/dev/null 2>&1 || cat /system/xbin/su > /system/xbin/su.ple-orig
          cat /data/local/tmp/ple-test-su > /system/xbin/su.ple-new && chown 0.0 /system/xbin/su.ple-new &&
          chmod 6755 /system/xbin/su.ple-new && mv /system/xbin/su.ple-new /system/xbin/su'
-    [[ $(sh_ /system/xbin/su -v) == "ple-test-su 2" ]] || fail "test su not installed"
+    [[ $(sh_ /system/xbin/su -v) == "ple-test-su 3" ]] || fail "test su not installed"
   fi
   # API 18+: zygote drops the capability bounding set of apps, so setuid alone cannot give them root; the test su
   # then talks to this daemon (started here as root by adbd), like SuperSU's daemonsu.
