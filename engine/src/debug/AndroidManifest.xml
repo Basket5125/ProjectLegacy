@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DEBUG BUILDS ONLY (ADR-0012): E2E control hook. Not present in release. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name="net.ple.engine.test.TestControlReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:process=":engine">
+            <intent-filter>
+                <action android:name="net.ple.engine.test.INSTALL_FILE" />
+                <action android:name="net.ple.engine.test.ENABLE" />
+                <action android:name="net.ple.engine.test.DISABLE" />
+                <action android:name="net.ple.engine.test.UNINSTALL" />
+                <action android:name="net.ple.engine.test.STATUS" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

@@ -7,6 +7,8 @@
     <issue id="ObsoleteSdkInt" severity="warning" />
     <!-- targetSdk 22 is a deliberate project constraint, not an oversight. -->
     <issue id="OldTargetApi" severity="ignore" />
+    <!-- foregroundServiceType exists from API 29; targetSdk 22 apps neither need nor understand it. -->
+    <issue id="ForegroundServiceType" severity="ignore" />
     <issue id="ExpiredTargetSdkVersion" severity="ignore" />
     <issue id="ExpiringTargetSdkVersion" severity="ignore" />
     <!-- Versions are pinned deliberately (ADR-0002); upgrades go through a new spike, not lint hints.

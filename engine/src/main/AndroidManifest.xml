@@ -1,2 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <application>
+        <!-- Engine process (prompt §3): owns ports, hosts, iptables/forwarder, CA and loaded tweaks. -->
+        <service
+            android:name="net.ple.engine.EngineService"
+            android:exported="false"
+            android:process=":engine" />
+
+        <receiver
+            android:name="net.ple.engine.BootReceiver"
+            android:exported="true"
+            android:process=":engine">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

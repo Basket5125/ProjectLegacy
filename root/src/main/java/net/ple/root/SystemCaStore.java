@@ -51,6 +51,11 @@ public final class SystemCaStore {
         return files.exists(path) && Arrays.equals(files.read(path), content);
     }
 
+    /** True if a file with this name exists, whatever its content (to find a free {@code <hash>.N} index). */
+    public boolean isCertFilePresent(String fileName) throws IOException {
+        return files.exists(certPath(fileName));
+    }
+
     public void removeCertFile(String fileName) throws IOException {
         files.delete(certPath(fileName));
     }
