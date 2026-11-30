@@ -70,7 +70,9 @@ with_timeout() {
   local secs=$1; shift
   "$@" &
   local pid=$!
-  ( sleep "$secs"; kill "$pid" 2>/dev/null ) &
+  # The watcher must not inherit our stdout: if it did, a pipe reader (`with_timeout ... | tr`) would wait for the
+  # watcher's sleep to end, turning every call into a full timeout.
+  ( sleep "$secs"; kill "$pid" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
   local watcher=$!
   local rc=0
   wait "$pid" || rc=$?
