@@ -3,7 +3,9 @@
 #   install hello-legacy -> enable -> old client gets the answer over HTTPS -> disable -> system is clean.
 #
 # Usage:
-#   scripts/e2e.sh <avd> [--port N] [--ple file.ple] [--keep]      emulator (ple10/ple16/ple19/ple22)
+#   scripts/e2e.sh <avd> [--port N] [--ple file.ple] [--stop]      emulator (ple10/ple16/ple19/ple22)
+#     An emulator already running that AVD on the port is reused (no reboot); otherwise it is cold-booted.
+#     Emulators keep running after the run (fast reruns); --stop shuts it down. scripts/e2e-all.sh runs all four.
 #   scripts/e2e.sh --device <serial> [--ple file.ple]                real rooted device (no su swap)
 #
 # Needs: debug APKs built (./gradlew :app:assembleDebug :testapps:oldclient:assembleDebug), ANDROID_HOME, JDK 17.
@@ -39,13 +41,14 @@ CLIENT_APK=testapps/oldclient/build/outputs/apk/debug/oldclient-debug.apk
 TEST_SU=testing/su/bin/su-x86
 STEP_TIMEOUT=${STEP_TIMEOUT:-120}
 
-AVD=""; SERIAL=""; PORT=5560; PLE=""; KEEP=0
+AVD=""; SERIAL=""; PORT=5560; PLE=""; STOP=0
 while [[ $# -gt 0 ]]; do
   case $1 in
     --device) SERIAL=${2:?}; shift 2 ;;
     --port) PORT=${2:?}; shift 2 ;;
     --ple) PLE=${2:?}; shift 2 ;;
-    --keep) KEEP=1; shift ;;
+    --keep) shift ;;   # default since the parallel runner; kept for compatibility
+    --stop) STOP=1; shift ;;
     -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     -*) echo "unknown option $1" >&2; exit 64 ;;
     *) AVD=$1; shift ;;
@@ -53,10 +56,11 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n $AVD || -n $SERIAL ]] || { echo "usage: $0 <avd> [--port N] | --device <serial>" >&2; exit 64; }
 
-step() { echo; echo "=== $*"; }
-fail() { echo "E2E FAILED: $*" >&2; exit 1; }
+RUN_START=$SECONDS
+CURRENT_STEP="setup"
+step() { CURRENT_STEP=$*; echo; echo "=== $* (t+$((SECONDS - RUN_START))s)"; }
+fail() { echo "E2E FAILED [$CURRENT_STEP] after $((SECONDS - RUN_START))s: $*" >&2; exit 1; }
 
-STARTED_EMU=0
 if [[ -n $AVD ]]; then
   SERIAL=emulator-$PORT
 fi
@@ -83,7 +87,7 @@ SH_TIMEOUT=${SH_TIMEOUT:-120}
 sh_() { with_timeout "$SH_TIMEOUT" $ADB shell "$@" </dev/null | tr -d '\r'; }
 
 cleanup() {
-  if [[ $STARTED_EMU == 1 && $KEEP == 0 ]]; then
+  if [[ -n $AVD && $STOP == 1 ]]; then
     $ADB emu kill >/dev/null 2>&1 || true
   fi
 }
@@ -92,11 +96,14 @@ trap cleanup EXIT
 # --- 1. device --------------------------------------------------------------------------------------------------
 if [[ -n $AVD ]]; then
   step "boot $AVD on $SERIAL"
-  if ! adb devices | grep -q "^$SERIAL[[:space:]]"; then
+  if adb devices | grep -q "^$SERIAL[[:space:]]"; then
+    running=$(with_timeout 20 $ADB emu avd name 2>/dev/null | head -1 | tr -d '\r')
+    [[ $running == "$AVD" ]] || fail "$SERIAL runs AVD '$running', not '$AVD'; stop it or use another --port"
+    echo "reusing running $AVD"
+  else
     # -writable-system: on API 19+ images /system writes fail with EROFS without it, even after remount.
     "$ANDROID_HOME/emulator/emulator" -avd "$AVD" -port "$PORT" -writable-system -no-window -no-audio \
       -no-snapshot -no-boot-anim -gpu swiftshader_indirect >"${TMPDIR:-/tmp}/ple-e2e-$AVD.log" 2>&1 &
-    STARTED_EMU=1
   fi
   $ADB wait-for-device
   deadline=$((SECONDS + 300))
@@ -107,14 +114,18 @@ if [[ -n $AVD ]]; then
   [[ $(sh_ getprop ro.kernel.qemu) == 1 ]] || fail "$SERIAL is not an emulator; refusing to replace su"
 
   step "root + test su (emulator only)"
-  $ADB root >/dev/null; sleep 3; $ADB wait-for-device
-  $ADB remount >/dev/null || fail "adb remount failed"
-  $ADB push "$TEST_SU" /data/local/tmp/ple-test-su >/dev/null
-  # Write next to it and rename: a running daemon keeps the old binary busy ("text busy" on overwrite).
-  sh_ 'ls /system/xbin/su.ple-orig >/dev/null 2>&1 || cat /system/xbin/su > /system/xbin/su.ple-orig
-       cat /data/local/tmp/ple-test-su > /system/xbin/su.ple-new && chown 0.0 /system/xbin/su.ple-new &&
-       chmod 6755 /system/xbin/su.ple-new && mv /system/xbin/su.ple-new /system/xbin/su'
-  [[ $(sh_ /system/xbin/su -v) == "ple-test-su 2" ]] || fail "test su not installed"
+  if [[ $(sh_ id) != *"uid=0"* ]]; then
+    $ADB root >/dev/null; sleep 3; $ADB wait-for-device
+  fi
+  if [[ $(sh_ /system/xbin/su -v) != "ple-test-su 2" ]]; then
+    $ADB remount >/dev/null || fail "adb remount failed"
+    $ADB push "$TEST_SU" /data/local/tmp/ple-test-su >/dev/null
+    # Write next to it and rename: a running daemon keeps the old binary busy ("text busy" on overwrite).
+    sh_ 'ls /system/xbin/su.ple-orig >/dev/null 2>&1 || cat /system/xbin/su > /system/xbin/su.ple-orig
+         cat /data/local/tmp/ple-test-su > /system/xbin/su.ple-new && chown 0.0 /system/xbin/su.ple-new &&
+         chmod 6755 /system/xbin/su.ple-new && mv /system/xbin/su.ple-new /system/xbin/su'
+    [[ $(sh_ /system/xbin/su -v) == "ple-test-su 2" ]] || fail "test su not installed"
+  fi
   # API 18+: zygote drops the capability bounding set of apps, so setuid alone cannot give them root; the test su
   # then talks to this daemon (started here as root by adbd), like SuperSU's daemonsu.
   # adbd on 2.3 never ends this shell session while the daemon lives (it waits for the session's process group),
@@ -158,6 +169,9 @@ fi
 # baseline used by the cleanup check below).
 $ADB uninstall "$APP_PKG" >/dev/null 2>&1 || true
 [[ $(sh_ cat /system/etc/hosts) != *"P:Le managed"* ]] || fail "dirty system: hosts already has a P:Le block"
+[[ $(sh_ 'iptables -t nat -L -n 2>&1' || true) != *PLE_OUTPUT* ]] || fail "dirty system: iptables has PLE_OUTPUT"
+listeners() { sh_ 'cat /proc/net/tcp /proc/net/tcp6 2>/dev/null' | awk '$4 == "0A" && ($2 ~ /:01BB$/ || $2 ~ /:0050$/)'; }
+[[ -z $(listeners) ]] || fail "dirty system: something listens on 443/80 (forwarder from an earlier run?)"
 $ADB install -r "$APP_APK" | grep -q Success || fail "install $APP_APK"
 $ADB install -r "$CLIENT_APK" | grep -q Success || fail "install $CLIENT_APK"
 $ADB push "$PLE" "$REMOTE_PLE" >/dev/null
@@ -205,11 +219,26 @@ step "install + enable $TWEAK_ID"
 control INSTALL_FILE --es path "$REMOTE_PLE"
 control ENABLE --es id "$TWEAK_ID"
 control STATUS
+# Android 2.3 (API < 14) reads cacerts.bks once, in zygote: the engine reports restart=required after adding the CA.
+# Soft-restart the framework (as a user would reboot), then let the engine restore its state.
+if with_timeout 30 $ADB logcat -d -s PLE_TEST:I | tr -d '\r' | grep -q 'PLE_TEST status restart=required'; then
+  step "framework soft restart (CA trust on API $SDK)"
+  sh_ 'stop; sleep 2; start'
+  deadline=$((SECONDS + 180))
+  until sh_ pm path android 2>/dev/null | grep -q package:; do
+    (( SECONDS < deadline )) || fail "framework did not come back after soft restart"
+    sleep 3
+  done
+  sleep 10 # let the package manager settle before broadcasting to the engine
+  control STATUS
+  with_timeout 30 $ADB logcat -d -s PLE_TEST:I | tr -d '\r' | grep -q "PLE_TEST status tweak=$TWEAK_ID state=enabled" \
+    || fail "engine did not restore $TWEAK_ID after the soft restart"
+fi
 
 # --- 4. the old app ---------------------------------------------------------------------------------------------
 step "old client"
 with_timeout 30 $ADB logcat -c || true
-sh_ am force-stop "$CLIENT_PKG" 2>/dev/null || true   # no force-stop on API 10; the reinstall above killed it
+sh_ am force-stop "$CLIENT_PKG" >/dev/null 2>&1 || true   # no force-stop on API 10; the reinstall killed it
 sh_ am start -n "$CLIENT_PKG/.OldClientActivity" >/dev/null
 # Only lines of THIS client process count: stale lines from earlier runs can survive logcat -c.
 CLIENT_PID=""
@@ -240,7 +269,7 @@ HOSTS_NOW=$(sh_ cat /system/etc/hosts)
 NAT=$(sh_ 'iptables -t nat -L -n 2>&1' || true)
 [[ $NAT != *PLE_OUTPUT* ]] || fail "iptables still has PLE_OUTPUT"
 # Root forwarder (ADR-0013) gone: nothing listens on port 443 (0x01BB) or 80 (0x0050) any more.
-LISTEN443=$(sh_ 'cat /proc/net/tcp /proc/net/tcp6 2>/dev/null' | awk '$4 == "0A" && ($2 ~ /:01BB$/ || $2 ~ /:0050$/)')
+LISTEN443=$(listeners)
 [[ -z $LISTEN443 ]] || fail "something still listens on 443/80 (forwarder left running?): $LISTEN443"
 [[ $(sh_ ls /system/etc/security/cacerts 2>/dev/null || true) == "$BASE_CACERTS" ]] || fail "cacerts directory changed"
 [[ $(bks_hash) == "$BASE_BKS" ]] || fail "cacerts.bks content changed"
@@ -248,4 +277,4 @@ LISTEN443=$(sh_ 'cat /proc/net/tcp /proc/net/tcp6 2>/dev/null' | awk '$4 == "0A"
 control UNINSTALL --es id "$TWEAK_ID"
 sh_ "rm $REMOTE_PLE"
 echo
-echo "E2E PASSED on $SERIAL (API $SDK)"
+echo "E2E PASSED on $SERIAL (API $SDK) in $((SECONDS - RUN_START))s"

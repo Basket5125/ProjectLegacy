@@ -35,6 +35,7 @@ public final class CaTrustCapability implements Capability {
     private final EngineState state;
     private final File backupDir;
     private final EngineLogImpl log;
+    private boolean restartRequired;
 
     public CaTrustCapability(RootAccess root, PkiStore pki, EngineState state, File backupDir, EngineLogImpl log) {
         this.root = root;
@@ -89,9 +90,22 @@ public final class CaTrustCapability implements Capability {
             byte[] updated = bks.store(pw);
             verifyWithPlatform(updated, ca);
             store.replaceBks(updated);
+            // Verified on API 10: zygote loads cacerts.bks once and every app inherits that trust store, so the new
+            // CA is trusted only after a soft restart (stop/start of the framework) or a reboot.
+            restartRequired = true;
+            log.warn(ID, "Android " + Build.VERSION.RELEASE + " reads cacerts.bks only at framework start: restart"
+                    + " the phone (or soft-restart) before the old apps trust the P:Le CA", null);
         }
         state.setCapabilityData(KEY_BKS, "1");
         log.info(ID, "CA " + pki.ca().fingerprintSha256() + " added to cacerts.bks (" + (bks.size()) + " entries)");
+    }
+
+    /**
+     * True once this process changed {@code cacerts.bks} (API 9–13): the change takes effect only after the framework
+     * restarts. A fresh engine process after that restart starts with {@code false}.
+     */
+    public boolean restartRequired() {
+        return restartRequired;
     }
 
     /** Prompt §6.1: the system must still be able to open the keystore — checked before replacing it. */
@@ -127,6 +141,11 @@ public final class CaTrustCapability implements Capability {
             boolean restored = store.restoreBks();
             state.setCapabilityData(KEY_BKS, null);
             log.info(ID, "cacerts.bks restored=" + restored);
+            if (restored) {
+                restartRequired = true;
+                log.warn(ID, "the original cacerts.bks is back, but running apps still trust the P:Le CA until the"
+                        + " phone is restarted", null);
+            }
         }
     }
 

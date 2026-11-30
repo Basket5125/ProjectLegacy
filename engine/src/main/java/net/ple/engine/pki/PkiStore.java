@@ -86,6 +86,8 @@ public final class PkiStore implements CertificateSource {
             c = cache;
         }
         IssuedCertificate issued = c.get(host);
-        return new ServerCredentials(issued.privateKey(), issued.chain());
+        // Send only the leaf: it is issued directly by the trust anchor, and Android 2.3's PKIX validator fails
+        // ("Trust anchor for certification path not found") when the anchor itself is part of the presented path.
+        return new ServerCredentials(issued.privateKey(), new java.security.cert.X509Certificate[] {issued.leaf()});
     }
 }

@@ -203,6 +203,11 @@ public final class Engine {
                         String st = activeInProcess.contains(c.id()) ? "ACTIVE" : c.check().availability.toString();
                         lines.add("capability=" + c.id() + " state=" + st);
                     }
+                    for (Capability c : capabilities) {
+                        if (c instanceof CaTrustCapability && ((CaTrustCapability) c).restartRequired()) {
+                            lines.add("restart=required reason=ca_trust");
+                        }
+                    }
                     for (EngineState.TweakRecord r : state.tweaks()) {
                         lines.add("tweak=" + r.id + " state=" + (loaded.containsKey(r.id) ? "enabled"
                                 : r.enabled ? "error" : "disabled"));
