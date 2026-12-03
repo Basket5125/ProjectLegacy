@@ -11,6 +11,9 @@
         android:anyDensity="true" />
 
     <!-- Log export to the app's external files dir needs this only below API 19. -->
+    <!-- Opening a .ple from /sdcard (file:// from file managers) needs this from Android 4.1/4.4 on.
+         Install-time grant: targetSdk 22. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="18" />
