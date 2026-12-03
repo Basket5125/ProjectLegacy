@@ -1,0 +1,135 @@
+package net.ple.engine.client;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Plain data exchanged between engine and UI (serialised to JSON inside IPC Bundles). Public fields, no logic:
+ * the engine fills them, the UI only reads them. Secret setting values never leave the engine.
+ */
+public final class Model {
+
+    private Model() {
+    }
+
+    /** System screen (prompt §8.4). */
+    public static final class SystemInfo {
+        public int sdkInt;
+        /** {@code available}, {@code needs_setup} or {@code unsupported}. */
+        public String rootState;
+        /** e.g. {@code SuperSU}, {@code Magisk}, {@code legacy}, {@code test-su}; null if none. */
+        public String suType;
+        /** e.g. {@code /system/etc/hosts} or Magisk systemless path; null if not active. */
+        public String hostsTarget;
+        /** {@code iptables}, {@code forwarder} or {@code none}. */
+        public String redirectMode;
+        /** {@code system-dir}, {@code system-bks}, {@code user}, {@code none}. */
+        public String caInstalledIn;
+        /** SHA-256 of the device CA certificate (hex, colon-separated), null before generation. */
+        public String caFingerprintSha256;
+        /** Upstream TLS provider or the reason upstream is unavailable. */
+        public String upstream;
+        /** Android 2.3: CA store change needs a soft restart/reboot before apps trust it. */
+        public boolean restartRequired;
+        /** One line per capability: {@code id state [reason]}. */
+        public List<String> capabilities = new ArrayList<String>();
+    }
+
+    /** One installed tweak (prompt §8.1–8.2). */
+    public static final class TweakInfo {
+        public String id;
+        public String name;
+        public String version;
+        public String description;
+        public String author;
+        /** {@code enabled}, {@code disabled} or {@code error}. */
+        public String state;
+        /** Error text when state is {@code error}, else null. */
+        public String error;
+        public long requestCount;
+        /** {@code TRUSTED}, {@code UNKNOWN_KEY} or {@code UNSIGNED}. */
+        public String signature;
+        public String signatureKeyId;
+        public String signatureLabel;
+        /** {@code mode host [schemes] [ports] [paths]} per intercept rule. */
+        public List<String> intercepts = new ArrayList<String>();
+        public List<String> requires = new ArrayList<String>();
+        public List<String> depends = new ArrayList<String>();
+        public List<Target> targets = new ArrayList<Target>();
+        /** Remote-mode endpoint if the tweak may send data through a server (prompt §6.5), else null. */
+        public String remoteEndpoint;
+        public int minSdk;
+        /** {@link Integer#MAX_VALUE} if unbounded. */
+        public int maxSdk;
+    }
+
+    /** Target app of a tweak and whether this phone has it. */
+    public static final class Target {
+        public String packageName;
+        public boolean installed;
+        /** True if installed and the versionCode is inside the declared range. */
+        public boolean versionMatches;
+        public int installedVersionCode;
+    }
+
+    /** Result of {@link EngineClient#inspectFile}. */
+    public static final class InstallPreview {
+        /** True if installing is allowed under the current policy (dev mode included). */
+        public boolean installable;
+        /** Manifest summary; null if the package could not be read. */
+        public TweakInfo tweak;
+        /** Problems: {@code SEVERITY code message} lines. */
+        public List<String> issues = new ArrayList<String>();
+        /** Planned actions, e.g. {@code INSTALL net.ple.core-oauth 1.0.0}. */
+        public List<String> plan = new ArrayList<String>();
+        /** Capabilities the tweak needs with their state on this phone: {@code id state [reason]}. */
+        public List<String> capabilities = new ArrayList<String>();
+        /** Plain-language warnings to show before install (unsigned, unknown key, remote mode...). */
+        public List<String> warnings = new ArrayList<String>();
+    }
+
+    /** One setting of a tweak (prompt §4.1 settings), with its current value. */
+    public static final class SettingValue {
+        public String key;
+        /** {@code string}, {@code secret}, {@code bool}, {@code int}, {@code enum}. */
+        public String type;
+        public String label;
+        public String description;
+        public boolean required;
+        /** Allowed values for enum, else empty. */
+        public List<String> values = new ArrayList<String>();
+        public Long min;
+        public Long max;
+        public Integer maxLength;
+        /** Current value; always null for secrets (see {@link #secretSet}). */
+        public String value;
+        public String defaultValue;
+        /** For secrets: whether a value is stored. */
+        public boolean secretSet;
+    }
+
+    /** One log line. */
+    public static final class LogEntry {
+        public long timeMillis;
+        /** {@code DEBUG}, {@code INFO}, {@code WARN}, {@code ERROR}. */
+        public String level;
+        /** Tweak id or {@code engine}. */
+        public String source;
+        /** Already secret-masked. */
+        public String message;
+    }
+
+    /** Manager settings (prompt §8.6). */
+    public static final class Prefs {
+        public boolean developerMode;
+        public List<TrustedKey> trustedKeys = new ArrayList<TrustedKey>();
+    }
+
+    /** Key trusted for package signatures. */
+    public static final class TrustedKey {
+        public String keyId;
+        public String label;
+        /** Built-in (repository/debug) keys cannot be removed. */
+        public boolean builtIn;
+    }
+}

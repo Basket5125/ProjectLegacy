@@ -1,0 +1,76 @@
+package net.ple.engine.client;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Asynchronous API the manager UI uses to talk to the engine process (Phase 3). Implemented over the
+ * {@code EngineService} Messenger. All callbacks are delivered on the main thread. Every operation that changes the
+ * system reports a human-readable message on success and a readable error otherwise.
+ */
+public interface EngineClient {
+
+    /** Callback for one request. */
+    interface Result<T> {
+        void ok(T value);
+
+        void error(String message);
+    }
+
+    /** Live log subscription. */
+    interface LogListener {
+        void onEntry(Model.LogEntry entry);
+    }
+
+    void systemInfo(Result<Model.SystemInfo> cb);
+
+    void listTweaks(Result<List<Model.TweakInfo>> cb);
+
+    /** Dry run of installing a {@code .ple}: verification, signature, installability, dependency plan. */
+    void inspectFile(String path, Result<Model.InstallPreview> cb);
+
+    void installFile(String path, Result<String> cb);
+
+    void enable(String id, Result<String> cb);
+
+    /** @param cascade also disable tweaks that depend on it (otherwise refused with the list of dependents) */
+    void disable(String id, boolean cascade, Result<String> cb);
+
+    void uninstall(String id, boolean cascade, Result<String> cb);
+
+    void getSettings(String id, Result<List<Model.SettingValue>> cb);
+
+    /** Values as strings ("true"/"false" for bool, decimal for int). Validated against the manifest. */
+    void setSettings(String id, Map<String, String> values, Result<String> cb);
+
+    /** @param tweakId {@code null} for all sources */
+    void logHistory(String tweakId, int max, Result<List<Model.LogEntry>> cb);
+
+    void subscribeLog(LogListener listener);
+
+    void unsubscribeLog(LogListener listener);
+
+    /** Disables everything and restores hosts, redirect and CA store to the pre-P:Le state. */
+    void cleanupSystem(Result<String> cb);
+
+    /** New device CA: invalidates leaf cache and reinstalls the CA where it was installed. */
+    void regenerateCa(Result<String> cb);
+
+    /** Writes the public CA certificate (PEM, never the key) to a world-readable file; returns its path. */
+    void exportCaCertificate(Result<String> cb);
+
+    /** Re-runs capability reconciliation ("Fix" button). */
+    void repair(Result<String> cb);
+
+    void getPrefs(Result<Model.Prefs> cb);
+
+    void setDeveloperMode(boolean enabled, Result<String> cb);
+
+    /** @param publicKeyFile contents of a {@code .pub} file (format spec §4.1) */
+    void addTrustedKey(String publicKeyFile, String label, Result<String> cb);
+
+    void removeTrustedKey(String keyId, Result<String> cb);
+
+    /** Releases the service binding. */
+    void close();
+}
