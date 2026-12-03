@@ -1,0 +1,151 @@
+package net.ple.manager;
+
+import android.app.AlertDialog;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.net.Uri;
+import android.view.View;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import java.io.IOException;
+import java.io.InputStream;
+import net.ple.engine.client.Model;
+
+/** Settings (prompt §8.6): developer mode (with a risk warning) and trusted package-signing keys. */
+public final class SettingsActivity extends BaseActivity {
+
+    private static final int PICK_KEY = 1;
+    private static final int MAX_KEY_FILE = 4096;
+
+    @Override
+    protected int tab() {
+        return R.string.nav_settings;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        reload();
+    }
+
+    @Override
+    protected void reload() {
+        engine.getPrefs(result(new Ok<Model.Prefs>() {
+            @Override
+            public void run(Model.Prefs p) {
+                show(p);
+            }
+        }));
+    }
+
+    private void show(Model.Prefs p) {
+        content.removeAllViews();
+        CheckBox dev = new CheckBox(this);
+        dev.setText(R.string.settings_dev_mode);
+        dev.setChecked(p.developerMode);
+        dev.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton b, boolean checked) {
+                if (!checked) {
+                    engine.setDeveloperMode(false, reloading());
+                    return;
+                }
+                reload(); // stays off unless confirmed
+                Ui.confirm(SettingsActivity.this, getString(R.string.settings_dev_mode),
+                        getString(R.string.dev_mode_warning), new Runnable() {
+                            @Override
+                            public void run() {
+                                engine.setDeveloperMode(true, reloading());
+                            }
+                        });
+            }
+        });
+        content.addView(dev);
+
+        content.addView(Ui.header(this, getString(R.string.settings_keys)));
+        for (final Model.TrustedKey k : p.trustedKeys) {
+            LinearLayout row = Ui.horizontal(this);
+            row.addView(Ui.text(this, k.label + "\n" + k.keyId + (k.builtIn ? " · " + getString(R.string.key_builtin) : "")),
+                    new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            if (!k.builtIn) {
+                Button remove = Ui.button(this, R.string.key_remove, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        Ui.confirm(SettingsActivity.this, getString(R.string.key_remove),
+                                getString(R.string.key_remove_confirm, k.keyId), new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        engine.removeTrustedKey(k.keyId, reloading());
+                                    }
+                                });
+                    }
+                });
+                row.addView(remove);
+            }
+            content.addView(row);
+        }
+        content.addView(Ui.button(this, R.string.key_add, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Intent pick = new Intent(Intent.ACTION_GET_CONTENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+                startActivityForResult(Intent.createChooser(pick, getString(R.string.key_add)), PICK_KEY);
+            }
+        }));
+    }
+
+    private net.ple.engine.client.EngineClient.Result<String> reloading() {
+        return result(new Ok<String>() {
+            @Override
+            public void run(String m) {
+                Ui.toast(SettingsActivity.this, m);
+                reload();
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_KEY || resultCode != RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        final String keyFile;
+        try {
+            keyFile = readSmallText(data.getData());
+        } catch (IOException e) {
+            Ui.error(this, getString(R.string.file_read_error, e.getMessage()));
+            return;
+        }
+        final EditText label = new EditText(this);
+        label.setSingleLine(true);
+        new AlertDialog.Builder(this).setTitle(R.string.key_label_prompt).setView(label)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.ok, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        engine.addTrustedKey(keyFile, label.getText().toString().trim(), reloading());
+                    }
+                }).show();
+    }
+
+    private String readSmallText(Uri uri) throws IOException {
+        InputStream in = getContentResolver().openInputStream(uri);
+        if (in == null) {
+            throw new IOException("no data");
+        }
+        try {
+            byte[] buf = new byte[MAX_KEY_FILE];
+            int n = 0;
+            int r;
+            while (n < buf.length && (r = in.read(buf, n, buf.length - n)) > 0) {
+                n += r;
+            }
+            return new String(buf, 0, n, "UTF-8");
+        } finally {
+            in.close();
+        }
+    }
+}

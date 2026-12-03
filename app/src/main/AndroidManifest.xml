@@ -10,6 +10,11 @@
         android:xlargeScreens="true"
         android:anyDensity="true" />
 
+    <!-- Log export to the app's external files dir needs this only below API 19. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="18" />
+
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
@@ -22,6 +27,48 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".TweakDetailsActivity" />
+        <activity android:name=".SystemActivity" />
+        <activity android:name=".LogsActivity" />
+        <activity android:name=".SettingsActivity" />
+
+        <!-- Install from file (prompt §4.4). Old Android matches pathPattern non-greedily and only when a
+             host is given, so several depths of dots in the file name are listed explicitly. -->
+        <activity
+            android:name=".InstallActivity"
+            android:configChanges="orientation|keyboardHidden|screenSize"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:mimeType="application/vnd.ple.tweak" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\\.ple" />
+                <data android:pathPattern=".*\\..*\\.ple" />
+                <data android:pathPattern=".*\\..*\\..*\\.ple" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.ple" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:pathPattern=".*\\.ple" />
+                <data android:pathPattern=".*\\..*\\.ple" />
+                <data android:pathPattern=".*\\..*\\..*\\.ple" />
             </intent-filter>
         </activity>
     </application>
