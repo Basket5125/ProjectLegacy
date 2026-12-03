@@ -38,6 +38,7 @@
              host is given, so several depths of dots in the file name are listed explicitly. -->
         <activity
             android:name=".InstallActivity"
+            android:launchMode="singleTask"
             android:configChanges="orientation|keyboardHidden|screenSize"
             android:exported="true">
             <intent-filter>

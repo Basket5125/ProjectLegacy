@@ -26,6 +26,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Unshrunk debug DEX reached ~54k of the 65,536-method limit (ADR-0008): shrink, but don't obfuscate,
+            // so stack traces stay readable.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro", "proguard-debug.pro")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

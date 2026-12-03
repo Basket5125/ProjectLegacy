@@ -33,6 +33,19 @@ public final class InstallActivity extends BaseActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setTitle(R.string.install_title);
+        load();
+    }
+
+    /** singleTask: opening another .ple while this screen exists delivers it here instead of a new instance. */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        load();
+    }
+
+    private void load() {
+        content.removeAllViews();
         content.addView(Ui.text(this, getString(R.string.install_reading)));
         final Uri uri = getIntent().getData();
         if (uri == null) {
@@ -83,7 +96,7 @@ public final class InstallActivity extends BaseActivity {
         final Model.TweakInfo t = p.tweak;
         if (t != null) {
             content.addView(Ui.header(this, t.name + "  " + t.version));
-            content.addView(Ui.text(this, t.id + " · " + t.author));
+            content.addView(Ui.text(this, t.id + " · " + (t.author != null ? t.author : "?")));
             if (t.description != null) {
                 content.addView(Ui.text(this, t.description));
             }

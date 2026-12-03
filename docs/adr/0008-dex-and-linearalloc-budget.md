@@ -48,3 +48,9 @@
 
 - `scripts/dexcount.sh` reads `method_ids_size`/`field_ids_size` from the DEX header.
 - Numbers for dependencies and the empty app — to be filled in after the spike.
+
+## Addendum (2026-12-03)
+
+The unshrunk debug APK reached 53,592 methods (Conscrypt + BouncyCastle + OkHttp + engine). Debug builds are now
+shrunk by R8 too (`isMinifyEnabled = true`, plus `proguard-debug.pro` with `-dontobfuscate` for readable stack
+traces): 13,407 methods, 2.8 MB. Release: ~9k methods. E2E on the Galaxy S4 passes with the shrunk debug build.

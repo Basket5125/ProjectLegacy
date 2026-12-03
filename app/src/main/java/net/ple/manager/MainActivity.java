@@ -77,7 +77,7 @@ public final class MainActivity extends BaseActivity {
             name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
             labels.addView(name);
             String state = t.error != null ? t.state + ": " + t.error : t.state;
-            labels.addView(Ui.text(this, getString(R.string.tweak_row_meta, state, t.author, t.requestCount)));
+            labels.addView(Ui.text(this, getString(R.string.tweak_row_meta, state, t.author != null ? t.author : "?", t.requestCount)));
             labels.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
