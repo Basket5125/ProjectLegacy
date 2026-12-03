@@ -108,6 +108,18 @@ class ModelJsonTest {
     }
 
     @Test
+    void stringMapKeepsNullsAndOrder() throws Exception {
+        java.util.Map<String, String> m = new java.util.LinkedHashMap<>();
+        m.put("token", "a\"b");
+        m.put("keep", null);
+        m.put("clear", "");
+        java.util.Map<String, String> back = ModelJson.readStringMap(ModelJson.writeStringMap(m));
+        assertEquals(m, back);
+        assertTrue(back.containsKey("keep"));
+        assertEquals(Arrays.asList("token", "keep", "clear"), new java.util.ArrayList<>(back.keySet()));
+    }
+
+    @Test
     void prefsAndUnknownFieldsIgnored() throws Exception {
         Model.Prefs p = new Model.Prefs();
         p.developerMode = true;

@@ -14,6 +14,7 @@
                 <action android:name="net.ple.engine.test.UNINSTALL" />
                 <action android:name="net.ple.engine.test.STATUS" />
                 <action android:name="net.ple.engine.test.UPSTREAM_GET" />
+                <action android:name="net.ple.engine.test.CLIENT_CHECK" />
             </intent-filter>
         </receiver>
     </application>

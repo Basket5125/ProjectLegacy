@@ -51,6 +51,46 @@ public final class ModelJson {
         return v;
     }
 
+    /** String map as a JSON object; {@code null} values are written as JSON null. */
+    public static String writeStringMap(java.util.Map<String, String> map) {
+        try {
+            StringWriter sw = new StringWriter();
+            JsonWriter w = new JsonWriter(sw);
+            w.setSerializeNulls(true);
+            w.beginObject();
+            for (java.util.Map.Entry<String, String> e : map.entrySet()) {
+                w.name(e.getKey());
+                if (e.getValue() == null) {
+                    w.nullValue();
+                } else {
+                    w.value(e.getValue());
+                }
+            }
+            w.endObject();
+            w.close();
+            return sw.toString();
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot serialise map", e);
+        }
+    }
+
+    public static java.util.Map<String, String> readStringMap(String json) throws IOException {
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<String, String>();
+        JsonReader r = new JsonReader(new StringReader(json));
+        r.beginObject();
+        while (r.hasNext()) {
+            String name = r.nextName();
+            if (r.peek() == JsonToken.NULL) {
+                r.nextNull();
+                out.put(name, null);
+            } else {
+                out.put(name, r.nextString());
+            }
+        }
+        r.endObject();
+        return out;
+    }
+
     private static void writeValue(JsonWriter w, Object v) throws IOException {
         if (v == null) {
             w.nullValue();
