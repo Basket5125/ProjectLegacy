@@ -5,15 +5,20 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Manages the {@code PLE_OUTPUT} chain of the {@code nat} table (prompt §5.2): traffic to the P:Le loopback pool
- * {@code 127.80.0.0/16} on ports 443/80 is redirected to the engine's TLS/HTTP ports.
+ * Manages the {@code PLE_OUTPUT} chain of the {@code nat} table (prompt §5.2): traffic to each intercepted host's
+ * loopback address ({@code 127.80.x.y}) on ports 443/80 is sent to the engine's TLS/HTTP ports <em>on the same
+ * address</em>.
  *
  * <pre>
  * iptables -t nat -N PLE_OUTPUT
- * iptables -t nat -A PLE_OUTPUT -d 127.80.0.0/16 -p tcp --dport 443 -j REDIRECT --to-ports 18443
- * iptables -t nat -A PLE_OUTPUT -d 127.80.0.0/16 -p tcp --dport 80  -j REDIRECT --to-ports 18080
  * iptables -t nat -I OUTPUT 1 -j PLE_OUTPUT        (exactly once)
+ * per host: iptables -t nat -A PLE_OUTPUT -d 127.80.0.1/32 -p tcp --dport 443 -j DNAT --to-destination 127.80.0.1:18443
+ *           iptables -t nat -A PLE_OUTPUT -d 127.80.0.1/32 -p tcp --dport 80  -j DNAT --to-destination 127.80.0.1:18080
  * </pre>
+ *
+ * <p>{@code DNAT} instead of {@code REDIRECT}: {@code REDIRECT} rewrites the destination to the loopback interface's
+ * primary address ({@code 127.0.0.1}), which loses the per-host address the engine uses to identify clients that
+ * send no SNI (e.g. Apache HttpClient on Android 4.4 — observed on a Galaxy S4, ADR-0013 addendum).
  *
  * <p>Works with iptables 1.3.7 (Android 2.3: no {@code -S}, no {@code -C}) through 1.4.x: presence of the jump
  * is determined by parsing {@code -L OUTPUT -n}. All operations are idempotent.
@@ -68,7 +73,10 @@ public final class Iptables {
         }
     }
 
-    /** Creates/refreshes the chain with redirect rules and ensures exactly one jump from OUTPUT. */
+    /**
+     * Creates the (empty) chain and ensures exactly one jump from OUTPUT. Per-host rules are installed by
+     * {@link #syncHosts}.
+     */
     public void setup(int tlsPort, int httpPort) throws RootShellException {
         checkPort(tlsPort);
         checkPort(httpPort);
@@ -81,8 +89,6 @@ public final class Iptables {
             throw failed("create chain", created);
         }
         shell.runChecked(cmd("-F " + CHAIN), TIMEOUT);
-        shell.runChecked(cmd(redirectRule(443, tlsPort)), TIMEOUT);
-        shell.runChecked(cmd(redirectRule(80, httpPort)), TIMEOUT);
         int jumps = countJumps(shell.runChecked(cmd("-L OUTPUT -n"), TIMEOUT).stdout());
         if (jumps == 0) {
             shell.runChecked(cmd("-I OUTPUT 1 -j " + CHAIN), TIMEOUT);
@@ -92,14 +98,50 @@ public final class Iptables {
         }
     }
 
-    /** True if the chain exists with both redirects and exactly one jump from OUTPUT. */
+    /**
+     * Replaces the chain's rules with DNAT rules for exactly {@code addresses} (each must be in
+     * {@link #DESTINATION}), then verifies them by listing the chain.
+     */
+    public void syncHosts(List<String> addresses, int tlsPort, int httpPort) throws RootShellException {
+        checkPort(tlsPort);
+        checkPort(httpPort);
+        List<String> sorted = new ArrayList<String>(addresses);
+        java.util.Collections.sort(sorted);
+        for (String ip : sorted) {
+            checkPoolAddress(ip);
+        }
+        shell.runChecked(cmd("-F " + CHAIN), TIMEOUT);
+        for (String ip : sorted) {
+            shell.runChecked(cmd(dnatRule(ip, 443, tlsPort)), TIMEOUT);
+            shell.runChecked(cmd(dnatRule(ip, 80, httpPort)), TIMEOUT);
+        }
+        if (!isSynced(sorted, tlsPort, httpPort)) {
+            throw new RootShellException(RootShellException.Kind.COMMAND_FAILED,
+                    "iptables rules not visible after sync for " + sorted);
+        }
+    }
+
+    /** True if the chain holds DNAT rules for every address on both ports. */
+    public boolean isSynced(List<String> addresses, int tlsPort, int httpPort) throws RootShellException {
+        CommandResult chain = shell.run(cmd("-L " + CHAIN + " -n"), TIMEOUT);
+        if (!chain.isSuccess()) {
+            return false;
+        }
+        for (String ip : addresses) {
+            if (!hasDnat(chain.stdout(), ip, 443, tlsPort) || !hasDnat(chain.stdout(), ip, 80, httpPort)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** True if the chain exists and is jumped to exactly once from OUTPUT (rules are checked by {@link #isSynced}). */
     public boolean isActive(int tlsPort, int httpPort) throws RootShellException {
         CommandResult output = shell.run(cmd("-L OUTPUT -n"), TIMEOUT);
         if (!output.isSuccess() || countJumps(output.stdout()) != 1) {
             return false;
         }
-        CommandResult chain = shell.run(cmd("-L " + CHAIN + " -n"), TIMEOUT);
-        return chain.isSuccess() && hasRedirect(chain.stdout(), 443, tlsPort) && hasRedirect(chain.stdout(), 80, httpPort);
+        return shell.run(cmd("-L " + CHAIN + " -n"), TIMEOUT).isSuccess();
     }
 
     /** Removes every jump and the chain. Missing pieces are not errors. */
@@ -122,8 +164,22 @@ public final class Iptables {
         }
     }
 
-    static String redirectRule(int port, int toPort) {
-        return "-A " + CHAIN + " -d " + DESTINATION + " -p tcp --dport " + port + " -j REDIRECT --to-ports " + toPort;
+    static String dnatRule(String ip, int port, int toPort) {
+        return "-A " + CHAIN + " -d " + ip + "/32 -p tcp --dport " + port + " -j DNAT --to-destination " + ip + ":"
+                + toPort;
+    }
+
+    /** Only addresses of the P:Le pool may ever appear in our rules. */
+    static void checkPoolAddress(String ip) {
+        String[] parts = ip == null ? new String[0] : ip.split("\\.", -1);
+        boolean ok = parts.length == 4 && parts[0].equals("127") && parts[1].equals("80");
+        for (int i = 2; ok && i < 4; i++) {
+            ok = parts[i].length() > 0 && parts[i].length() <= 3 && parts[i].matches("[0-9]+")
+                    && Integer.parseInt(parts[i]) <= 255;
+        }
+        if (!ok) {
+            throw new IllegalArgumentException("not a P:Le pool address (" + DESTINATION + "): " + ip);
+        }
     }
 
     private String cmd(String args) {
@@ -158,28 +214,28 @@ public final class Iptables {
         return n;
     }
 
-    /** True if an {@code -L PLE_OUTPUT -n} listing has {@code REDIRECT tcp ... dpt:<port> redir ports <toPort>}. */
-    static boolean hasRedirect(List<String> listing, int port, int toPort) {
+    /** True if an {@code -L PLE_OUTPUT -n} listing has {@code DNAT tcp ... <ip> tcp dpt:<port> to:<ip>:<toPort>}. */
+    static boolean hasDnat(List<String> listing, String ip, int port, int toPort) {
         for (String line : listing) {
             String[] t = tokens(line);
-            if (t.length < 2 || !t[0].equals("REDIRECT")) {
+            if (t.length < 2 || !t[0].equals("DNAT")) {
                 continue;
             }
             boolean dpt = false;
-            boolean redir = false;
+            boolean to = false;
             boolean dest = false;
-            for (int i = 0; i < t.length; i++) {
-                if (t[i].equals("dpt:" + port)) {
+            for (String tok : t) {
+                if (tok.equals("dpt:" + port)) {
                     dpt = true;
                 }
-                if (t[i].equals(DESTINATION)) {
+                if (tok.equals(ip) || tok.equals(ip + "/32")) {
                     dest = true;
                 }
-                if (t[i].equals("ports") && i + 1 < t.length && t[i + 1].equals(Integer.toString(toPort))) {
-                    redir = true;
+                if (tok.equals("to:" + ip + ":" + toPort)) {
+                    to = true;
                 }
             }
-            if (dpt && redir && dest) {
+            if (dpt && to && dest) {
                 return true;
             }
         }
@@ -210,9 +266,9 @@ public final class Iptables {
     public static List<String> describeSetup(int tlsPort, int httpPort) {
         List<String> out = new ArrayList<String>();
         out.add("iptables -t nat -N " + CHAIN);
-        out.add("iptables -t nat " + redirectRule(443, tlsPort));
-        out.add("iptables -t nat " + redirectRule(80, httpPort));
         out.add("iptables -t nat -I OUTPUT 1 -j " + CHAIN);
+        out.add("per host <ip>: iptables -t nat " + dnatRule("<ip>", 443, tlsPort));
+        out.add("per host <ip>: iptables -t nat " + dnatRule("<ip>", 80, httpPort));
         return out;
     }
 }

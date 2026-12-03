@@ -49,16 +49,52 @@ class IptablesTest {
     }
 
     @Test
-    void recognizesRedirectRules() {
+    void recognizesDnatRules() {
         List<String> chain = Arrays.asList(
                 "Chain PLE_OUTPUT (1 references)",
                 "target     prot opt source               destination         ",
-                "REDIRECT   tcp  --  0.0.0.0/0            127.80.0.0/16       tcp dpt:443 redir ports 18443 ",
-                "REDIRECT   tcp  --  0.0.0.0/0            127.80.0.0/16       tcp dpt:80 redir ports 18080 ");
-        assertTrue(Iptables.hasRedirect(chain, 443, 18443));
-        assertTrue(Iptables.hasRedirect(chain, 80, 18080));
-        assertFalse(Iptables.hasRedirect(chain, 443, 18444));
-        assertFalse(Iptables.hasRedirect(chain, 8080, 18080));
+                "DNAT       tcp  --  0.0.0.0/0            127.80.0.1           tcp dpt:443 to:127.80.0.1:18443 ",
+                "DNAT       tcp  --  0.0.0.0/0            127.80.0.1           tcp dpt:80 to:127.80.0.1:18080 ",
+                // A foreign app's REDIRECT (seen on the S4) must not count as ours.
+                "REDIRECT   tcp  --  0.0.0.0/0            127.0.0.1            tcp dpt:443 redir ports 8443 ");
+        assertTrue(Iptables.hasDnat(chain, "127.80.0.1", 443, 18443));
+        assertTrue(Iptables.hasDnat(chain, "127.80.0.1", 80, 18080));
+        assertFalse(Iptables.hasDnat(chain, "127.80.0.2", 443, 18443));
+        assertFalse(Iptables.hasDnat(chain, "127.80.0.1", 443, 18444));
+        assertFalse(Iptables.hasDnat(chain, "127.80.0.1", 8080, 18080));
+    }
+
+    @Test
+    void syncHostsWritesPerHostDnatKeepingTheAddress() throws Exception {
+        ScriptedShell shell = new ScriptedShell().on("-L PLE_OUTPUT -n", 0,
+                "Chain PLE_OUTPUT (1 references)",
+                "DNAT tcp -- 0.0.0.0/0 127.80.0.1 tcp dpt:443 to:127.80.0.1:18443",
+                "DNAT tcp -- 0.0.0.0/0 127.80.0.1 tcp dpt:80 to:127.80.0.1:18080",
+                "DNAT tcp -- 0.0.0.0/0 127.80.0.2 tcp dpt:443 to:127.80.0.2:18443",
+                "DNAT tcp -- 0.0.0.0/0 127.80.0.2 tcp dpt:80 to:127.80.0.2:18080");
+        new Iptables(shell, "iptables").syncHosts(Arrays.asList("127.80.0.2", "127.80.0.1"), 18443, 18080);
+        int flush = shell.ran.indexOf("iptables -t nat -F PLE_OUTPUT");
+        assertTrue(flush >= 0);
+        assertEquals("iptables -t nat -A PLE_OUTPUT -d 127.80.0.1/32 -p tcp --dport 443 -j DNAT --to-destination 127.80.0.1:18443",
+                shell.ran.get(flush + 1));
+        assertTrue(shell.ran.contains(
+                "iptables -t nat -A PLE_OUTPUT -d 127.80.0.2/32 -p tcp --dport 80 -j DNAT --to-destination 127.80.0.2:18080"));
+    }
+
+    @Test
+    void syncHostsFailsWhenRulesAreNotVisible() {
+        ScriptedShell shell = new ScriptedShell().on("-L PLE_OUTPUT -n", 0, "Chain PLE_OUTPUT (1 references)");
+        org.junit.jupiter.api.Assertions.assertThrows(RootShellException.class,
+                () -> new Iptables(shell, "iptables").syncHosts(Arrays.asList("127.80.0.1"), 18443, 18080));
+    }
+
+    @Test
+    void refusesAddressesOutsideThePool() {
+        for (String bad : new String[] {"127.0.0.1", "10.80.0.1", "127.80.0", "127.80.0.256", "127.80.0.1; reboot", ""}) {
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> Iptables.checkPoolAddress(bad), bad);
+        }
+        Iptables.checkPoolAddress("127.80.255.0");
     }
 
     /** Scripted shell: answers each expected command in order, records what ran. */
@@ -104,7 +140,7 @@ class IptablesTest {
                 .on("-L OUTPUT -n", 0, "Chain OUTPUT (policy ACCEPT)", "target prot opt source destination");
         new Iptables(shell, "iptables").setup(18443, 18080);
         assertTrue(shell.ran.contains("iptables -t nat -F PLE_OUTPUT"));
-        assertTrue(shell.ran.contains("iptables -t nat -A PLE_OUTPUT -d 127.80.0.0/16 -p tcp --dport 443 -j REDIRECT --to-ports 18443"));
+        assertFalse(shell.ran.stream().anyMatch(c -> c.contains(" -A PLE_OUTPUT")), "setup adds no per-host rules");
         assertTrue(shell.ran.contains("iptables -t nat -I OUTPUT 1 -j PLE_OUTPUT"));
     }
 
@@ -120,7 +156,7 @@ class IptablesTest {
 
     @Test
     void describeSetupMatchesPrompt() {
-        assertEquals("iptables -t nat -A PLE_OUTPUT -d 127.80.0.0/16 -p tcp --dport 443 -j REDIRECT --to-ports 18443",
-                Iptables.describeSetup(18443, 18080).get(1));
+        assertEquals("per host <ip>: iptables -t nat -A PLE_OUTPUT -d <ip>/32 -p tcp --dport 443 -j DNAT --to-destination <ip>:18443",
+                Iptables.describeSetup(18443, 18080).get(2));
     }
 }

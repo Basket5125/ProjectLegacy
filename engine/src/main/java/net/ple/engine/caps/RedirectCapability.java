@@ -61,7 +61,7 @@ public final class RedirectCapability implements Capability {
         if (support == Iptables.Support.AVAILABLE) {
             ipt.setup(tlsPort, httpPort);
             mode = Mode.IPTABLES;
-            log.info(ID, "iptables " + Iptables.CHAIN + " redirect active (" + Iptables.DESTINATION + ")");
+            log.info(ID, "iptables " + Iptables.CHAIN + " active (per-host DNAT within " + Iptables.DESTINATION + ")");
             return;
         }
         log.info(ID, "iptables unusable (" + Iptables.explain(support) + "); starting root forwarder");
@@ -99,8 +99,14 @@ public final class RedirectCapability implements Capability {
 
     @Override
     public void sync(Map<String, String> hosts) throws Exception {
+        if (mode == Mode.IPTABLES) {
+            // Per-host DNAT keeps the 127.80.x.y address so SNI-less clients stay identifiable (ADR-0013).
+            new Iptables(root.shell(), "iptables").syncHosts(new java.util.ArrayList<String>(hosts.values()), tlsPort,
+                    httpPort);
+            return;
+        }
         if (mode != Mode.FORWARDER) {
-            return; // iptables covers the whole 127.80.0.0/16 range
+            return;
         }
         Set<String> wanted = new HashSet<String>(hosts.values());
         for (String ip : new HashSet<String>(forwarded)) {

@@ -53,11 +53,13 @@ The engine runs as the app uid and cannot bind ports < 1024.
 - **Forwarder protocol** (stdin/stdout of the `su` session, one command per line): first line from the forwarder
   is `OK ready`; commands `LISTEN <127.80.x.y> <port> <targetPort>`, `UNLISTEN <ip> <port>`, `PING`, `QUIT`;
   replies `OK` / `ERR <reason>`. The forwarder exits when stdin closes.
-- **Open question for the iptables path:** `REDIRECT` in the `OUTPUT` chain may rewrite the destination to the
-  primary address of the loopback interface (`127.0.0.1`) instead of keeping `127.80.x.y`. Then SNI-less clients
-  could no longer be identified by local address. The engine therefore also listens on `127.0.0.1:18443/18080`.
-  If the S4 test confirms the rewrite, switch the rules to `DNAT --to-destination <same ip>:18443` per host.
-  Not verifiable on emulators (no `nat` table); to be tested on the rooted Galaxy S4 (4.4.2).
+- **iptables path uses per-host `DNAT`, not `REDIRECT` (verified 2026-12-03 on a rooted Galaxy S4, Android 4.4.2):**
+  with `REDIRECT` the destination became `127.0.0.1`, so Apache HttpClient (no SNI on 4.4) could not be mapped to a
+  host and failed with `SSLPeerUnverifiedException: No peer certificate`, while `HttpURLConnection` (sends SNI)
+  passed. `PLE_OUTPUT` now holds `-d <ip>/32 --dport 443 -j DNAT --to-destination <ip>:18443` (and 80→18080) for each
+  intercepted host, rebuilt on every host-set change; only `127.80.0.0/16` addresses are accepted. With `DNAT` both
+  clients passed and teardown restored hosts, the system CA directory and the nat table exactly (pre-existing rules
+  of another app on the device were left untouched).
 - **Android 2.3 trust store caching:** `cacerts.bks` is read once in zygote. A CA added to the file is trusted only
   after a framework soft restart (`stop; start`) or a reboot; after removal, running apps keep trusting the CA until
   the next restart. The engine reports `restart=required` in its status; the Phase 3 UI must ask the user to restart.
