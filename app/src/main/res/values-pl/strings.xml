@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_tweaks">Tweaki</string>
+    <string name="nav_system">System</string>
+    <string name="nav_logs">Logi</string>
+    <string name="nav_settings">Ustawienia</string>
+    <string name="install_from_file">Instaluj z pliku…</string>
+
+    <string name="loading">Wczytywanie…</string>
+    <string name="error_prefix">Błąd: %1$s</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Anuluj</string>
+    <string name="continue_">Dalej</string>
+    <string name="save">Zapisz</string>
+    <string name="none">brak</string>
+
+    <string name="no_tweaks">Brak zainstalowanych tweaków. Użyj „Instaluj z pliku…”, aby dodać paczkę .ple.</string>
+    <string name="tweak_row_meta">%1$s · %2$s · zapytań: %3$d</string>
+
+    <string name="section_description">Opis</string>
+    <string name="section_targets">Docelowe aplikacje</string>
+    <string name="target_installed">zainstalowana (versionCode %1$d)%2$s</string>
+    <string name="target_version_mismatch">, wersja nieobsługiwana</string>
+    <string name="target_missing">niezainstalowana</string>
+    <string name="section_depends">Zależności</string>
+    <string name="section_requires">Wymagane funkcje systemu</string>
+    <string name="section_intercepts">Przechwytywane adresy</string>
+    <string name="section_signature">Podpis</string>
+    <string name="section_settings">Ustawienia</string>
+    <string name="section_log">Log</string>
+    <string name="android_range">Android API %1$d–%2$s</string>
+    <string name="android_range_open">nowsze</string>
+    <string name="remote_warning">Ten tweak może przesyłać dane aplikacji przez zewnętrzny serwer: %1$s</string>
+    <string name="secret_set">(ustawione — wpisz nową wartość, aby ją zmienić)</string>
+    <string name="secret_not_set">(nieustawione)</string>
+    <string name="settings_saved">Zapisano ustawienia</string>
+    <string name="uninstall">Odinstaluj</string>
+    <string name="uninstall_confirm">Odinstalować %1$s? Jego ustawienia i zapisane dane zostaną usunięte.</string>
+    <string name="cascade_title">Inne tweaki od niego zależą</string>
+    <string name="cascade_message">%1$s\n\nWyłączyć lub usunąć także zależne tweaki?</string>
+
+    <string name="enable_explain_title">Co P:Le zmieni w systemie</string>
+    <string name="enable_explain_intro">Aby %1$s działał, P:Le zmieni system:</string>
+    <string name="cap_root">• użyje roota (superużytkownika) — menedżer roota może zapytać o zgodę;</string>
+    <string name="cap_hosts">• doda wpisy do /system/etc/hosts, żeby adresy serwerów starej aplikacji wskazywały na P:Le w telefonie;</string>
+    <string name="cap_iptables_redirect">• przekieruje te połączenia (porty 443/80) do P:Le przez iptables albo mały pomocnik z rootem;</string>
+    <string name="cap_ca_trust">• zainstaluje własny urząd certyfikacji P:Le, wygenerowany w tym telefonie, żeby stara aplikacja ufała P:Le;</string>
+    <string name="cap_vpn">• uruchomi lokalny VPN obsługujący tylko przechwytywane adresy;</string>
+    <string name="cap_xposed">• użyje mostu Xposed w docelowej aplikacji;</string>
+    <string name="enable_explain_outro">Wszystko zostanie cofnięte po wyłączeniu ostatniego tweaka albo przyciskiem „Wyczyść system”.</string>
+
+    <string name="install_title">Instalacja tweaka</string>
+    <string name="install_reading">Sprawdzanie paczki…</string>
+    <string name="install_button">Instaluj</string>
+    <string name="install_not_allowed">Tej paczki nie da się zainstalować (problemy powyżej).</string>
+    <string name="section_issues">Problemy</string>
+    <string name="section_plan">Co się stanie</string>
+    <string name="section_warnings">Ostrzeżenia</string>
+    <string name="installed_ok">Zainstalowano</string>
+    <string name="sig_trusted">Podpisany zaufanym kluczem: %1$s (%2$s)</string>
+    <string name="sig_unknown">Podpisany NIEZNANYM kluczem %1$s — dozwolone tylko w trybie deweloperskim</string>
+    <string name="sig_unsigned">NIEPODPISANY — dozwolone tylko w trybie deweloperskim</string>
+    <string name="file_read_error">Nie można odczytać pliku: %1$s</string>
+
+    <string name="sys_android">Android API: %1$d</string>
+    <string name="sys_root">Root: %1$s %2$s</string>
+    <string name="sys_hosts">Plik hosts: %1$s</string>
+    <string name="sys_redirect">Przekierowanie: %1$s</string>
+    <string name="sys_ca">Urząd certyfikacji: %1$s</string>
+    <string name="sys_ca_fp">Odcisk CA (SHA-256):\n%1$s</string>
+    <string name="sys_upstream">Połączenie z aktualnymi serwerami: %1$s</string>
+    <string name="restart_banner">Android 2.3 wczytuje zaufane certyfikaty tylko przy starcie. Uruchom telefon ponownie (przytrzymaj przycisk zasilania → Uruchom ponownie albo wyłącz i włącz), żeby aplikacje zaufały certyfikatowi P:Le.</string>
+    <string name="btn_repair">Napraw</string>
+    <string name="btn_cleanup">Wyczyść system</string>
+    <string name="btn_regen_ca">Wygeneruj nowe CA</string>
+    <string name="btn_export_ca">Eksportuj certyfikat CA</string>
+    <string name="btn_keychain">Zainstaluj CA bez roota</string>
+    <string name="repair_explain">P:Le sprawdzi plik hosts, reguły przekierowania i magazyn certyfikatów, i naprawi to, co nie zgadza się z włączonymi tweakami. Może użyć roota.</string>
+    <string name="cleanup_explain">P:Le wyłączy WSZYSTKIE tweaki i przywróci /system/etc/hosts, iptables i magazyn certyfikatów do stanu sprzed P:Le. Zrób to przed odinstalowaniem P:Le — Android nie informuje aplikacji o odinstalowaniu.</string>
+    <string name="regen_explain">P:Le utworzy w telefonie nowy urząd certyfikacji, usunie stary z systemu i zainstaluje nowy. Uruchomione aplikacje mogą wymagać ponownego startu.</string>
+    <string name="keychain_explain">Android poprosi o nazwę certyfikatu i może wymagać blokady ekranu (PIN, wzór lub hasło). Eksportowany jest tylko publiczny certyfikat — klucz prywatny nigdy nie opuszcza P:Le.</string>
+    <string name="exported_to">Zapisano w %1$s</string>
+
+    <string name="logs_all">Wszystkie źródła</string>
+    <string name="logs_export">Eksportuj</string>
+    <string name="logs_exported">Wyeksportowano log: %1$s</string>
+    <string name="logs_share">Udostępnij log</string>
+
+    <string name="settings_dev_mode">Tryb deweloperski</string>
+    <string name="dev_mode_warning">Tryb deweloperski pozwala instalować paczki niepodpisane i podpisane nieznanymi kluczami.\n\nTweak działa wewnątrz P:Le, obok klucza urzędu certyfikacji, któremu ufa Twój telefon. Złośliwy tweak mógłby odczytać wszystko, co wysyłają przechwytywane aplikacje, także hasła. Włącz to tylko, jeśli sam piszesz tweaki.</string>
+    <string name="settings_keys">Zaufane klucze podpisu</string>
+    <string name="key_builtin">wbudowany</string>
+    <string name="key_add">Dodaj klucz z pliku .pub…</string>
+    <string name="key_remove">Usuń</string>
+    <string name="key_remove_confirm">Przestać ufać kluczowi %1$s? Paczki podpisane tylko nim będą wymagały trybu deweloperskiego.</string>
+    <string name="key_label_prompt">Nazwa tego klucza</string>
+</resources>
