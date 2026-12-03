@@ -122,6 +122,21 @@ public final class TweakManager {
         }
     }
 
+    /** User (non-secret) setting values of a tweak. */
+    public StringMapFile userSettings(String id) throws IOException {
+        return new StringMapFile(new File(dataDir(id), "settings.json"));
+    }
+
+    /** Secret setting values of a tweak; never returned to the UI or logged. */
+    public StringMapFile secrets(String id) throws IOException {
+        return new StringMapFile(new File(dataDir(id), "secrets.json"));
+    }
+
+    /** The stored, verified package (re-verifiable for its signature status). */
+    public File packageFile(String id) {
+        return new File(packageDir(id), "code.jar");
+    }
+
     /** Manifest of an installed package, or {@code null} if missing/corrupt. */
     public Manifest manifest(String id) {
         File f = new File(packageDir(id), "manifest.json");

@@ -44,6 +44,11 @@ public final class HostsCapability implements Capability {
         return installer;
     }
 
+    /** File the managed block is written to (system hosts or Magisk systemless). */
+    public String target() throws Exception {
+        return installer().target();
+    }
+
     @Override
     public void setup() throws Exception {
         log.info(ID, "hosts target: " + installer().target());

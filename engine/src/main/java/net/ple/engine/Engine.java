@@ -22,15 +22,19 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicLong;
 import net.ple.engine.caps.CaTrustCapability;
 import net.ple.engine.caps.Capability;
 import net.ple.engine.caps.HostsCapability;
 import net.ple.engine.caps.RedirectCapability;
 import net.ple.engine.caps.RootCapability;
+import net.ple.engine.client.Model;
+import net.ple.engine.client.ModelJson;
 import net.ple.engine.core.dispatch.HandlerInvoker;
 import net.ple.engine.core.dispatch.RequestDispatcher;
 import net.ple.engine.core.dispatch.UnmatchedHandler;
 import net.ple.engine.core.http.RequestImpl;
+import net.ple.engine.core.route.Route;
 import net.ple.engine.core.route.RouteTable;
 import net.ple.engine.core.server.EngineServer;
 import net.ple.engine.core.spi.HostAddressMap;
@@ -41,6 +45,8 @@ import net.ple.engine.net.UpstreamStack;
 import net.ple.engine.pki.PkiStore;
 import net.ple.engine.root.RootAccess;
 import net.ple.engine.state.EngineState;
+import net.ple.engine.state.JsonFiles;
+import net.ple.engine.state.StringMapFile;
 import net.ple.engine.tweak.TweakManager;
 import net.ple.format.FormatException;
 import net.ple.format.Issue;
@@ -49,6 +55,7 @@ import net.ple.format.install.DeviceProfile;
 import net.ple.format.install.Installability;
 import net.ple.format.manifest.InterceptRule;
 import net.ple.format.manifest.Manifest;
+import net.ple.format.manifest.Setting;
 import net.ple.format.resolve.Action;
 import net.ple.format.resolve.AvailablePackage;
 import net.ple.format.resolve.CandidateFilter;
@@ -57,8 +64,10 @@ import net.ple.format.resolve.Request;
 import net.ple.format.resolve.Resolution;
 import net.ple.format.resolve.Resolver;
 import net.ple.format.sign.KeyFiles;
+import net.ple.format.sign.SignatureStatus;
 import net.ple.format.sign.TrustStore;
 import net.ple.format.verify.VerificationReport;
+import net.ple.root.SuDetector;
 import net.ple.sdk.Response;
 import net.ple.sdk.Sdk;
 
@@ -81,6 +90,8 @@ public final class Engine {
     private static final int WATCHDOG_FAILURES = 5;
     private static final long WATCHDOG_WINDOW_MS = 60000;
 
+    // Holds only the application context (see get()), so the static reference cannot leak an Activity.
+    @android.annotation.SuppressLint("StaticFieldLeak")
     private static Engine instance;
 
     private final Context context;
@@ -100,6 +111,10 @@ public final class Engine {
     private final Map<String, String> addressToHost = new ConcurrentHashMap<String, String>();
     private final Set<String> passthroughHosts = Collections.synchronizedSet(new HashSet<String>());
     private final Map<String, LinkedList<Long>> failures = new HashMap<String, LinkedList<Long>>();
+    /** Requests handled per tweak since the engine process started (shown in the manager). */
+    private final Map<String, AtomicLong> requestCounts = new ConcurrentHashMap<String, AtomicLong>();
+    /** Signature status of installed packages, re-verified lazily (cleared when trusted keys change). */
+    private final Map<String, SignatureStatus> signatures = new ConcurrentHashMap<String, SignatureStatus>();
     private EngineState state;
     private EngineServer server;
     private boolean restored;
@@ -260,6 +275,691 @@ public final class Engine {
     }
 
     // ---------------------------------------------------------------------------------------------------------
+    // Manager UI operations (Phase 3, EngineClient). Data results are JSON (ModelJson) in the callback message.
+
+    public void systemInfo(final Callback cb) {
+        query(cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                return ModelJson.write(buildSystemInfo());
+            }
+        });
+    }
+
+    public void listTweaks(final Callback cb) {
+        query(cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                List<Model.TweakInfo> out = new ArrayList<Model.TweakInfo>();
+                for (EngineState.TweakRecord r : state.tweaks()) {
+                    Manifest m = tweaks.manifest(r.id);
+                    if (m == null) {
+                        Model.TweakInfo broken = new Model.TweakInfo();
+                        broken.id = r.id;
+                        broken.name = r.id;
+                        broken.version = r.version;
+                        broken.state = "error";
+                        broken.error = "package files missing or corrupt";
+                        out.add(broken);
+                        continue;
+                    }
+                    Model.TweakInfo t = describe(m, signatureOf(r.id));
+                    t.state = loaded.containsKey(r.id) ? "enabled" : r.enabled ? "error" : "disabled";
+                    if ("error".equals(t.state)) {
+                        t.error = "enabled but not running; see the log";
+                    }
+                    out.add(t);
+                }
+                return ModelJson.write(out);
+            }
+        });
+    }
+
+    public void inspectFile(final String path, final Callback cb) {
+        query(cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                return ModelJson.write(buildPreview(new File(path)));
+            }
+        });
+    }
+
+    public void disable(final String id, final boolean cascade, final Callback cb) {
+        run("DISABLE", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                return doDisable(id, cascade);
+            }
+        });
+    }
+
+    public void uninstall(final String id, final boolean cascade, final Callback cb) {
+        run("UNINSTALL", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                return doUninstallCascade(id, cascade);
+            }
+        });
+    }
+
+    public void getSettings(final String id, final Callback cb) {
+        query(cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                return ModelJson.write(settingValues(requireManifest(id)));
+            }
+        });
+    }
+
+    /** Values: {@code null} keeps the current value, {@code ""} clears it (back to the manifest default). */
+    public void setSettings(final String id, final Map<String, String> values, final Callback cb) {
+        run("SET_SETTINGS", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                return doSetSettings(requireManifest(id), values);
+            }
+        });
+    }
+
+    public void logHistory(final String tweakId, final int max, final Callback cb) {
+        query(cb, new Op() {
+            @Override
+            public String run() {
+                List<Model.LogEntry> out = new ArrayList<Model.LogEntry>();
+                for (EngineLogImpl.Entry e : log.snapshot()) {
+                    if (tweakId == null || tweakId.equals(e.source)) {
+                        out.add(toModel(e));
+                    }
+                }
+                int limit = max > 0 ? max : out.size();
+                return ModelJson.write(new ArrayList<Model.LogEntry>(
+                        out.subList(Math.max(0, out.size() - limit), out.size())));
+            }
+        });
+    }
+
+    /** Converts a log entry for IPC (messages are already secret-masked). */
+    public static Model.LogEntry toModel(EngineLogImpl.Entry e) {
+        Model.LogEntry m = new Model.LogEntry();
+        m.timeMillis = e.time;
+        m.level = e.level.name();
+        m.source = e.source;
+        m.message = e.message;
+        return m;
+    }
+
+    public void cleanupSystem(final Callback cb) {
+        run("CLEANUP_SYSTEM", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                return doCleanup();
+            }
+        });
+    }
+
+    public void regenerateCa(final Callback cb) {
+        run("REGENERATE_CA", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                return doRegenerateCa();
+            }
+        });
+    }
+
+    public void exportCaCertificate(final Callback cb) {
+        run("EXPORT_CA", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                return doExportCa();
+            }
+        });
+    }
+
+    public void repair(final Callback cb) {
+        run("REPAIR", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                return doRepair();
+            }
+        });
+    }
+
+    public void getPrefs(final Callback cb) {
+        query(cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                Model.Prefs p = new Model.Prefs();
+                p.developerMode = state.developerMode();
+                for (Map.Entry<String, String> e : builtInKeys().entrySet()) {
+                    p.trustedKeys.add(trustedKey(e.getKey(), e.getValue(), true));
+                }
+                for (Map.Entry<String, String> e : userKeys().snapshot().entrySet()) {
+                    p.trustedKeys.add(trustedKey(e.getKey(), labelOf(e.getValue()), false));
+                }
+                return ModelJson.write(p);
+            }
+        });
+    }
+
+    public void setDeveloperMode(final boolean enabled, final Callback cb) {
+        run("SET_DEVELOPER_MODE", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                state.setDeveloperMode(enabled);
+                state.save();
+                return "developer mode " + (enabled ? "on" : "off");
+            }
+        });
+    }
+
+    public void addTrustedKey(final String publicKeyFile, final String label, final Callback cb) {
+        run("ADD_TRUSTED_KEY", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                if (publicKeyFile == null) {
+                    throw new IllegalArgumentException("no key given");
+                }
+                KeyFiles.ParsedPublicKey k = KeyFiles.parsePublic((publicKeyFile.trim() + "\n").getBytes("UTF-8"));
+                String name = label != null && label.trim().length() > 0 ? label.trim()
+                        : k.comment().length() > 0 ? k.comment() : k.key().keyId();
+                if (name.indexOf('\n') >= 0) {
+                    throw new IllegalArgumentException("label must be a single line");
+                }
+                userKeys().put(k.key().keyId(), name + "\n" + publicKeyFile.trim());
+                signatures.clear();
+                return "trusted key " + k.key().keyId() + " (" + name + ")";
+            }
+        });
+    }
+
+    public void removeTrustedKey(final String keyId, final Callback cb) {
+        run("REMOVE_TRUSTED_KEY", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                if (builtInKeys().containsKey(keyId)) {
+                    throw new IllegalArgumentException("built-in key " + keyId + " cannot be removed");
+                }
+                StringMapFile keys = userKeys();
+                if (keys.get(keyId) == null) {
+                    throw new IllegalArgumentException("unknown key " + keyId);
+                }
+                keys.put(keyId, null);
+                signatures.clear();
+                return "removed key " + keyId;
+            }
+        });
+    }
+
+    /** Like {@link #run} but does not log the (JSON) result on success. */
+    private void query(final Callback cb, final Op op) {
+        worker.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    cb.done(true, op.run());
+                } catch (Throwable e) {
+                    log.warn(SRC, "query failed", e);
+                    cb.done(false, e.getClass().getSimpleName() + ": " + e.getMessage());
+                }
+            }
+        });
+    }
+
+    private Manifest requireManifest(String id) {
+        Manifest m = id != null ? tweaks.manifest(id) : null;
+        if (m == null) {
+            throw new IllegalArgumentException("not installed: " + id);
+        }
+        return m;
+    }
+
+    private Model.SystemInfo buildSystemInfo() throws Exception {
+        Model.SystemInfo s = new Model.SystemInfo();
+        s.sdkInt = android.os.Build.VERSION.SDK_INT;
+        SuDetector.Result su = rootAccess.detect();
+        s.rootState = su.found ? (activeInProcess.contains(RootCapability.ID) ? "available" : "needs_setup")
+                : "unsupported";
+        s.suType = su.found ? String.valueOf(su.flavor) : null;
+        for (Capability c : capabilities) {
+            boolean active = activeInProcess.contains(c.id());
+            Capability.Status st = active ? null : c.check();
+            s.capabilities.add(c.id() + " " + (active ? "ACTIVE" : st.availability + (st.reason != null
+                    ? " " + st.reason : "")));
+            if (c instanceof RedirectCapability) {
+                s.redirectMode = ((RedirectCapability) c).mode().name().toLowerCase(java.util.Locale.US);
+            }
+            if (c instanceof HostsCapability && active) {
+                s.hostsTarget = ((HostsCapability) c).target();
+            }
+            if (c instanceof CaTrustCapability && ((CaTrustCapability) c).restartRequired()) {
+                s.restartRequired = true;
+            }
+        }
+        s.caInstalledIn = state.capabilityData("ca_trust.file") != null ? "system-dir"
+                : state.capabilityData("ca_trust.bks") != null ? "system-bks" : "none";
+        s.caFingerprintSha256 = colons(pki.fingerprintIfPresent());
+        s.upstream = upstream.describe();
+        return s;
+    }
+
+    private Model.TweakInfo describe(Manifest m, SignatureStatus sig) {
+        Model.TweakInfo t = new Model.TweakInfo();
+        t.id = m.id();
+        t.name = m.name();
+        t.version = m.version().toString();
+        t.description = m.description();
+        t.author = m.author().name();
+        AtomicLong n = requestCounts.get(m.id());
+        t.requestCount = n != null ? n.get() : 0;
+        if (sig != null) {
+            t.signature = sig.kind().name();
+            t.signatureKeyId = sig.keyId();
+            t.signatureLabel = sig.label();
+        }
+        for (InterceptRule r : m.intercept()) {
+            t.intercepts.add(r.mode().json() + " " + r.host() + " " + r.schemes() + " " + r.ports() + " " + r.paths());
+        }
+        t.requires.addAll(m.requires());
+        for (net.ple.format.manifest.Dependency d : m.depends()) {
+            t.depends.add(d.toString());
+        }
+        android.content.pm.PackageManager pm = context.getPackageManager();
+        for (net.ple.format.manifest.Target target : m.targets()) {
+            Model.Target mt = new Model.Target();
+            mt.packageName = target.packageName();
+            try {
+                int code = pm.getPackageInfo(target.packageName(), 0).versionCode;
+                mt.installed = true;
+                mt.installedVersionCode = code;
+                mt.versionMatches = target.matchesVersionCode(code);
+            } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+                mt.installed = false;
+            }
+            t.targets.add(mt);
+        }
+        t.remoteEndpoint = m.remote().allowed() ? m.remote().defaultEndpoint() : null;
+        t.minSdk = m.android().minSdk();
+        t.maxSdk = m.android().maxSdk();
+        return t;
+    }
+
+    /** Signature status of an installed package, re-verified once per process (cached; cleared on key changes). */
+    private SignatureStatus signatureOf(String id) {
+        SignatureStatus s = signatures.get(id);
+        if (s == null) {
+            try {
+                s = tweaks.verify(tweaks.packageFile(id), trustStore()).signature();
+            } catch (IOException e) {
+                log.warn(SRC, "cannot re-verify " + id, e);
+            }
+            if (s != null) {
+                signatures.put(id, s);
+            }
+        }
+        return s;
+    }
+
+    private Model.InstallPreview buildPreview(File source) throws Exception {
+        Model.InstallPreview p = new Model.InstallPreview();
+        if (!source.isFile()) {
+            p.issues.add("ERROR no-such-file " + source);
+            return p;
+        }
+        File copy = new File(root, "inspect.ple");
+        copyFile(source, copy);
+        try {
+            VerificationReport report = tweaks.verify(copy, trustStore());
+            for (Issue i : report.issues()) {
+                p.issues.add(i.severity() + " " + i.code() + " " + i.message());
+            }
+            Manifest m = report.manifest();
+            if (m == null) {
+                return p;
+            }
+            SignatureStatus sig = report.signature();
+            p.tweak = describe(m, sig);
+            p.tweak.state = state.tweak(m.id()) == null ? "new" : "update";
+            if (sig != null && sig.kind() == SignatureStatus.Kind.UNSIGNED) {
+                p.warnings.add("This package is not signed. Anyone could have changed it.");
+            } else if (sig != null && sig.kind() == SignatureStatus.Kind.UNKNOWN_KEY) {
+                p.warnings.add("Signed with a key you do not trust yet (" + sig.keyId() + ").");
+            }
+            if (p.tweak.remoteEndpoint != null) {
+                p.warnings.add("This tweak may send data through " + p.tweak.remoteEndpoint + ".");
+            }
+            if (!p.tweak.intercepts.isEmpty()) {
+                p.warnings.add("It will intercept the traffic of the hosts listed.");
+            }
+            DeviceProfile device = deviceProfile();
+            Set<String> caps = implicitCapabilities(m);
+            caps.addAll(m.requires());
+            for (String cap : caps) {
+                CapabilityStatus cs = device.capability(cap);
+                p.capabilities.add(cap + " " + cs.state() + (cs.reason() != null ? " " + cs.reason() : ""));
+            }
+            Resolution res = new Resolver(installedPackages(), Collections.<AvailablePackage>emptyList(), filter())
+                    .resolve(Request.builder().installFile(new AvailablePackage(m, source.getPath())).build());
+            if (res.isPlan()) {
+                for (Action a : res.plan().actions()) {
+                    p.plan.add(a.type() + " " + a.id() + (a.to() != null ? " " + a.to().version() : ""));
+                }
+            } else {
+                p.issues.add("ERROR cannot-install " + res.refusal());
+            }
+            boolean acceptable = report.isAcceptable(state.developerMode());
+            if (!acceptable && !report.hasErrors()) {
+                p.issues.add("ERROR untrusted-signature enable developer mode to install untrusted packages");
+            }
+            p.installable = acceptable && res.isPlan();
+            return p;
+        } finally {
+            copy.delete();
+        }
+    }
+
+    private String doUninstallCascade(String id, boolean cascade) throws Exception {
+        if (state.tweak(id) == null) {
+            throw new IllegalArgumentException("not installed: " + id);
+        }
+        Resolution res = new Resolver(installedPackages(), Collections.<AvailablePackage>emptyList(), filter())
+                .resolve(Request.builder().uninstall(id).cascade(cascade).build());
+        if (!res.isPlan()) {
+            throw new IllegalStateException("cannot uninstall: " + refusalText(id, res));
+        }
+        List<String> done = new ArrayList<String>();
+        for (Action a : res.plan().actions()) {
+            if (a.type() == Action.Type.DISABLE) {
+                stop(a.id());
+                state.tweak(a.id()).enabled = false;
+                done.add("disabled " + a.id());
+            } else if (a.type() == Action.Type.REMOVE) {
+                stop(a.id());
+                tweaks.delete(a.id());
+                state.removeTweak(a.id());
+                signatures.remove(a.id());
+                requestCounts.remove(a.id());
+                done.add("uninstalled " + a.id());
+            }
+        }
+        state.save();
+        applySystem();
+        return done.isEmpty() ? "nothing to do" : done.toString();
+    }
+
+    private List<Model.SettingValue> settingValues(Manifest m) throws IOException {
+        StringMapFile user = tweaks.userSettings(m.id());
+        StringMapFile secrets = tweaks.secrets(m.id());
+        List<Model.SettingValue> out = new ArrayList<Model.SettingValue>();
+        for (Setting s : m.settings()) {
+            Model.SettingValue v = new Model.SettingValue();
+            v.key = s.key();
+            v.type = s.type().json();
+            v.label = s.label();
+            v.description = s.description();
+            v.required = s.required();
+            if (s.values() != null) {
+                v.values.addAll(s.values());
+            }
+            v.min = s.min();
+            v.max = s.max();
+            v.maxLength = s.maxLength();
+            v.defaultValue = s.defaultValue() != null ? String.valueOf(s.defaultValue()) : null;
+            if (s.isSecret()) {
+                v.secretSet = secrets.get(s.key()) != null;
+            } else {
+                v.value = user.get(s.key());
+            }
+            out.add(v);
+        }
+        return out;
+    }
+
+    private String doSetSettings(Manifest m, Map<String, String> values) throws Exception {
+        Map<String, Setting> declared = new LinkedHashMap<String, Setting>();
+        for (Setting s : m.settings()) {
+            declared.put(s.key(), s);
+        }
+        for (Map.Entry<String, String> e : values.entrySet()) {
+            Setting s = declared.get(e.getKey());
+            if (s == null) {
+                throw new IllegalArgumentException("unknown setting '" + e.getKey() + "'");
+            }
+            if (e.getValue() != null && e.getValue().length() > 0) {
+                validateSetting(s, e.getValue());
+            }
+        }
+        StringMapFile user = tweaks.userSettings(m.id());
+        StringMapFile secrets = tweaks.secrets(m.id());
+        int changed = 0;
+        for (Map.Entry<String, String> e : values.entrySet()) {
+            if (e.getValue() == null) {
+                continue;
+            }
+            Setting s = declared.get(e.getKey());
+            String v = e.getValue().length() == 0 ? null : e.getValue();
+            if (s.isSecret()) {
+                log.addSecret(v);
+                secrets.put(s.key(), v);
+            } else {
+                user.put(s.key(), v);
+            }
+            changed++;
+        }
+        if (loaded.containsKey(m.id())) {
+            // The running tweak read its settings at load time: reload it so the new values apply.
+            stop(m.id());
+            start(m);
+        }
+        return "saved " + changed + " setting(s) of " + m.id();
+    }
+
+    /** Checks one non-empty value against its manifest declaration (format spec §2.10). */
+    static void validateSetting(Setting s, String v) {
+        switch (s.type()) {
+            case BOOL:
+                if (!v.equals("true") && !v.equals("false")) {
+                    throw new IllegalArgumentException(s.key() + ": expected true or false");
+                }
+                break;
+            case INT:
+                long n;
+                try {
+                    n = Long.parseLong(v);
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException(s.key() + ": not a whole number");
+                }
+                if ((s.min() != null && n < s.min()) || (s.max() != null && n > s.max())) {
+                    throw new IllegalArgumentException(s.key() + ": out of range " + s.min() + ".." + s.max());
+                }
+                break;
+            case ENUM:
+                if (s.values() == null || !s.values().contains(v)) {
+                    throw new IllegalArgumentException(s.key() + ": must be one of " + s.values());
+                }
+                break;
+            default:
+                if (s.maxLength() != null && v.length() > s.maxLength()) {
+                    throw new IllegalArgumentException(s.key() + ": longer than " + s.maxLength() + " characters");
+                }
+                if (v.indexOf('\n') >= 0 || v.indexOf('\r') >= 0) {
+                    throw new IllegalArgumentException(s.key() + ": must be a single line");
+                }
+        }
+    }
+
+    private String doCleanup() throws Exception {
+        for (String id : new ArrayList<String>(loaded.keySet())) {
+            stop(id);
+        }
+        for (EngineState.TweakRecord r : state.tweaks()) {
+            r.enabled = false;
+        }
+        state.save();
+        applySystem();
+        List<String> left = new ArrayList<String>();
+        boolean restart = false;
+        for (Capability c : capabilities) {
+            if (activeInProcess.contains(c.id()) || state.activeCapabilities().contains(c.id())) {
+                left.add(c.id());
+            }
+            if (c instanceof CaTrustCapability && ((CaTrustCapability) c).restartRequired()) {
+                restart = true;
+            }
+        }
+        if (!left.isEmpty()) {
+            throw new IllegalStateException("could not tear down " + left + "; see the log");
+        }
+        return "all tweaks disabled; hosts, redirect and CA store restored"
+                + (restart ? ". Restart the phone so running apps stop trusting the P:Le CA" : "");
+    }
+
+    private String doRegenerateCa() throws Exception {
+        CaTrustCapability ca = null;
+        for (Capability c : capabilities) {
+            if (c instanceof CaTrustCapability) {
+                ca = (CaTrustCapability) c;
+            }
+        }
+        boolean active = ca != null && activeInProcess.contains(CaTrustCapability.ID);
+        if (active) {
+            ca.teardown();
+        }
+        pki.regenerate();
+        if (server != null) {
+            server.clearTlsCache();
+        }
+        if (active) {
+            ca.setup();
+        }
+        state.save();
+        return "new device CA " + pki.fingerprintIfPresent() + (active ? " installed" : "");
+    }
+
+    // Deliberately world-readable: it is the PUBLIC CA certificate, exported so the user can install or inspect it.
+    @android.annotation.SuppressLint("SetWorldReadable")
+    private String doExportCa() throws Exception {
+        File dir = context.getExternalCacheDir();
+        if (dir == null) {
+            dir = context.getCacheDir();
+        }
+        File out = new File(dir, "ple-device-ca.pem");
+        JsonFiles.writeAtomically(out, pki.certificatePem().getBytes("UTF-8"));
+        if (!out.setReadable(true, false)) {
+            log.warn(SRC, "could not make " + out + " world-readable", null);
+        }
+        return out.getPath();
+    }
+
+    private String doRepair() throws Exception {
+        List<String> fixed = new ArrayList<String>();
+        for (Capability c : capabilities) {
+            if (activeInProcess.contains(c.id()) && !c.isInPlace()) {
+                log.warn(SRC, c.id() + " is not in place; setting it up again", null);
+                c.setup();
+                fixed.add(c.id());
+            }
+        }
+        applySystem();
+        return fixed.isEmpty() ? "everything in place" : "repaired " + fixed;
+    }
+
+    /**
+     * Refusal text for the UI. For dependency refusals it starts with {@code has-dependents: [ids]} so the manager can
+     * offer a cascade (the UI matches on that code).
+     */
+    private String refusalText(String id, Resolution res) {
+        if (!res.refusal().hasCode(net.ple.format.resolve.Reason.HAS_DEPENDENTS)) {
+            return res.refusal().toString();
+        }
+        Manifest target = tweaks.manifest(id);
+        Set<String> names = new HashSet<String>();
+        names.add(id);
+        if (target != null) {
+            names.addAll(target.provides());
+        }
+        List<String> dependents = new ArrayList<String>();
+        for (EngineState.TweakRecord r : state.tweaks()) {
+            Manifest m = r.enabled && !r.id.equals(id) ? tweaks.manifest(r.id) : null;
+            if (m == null) {
+                continue;
+            }
+            for (net.ple.format.manifest.Dependency d : m.depends()) {
+                if (names.contains(d.id())) {
+                    dependents.add(r.id);
+                    break;
+                }
+            }
+        }
+        return net.ple.format.resolve.Reason.HAS_DEPENDENTS + ": " + dependents + " depend on " + id + "\n"
+                + res.refusal();
+    }
+
+    /** {@code ab12cd...} to {@code AB:12:CD:...}; {@code null} stays {@code null}. */
+    static String colons(String hex) {
+        if (hex == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(hex.length() * 3 / 2);
+        for (int i = 0; i + 1 < hex.length(); i += 2) {
+            if (sb.length() > 0) {
+                sb.append(':');
+            }
+            sb.append(hex.substring(i, i + 2).toUpperCase(java.util.Locale.US));
+        }
+        return sb.toString();
+    }
+
+    private StringMapFile userKeys() throws IOException {
+        return new StringMapFile(new File(root, "trusted-keys.json"));
+    }
+
+    private static String labelOf(String stored) {
+        int nl = stored.indexOf('\n');
+        return nl >= 0 ? stored.substring(0, nl) : stored;
+    }
+
+    private static Model.TrustedKey trustedKey(String keyId, String label, boolean builtIn) {
+        Model.TrustedKey k = new Model.TrustedKey();
+        k.keyId = keyId;
+        k.label = label;
+        k.builtIn = builtIn;
+        return k;
+    }
+
+    /** keyId to label of keys bundled in assets/trusted-keys (repository keys; the e2e key in debug builds). */
+    private Map<String, String> builtInKeys() throws IOException {
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        AssetManager assets = context.getAssets();
+        String[] names = assets.list("trusted-keys");
+        if (names != null) {
+            for (String n : names) {
+                if (!n.endsWith(".pub")) {
+                    continue;
+                }
+                try {
+                    KeyFiles.ParsedPublicKey k = KeyFiles.parsePublic(readAsset(assets, "trusted-keys/" + n));
+                    out.put(k.key().keyId(), k.comment().length() > 0 ? k.comment() : n);
+                } catch (FormatException e) {
+                    log.warn(SRC, "ignoring bad trusted key " + n, e);
+                }
+            }
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
     // Worker-thread implementation
 
     private interface Op {
@@ -328,6 +1028,16 @@ public final class Engine {
                 } catch (FormatException e) {
                     log.warn(SRC, "ignoring bad trusted key " + n, e);
                 }
+            }
+        }
+        for (Map.Entry<String, String> e : userKeys().snapshot().entrySet()) {
+            String stored = e.getValue();
+            int nl = stored.indexOf('\n');
+            try {
+                KeyFiles.ParsedPublicKey k = KeyFiles.parsePublic((stored.substring(nl + 1) + "\n").getBytes("UTF-8"));
+                trust = trust.with(k.key(), labelOf(stored));
+            } catch (FormatException ex) {
+                log.warn(SRC, "ignoring bad user key " + e.getKey(), ex);
             }
         }
         return trust;
@@ -480,7 +1190,7 @@ public final class Engine {
         Resolution res = new Resolver(installedPackages(), Collections.<AvailablePackage>emptyList(),
                 filter()).resolve(Request.builder().disable(id).cascade(cascade).build());
         if (!res.isPlan()) {
-            throw new IllegalStateException("cannot disable: " + res.refusal());
+            throw new IllegalStateException("cannot disable: " + refusalText(id, res));
         }
         List<String> stopped = new ArrayList<String>();
         for (Action a : res.plan().actions()) {
@@ -515,7 +1225,28 @@ public final class Engine {
         }
         TweakManager.Loaded t = tweaks.load(m);
         loaded.put(m.id(), t);
-        routes.publish(m.id(), t.extendsIds, t.routes);
+        routes.publish(m.id(), t.extendsIds, counted(m.id(), t.routes));
+    }
+
+    /** Wraps each route's handler so handled requests are counted per tweak. */
+    private List<Route> counted(String id, List<Route> in) {
+        AtomicLong counter = requestCounts.get(id);
+        if (counter == null) {
+            counter = new AtomicLong();
+            requestCounts.put(id, counter);
+        }
+        final AtomicLong c = counter;
+        List<Route> out = new ArrayList<Route>(in.size());
+        for (final Route r : in) {
+            out.add(new Route(r.tweakId(), r.method(), r.host(), r.pattern(), new net.ple.sdk.Handler() {
+                @Override
+                public Response handle(net.ple.sdk.Request request) throws Exception {
+                    c.incrementAndGet();
+                    return r.handler().handle(request);
+                }
+            }));
+        }
+        return out;
     }
 
     private void stop(String id) {

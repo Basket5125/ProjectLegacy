@@ -72,6 +72,8 @@ public final class ConscryptProbeService extends Service {
     }
 
     /** The probe never completes a handshake; trusting nothing is correct. */
+    // Lint flags any custom X509TrustManager; this one throws for every chain, i.e. it trusts nothing.
+    @android.annotation.SuppressLint({"TrustAllX509TrustManager", "CustomX509TrustManager"})
     private static final class RejectAll implements X509TrustManager {
         @Override
         public void checkClientTrusted(X509Certificate[] chain, String authType)

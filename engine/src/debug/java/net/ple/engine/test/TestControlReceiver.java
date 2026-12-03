@@ -46,6 +46,8 @@ public final class TestControlReceiver extends BroadcastReceiver {
             engine.uninstall(id, cb);
         } else if (action.equals("UPSTREAM_GET")) {
             engine.upstreamGet(intent.getStringExtra("url"), cb);
+        } else if (action.equals("CLIENT_CHECK")) {
+            clientCheck(context, intent.getStringExtra("path"));
         } else if (action.equals("STATUS")) {
             engine.status(new Engine.StatusCallback() {
                 @Override
@@ -59,6 +61,47 @@ public final class TestControlReceiver extends BroadcastReceiver {
         } else {
             result(action, id, false, "unknown action");
         }
+    }
+
+    /**
+     * Exercises the real IPC path (MessengerEngineClient to EngineService) the manager UI uses: inspect (if a path is
+     * given), systemInfo, listTweaks, getPrefs and logHistory; one PLE_TEST result line each, then closes the client.
+     */
+    private static void clientCheck(Context context, String path) {
+        final net.ple.engine.client.MessengerEngineClient client =
+                new net.ple.engine.client.MessengerEngineClient(context);
+        final int[] remaining = {path != null ? 5 : 4};
+        final Runnable maybeClose = new Runnable() {
+            @Override
+            public void run() {
+                if (--remaining[0] == 0) {
+                    client.close();
+                }
+            }
+        };
+        if (path != null) {
+            client.inspectFile(path, json("CLIENT_INSPECT", maybeClose));
+        }
+        client.systemInfo(json("CLIENT_SYSTEM_INFO", maybeClose));
+        client.listTweaks(json("CLIENT_LIST_TWEAKS", maybeClose));
+        client.getPrefs(json("CLIENT_PREFS", maybeClose));
+        client.logHistory(null, 3, json("CLIENT_LOG_HISTORY", maybeClose));
+    }
+
+    private static <T> net.ple.engine.client.EngineClient.Result<T> json(final String action, final Runnable after) {
+        return new net.ple.engine.client.EngineClient.Result<T>() {
+            @Override
+            public void ok(T value) {
+                result(action, null, true, net.ple.engine.client.ModelJson.write(value));
+                after.run();
+            }
+
+            @Override
+            public void error(String message) {
+                result(action, null, false, message);
+                after.run();
+            }
+        };
     }
 
     private static void result(String action, String id, boolean ok, String message) {

@@ -64,6 +64,19 @@ public final class PkiStore implements CertificateSource {
         cache = new LeafCache(issuer, leafCacheDir);
     }
 
+    /** SHA-256 fingerprint of the CA if one was generated already; never generates (slow on old phones). */
+    public synchronized String fingerprintIfPresent() throws IOException, PkiException {
+        if (ca == null && !new File(dir, "ca.plek").isFile()) {
+            return null;
+        }
+        return ca().fingerprintSha256();
+    }
+
+    /** Public CA certificate as PEM (never the key). */
+    public synchronized String certificatePem() throws IOException, PkiException {
+        return net.ple.pki.CertificateExport.pem(ca());
+    }
+
     /** "Generate CA again" (prompt §6.1): forgets CA, leaf key and every cached leaf. */
     public synchronized void regenerate() throws IOException, PkiException {
         if (cache != null) {
