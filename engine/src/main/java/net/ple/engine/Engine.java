@@ -90,6 +90,8 @@ public final class Engine {
     private static final int WATCHDOG_FAILURES = 5;
     private static final long WATCHDOG_WINDOW_MS = 60000;
 
+    // Holds only the application context (see get()), so the static reference cannot leak an Activity.
+    @android.annotation.SuppressLint("StaticFieldLeak")
     private static Engine instance;
 
     private final Context context;
@@ -547,7 +549,7 @@ public final class Engine {
         }
         s.caInstalledIn = state.capabilityData("ca_trust.file") != null ? "system-dir"
                 : state.capabilityData("ca_trust.bks") != null ? "system-bks" : "none";
-        s.caFingerprintSha256 = pki.fingerprintIfPresent();
+        s.caFingerprintSha256 = colons(pki.fingerprintIfPresent());
         s.upstream = upstream.describe();
         return s;
     }
@@ -674,7 +676,7 @@ public final class Engine {
         Resolution res = new Resolver(installedPackages(), Collections.<AvailablePackage>emptyList(), filter())
                 .resolve(Request.builder().uninstall(id).cascade(cascade).build());
         if (!res.isPlan()) {
-            throw new IllegalStateException("cannot uninstall: " + res.refusal());
+            throw new IllegalStateException("cannot uninstall: " + refusalText(id, res));
         }
         List<String> done = new ArrayList<String>();
         for (Action a : res.plan().actions()) {
@@ -845,6 +847,8 @@ public final class Engine {
         return "new device CA " + pki.fingerprintIfPresent() + (active ? " installed" : "");
     }
 
+    // Deliberately world-readable: it is the PUBLIC CA certificate, exported so the user can install or inspect it.
+    @android.annotation.SuppressLint("SetWorldReadable")
     private String doExportCa() throws Exception {
         File dir = context.getExternalCacheDir();
         if (dir == null) {
@@ -869,6 +873,52 @@ public final class Engine {
         }
         applySystem();
         return fixed.isEmpty() ? "everything in place" : "repaired " + fixed;
+    }
+
+    /**
+     * Refusal text for the UI. For dependency refusals it starts with {@code has-dependents: [ids]} so the manager can
+     * offer a cascade (the UI matches on that code).
+     */
+    private String refusalText(String id, Resolution res) {
+        if (!res.refusal().hasCode(net.ple.format.resolve.Reason.HAS_DEPENDENTS)) {
+            return res.refusal().toString();
+        }
+        Manifest target = tweaks.manifest(id);
+        Set<String> names = new HashSet<String>();
+        names.add(id);
+        if (target != null) {
+            names.addAll(target.provides());
+        }
+        List<String> dependents = new ArrayList<String>();
+        for (EngineState.TweakRecord r : state.tweaks()) {
+            Manifest m = r.enabled && !r.id.equals(id) ? tweaks.manifest(r.id) : null;
+            if (m == null) {
+                continue;
+            }
+            for (net.ple.format.manifest.Dependency d : m.depends()) {
+                if (names.contains(d.id())) {
+                    dependents.add(r.id);
+                    break;
+                }
+            }
+        }
+        return net.ple.format.resolve.Reason.HAS_DEPENDENTS + ": " + dependents + " depend on " + id + "\n"
+                + res.refusal();
+    }
+
+    /** {@code ab12cd...} to {@code AB:12:CD:...}; {@code null} stays {@code null}. */
+    static String colons(String hex) {
+        if (hex == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(hex.length() * 3 / 2);
+        for (int i = 0; i + 1 < hex.length(); i += 2) {
+            if (sb.length() > 0) {
+                sb.append(':');
+            }
+            sb.append(hex.substring(i, i + 2).toUpperCase(java.util.Locale.US));
+        }
+        return sb.toString();
     }
 
     private StringMapFile userKeys() throws IOException {
@@ -1140,7 +1190,7 @@ public final class Engine {
         Resolution res = new Resolver(installedPackages(), Collections.<AvailablePackage>emptyList(),
                 filter()).resolve(Request.builder().disable(id).cascade(cascade).build());
         if (!res.isPlan()) {
-            throw new IllegalStateException("cannot disable: " + res.refusal());
+            throw new IllegalStateException("cannot disable: " + refusalText(id, res));
         }
         List<String> stopped = new ArrayList<String>();
         for (Action a : res.plan().actions()) {
