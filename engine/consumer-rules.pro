@@ -10,3 +10,8 @@
 -dontwarn javax.annotation.**
 -dontwarn org.codehaus.mojo.animal_sniffer.**
 -dontwarn okhttp3.internal.platform.**
+
+# IPC model (net.ple.engine.client.ModelJson) serialises public fields by reflection; List element types come from
+# generic signatures. Both processes run the same APK, but keep names and signatures explicit.
+-keepattributes Signature
+-keep class net.ple.engine.client.Model$* { public <fields>; public <init>(); }

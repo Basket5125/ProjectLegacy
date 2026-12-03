@@ -21,6 +21,11 @@ android {
         lintConfig = rootProject.file("lint.xml")
         abortOnError = true
     }
+
+    testOptions {
+        // Pure-Java classes (e.g. the IPC JSON codec) are tested on the JVM; tests must not touch android.* APIs.
+        unitTests.all { it.useJUnitPlatform() }
+    }
 }
 
 dependencies {
@@ -31,4 +36,8 @@ dependencies {
     implementation(project(":root"))
     // Modern TLS for upstream on old Android, loaded only after the out-of-process probe passes (ADR-0004).
     implementation(libs.conscrypt.android)
+
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
