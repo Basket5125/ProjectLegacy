@@ -7,7 +7,7 @@ method count after d8 `--min-api 9`, licence, justification. See ADR-0008 (DEX b
 |---|---|---|---|---|---|---|
 | `com.squareup.okhttp3:okhttp` | 3.12.13 | engine-core (api) | 9 (changelog; runtime API 10/16/22 + LT18i) | 2,273 (≈1,058 with Okio after R8) | Apache-2.0 | upstream HTTP — ADR-0004 |
 | `com.squareup.okio:okio` | 1.15.0 | engine-core | 9 (OkHttp dependency) | 768 | Apache-2.0 | same |
-| `org.conscrypt:conscrypt-android` | 2.5.3 | engine | 9 (AAR manifest; ✅ LT18i ARMv7, ❌ crash x86 API 10) | 3,636 (≈3.3–4.4k after R8) + `.so` ~1.3 MB (v7a) | Apache-2.0 (+ BoringSSL: OpenSSL/ISC — goes into NOTICE) | TLS 1.2/1.3 on 2.3 — ADR-0004 |
+| `org.conscrypt:conscrypt-android` | 2.5.3 | engine (in use since 2026-12-03; abiFilters armeabi-v7a, x86) | 9 (AAR manifest; ✅ LT18i ARMv7, ❌ crash x86 API 10) | 3,636 (≈3.3–4.4k after R8) + `.so` ~1.3 MB (v7a) | Apache-2.0 (+ BoringSSL: OpenSSL/ISC — goes into NOTICE) | TLS 1.2/1.3 on 2.3 — ADR-0004 |
 | `org.bouncycastle:bcprov-jdk15to18` | 1.87 | `:third-party:bouncycastle` → format, pki (relocated `ple.bc`, Shadow) | Java 5 bytecode; ✅ API 10 + LT18i after relocation | 34,369 (whole) | Bouncy Castle (MIT) | Ed25519, BKS-V1 — ADR-0005/0006 |
 | `org.bouncycastle:bcutil-jdk15to18` | 1.87 | same | same | 5,089 | Bouncy Castle (MIT) | same |
 | `org.bouncycastle:bcpkix-jdk15to18` | 1.87 | `:third-party:bouncycastle` (relocated) | same | 8,641 | Bouncy Castle (MIT) | X.509v3 + SAN (`pki`: CA, leaf) — ADR-0006 |

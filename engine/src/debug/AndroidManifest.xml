@@ -13,6 +13,7 @@
                 <action android:name="net.ple.engine.test.DISABLE" />
                 <action android:name="net.ple.engine.test.UNINSTALL" />
                 <action android:name="net.ple.engine.test.STATUS" />
+                <action android:name="net.ple.engine.test.UPSTREAM_GET" />
             </intent-filter>
         </receiver>
     </application>

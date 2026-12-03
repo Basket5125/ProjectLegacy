@@ -44,6 +44,8 @@ public final class TestControlReceiver extends BroadcastReceiver {
             engine.disable(id, cb);
         } else if (action.equals("UNINSTALL")) {
             engine.uninstall(id, cb);
+        } else if (action.equals("UPSTREAM_GET")) {
+            engine.upstreamGet(intent.getStringExtra("url"), cb);
         } else if (action.equals("STATUS")) {
             engine.status(new Engine.StatusCallback() {
                 @Override

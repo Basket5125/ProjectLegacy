@@ -19,6 +19,7 @@
 #             net.ple.engine.test.ENABLE         --es id <tweak id>
 #             net.ple.engine.test.DISABLE        --es id <tweak id>
 #             net.ple.engine.test.UNINSTALL      --es id <tweak id>
+#             net.ple.engine.test.UPSTREAM_GET   --es url <https url>   (diagnostic: http/tls/cipher/provider)
 #             net.ple.engine.test.STATUS
 #   The receiver only accepts the request: setResultCode(1) + setResultData("accepted") (am prints result=1;
 #   result=0 means no receiver handled it — default code of an unanswered broadcast). The outcome is logged

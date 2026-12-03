@@ -12,6 +12,13 @@
             android:exported="false"
             android:process=":engine" />
 
+        <!-- Conscrypt probe (ADR-0004 §4): native TLS may crash the process on some devices/emulators,
+             so it is tried once in a throwaway process before the engine loads it. -->
+        <service
+            android:name="net.ple.engine.net.ConscryptProbeService"
+            android:exported="false"
+            android:process=":probe" />
+
         <receiver
             android:name="net.ple.engine.BootReceiver"
             android:exported="true"

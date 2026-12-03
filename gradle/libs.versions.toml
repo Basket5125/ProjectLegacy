@@ -12,6 +12,8 @@ junit4 = "4.13.2"
 # Test-only: validates conformance vectors against docs/format/manifest.schema.json (1.x API, Java 8+).
 json-schema-validator = "1.5.9"
 bouncycastle = "1.87"
+# Last conscrypt-android with minSdk 9 (2.6+ requires 21) — ADR-0004.
+conscrypt = "2.5.3"
 shadow = "9.6.1"
 # Upstream HTTP client: last branch supporting Android 2.3 (ADR-0004).
 okhttp = "3.12.13"
@@ -24,6 +26,7 @@ junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher
 junit4 = { module = "junit:junit", version.ref = "junit4" }
 junit-vintage = { module = "org.junit.vintage:junit-vintage-engine" }
 json-schema-validator = { module = "com.networknt:json-schema-validator", version.ref = "json-schema-validator" }
+conscrypt-android = { module = "org.conscrypt:conscrypt-android", version.ref = "conscrypt" }
 bc-prov = { module = "org.bouncycastle:bcprov-jdk15to18", version.ref = "bouncycastle" }
 bc-util = { module = "org.bouncycastle:bcutil-jdk15to18", version.ref = "bouncycastle" }
 bc-pkix = { module = "org.bouncycastle:bcpkix-jdk15to18", version.ref = "bouncycastle" }

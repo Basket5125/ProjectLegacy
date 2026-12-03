@@ -13,6 +13,11 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt() // ADR-0001
         versionCode = 1
         versionName = "0.0.1"
+        ndk {
+            // Conscrypt ships 32- and 64-bit libraries. Devices up to Android 5.1 run 32-bit apps fine
+            // (a 64-bit device falls back to 32-bit when the APK has no 64-bit libs), so keep only these.
+            abiFilters += listOf("armeabi-v7a", "x86")
+        }
     }
 
     compileOptions {

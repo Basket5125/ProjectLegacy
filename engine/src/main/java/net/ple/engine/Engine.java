@@ -115,7 +115,7 @@ public final class Engine {
         });
         this.rootAccess = new RootAccess(appContext, log);
         this.pki = new PkiStore(appContext.getDir("ple_pki", Context.MODE_PRIVATE), new File(root, "leafcache"));
-        this.upstream = new UpstreamStack(log);
+        this.upstream = new UpstreamStack(appContext, log);
         this.tweaks = new TweakManager(root, appContext.getDir("ple_dex", Context.MODE_PRIVATE), upstream, log);
         this.invoker = new HandlerInvoker(4, HandlerInvoker.DEFAULT_TIMEOUT_MS, log, new TweakFailureListener() {
             @Override
@@ -131,6 +131,35 @@ public final class Engine {
             instance = new Engine(context.getApplicationContext());
         }
         return instance;
+    }
+
+    /**
+     * Diagnostic GET through the upstream stack (used by the debug test hook and later the System screen):
+     * reports HTTP status, negotiated TLS version and cipher, and the provider. Never logs headers or bodies.
+     */
+    public void upstreamGet(final String url, final Callback cb) {
+        worker.execute(new Runnable() {
+            @Override
+            public void run() {
+                okhttp3.Response response = null;
+                try {
+                    okhttp3.OkHttpClient c = upstream.client();
+                    response = c.newCall(new okhttp3.Request.Builder().url(url).get().build()).execute();
+                    okhttp3.Handshake h = response.handshake();
+                    cb.done(true, "http=" + response.code()
+                            + (h != null ? " tls=" + h.tlsVersion().javaName() + " cipher=" + h.cipherSuite().javaName()
+                                    : " tls=none")
+                            + " provider=" + upstream.describe().replace(' ', '_'));
+                } catch (Exception e) {
+                    cb.done(false, e.getClass().getSimpleName() + ": " + e.getMessage() + " provider="
+                            + upstream.describe().replace(' ', '_'));
+                } finally {
+                    if (response != null) {
+                        response.close();
+                    }
+                }
+            }
+        });
     }
 
     public EngineLogImpl log() {
@@ -208,6 +237,7 @@ public final class Engine {
                             lines.add("restart=required reason=ca_trust");
                         }
                     }
+                    lines.add("upstream=" + upstream.describe().replace(' ', '_'));
                     for (EngineState.TweakRecord r : state.tweaks()) {
                         lines.add("tweak=" + r.id + " state=" + (loaded.containsKey(r.id) ? "enabled"
                                 : r.enabled ? "error" : "disabled"));

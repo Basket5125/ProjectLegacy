@@ -1,5 +1,8 @@
 package net.ple.engine.net;
 
+import android.content.Context;
+import android.os.Build;
+import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,31 +18,54 @@ import net.ple.engine.core.upstream.UpstreamClientFactory;
 import net.ple.engine.log.EngineLogImpl;
 import okhttp3.Dns;
 import okhttp3.OkHttpClient;
+import org.conscrypt.Conscrypt;
 
 /**
- * Upstream HTTP stack (prompt §5.4, ADR-0004): OkHttp with the bundled Mozilla CA set and the engine's own DNS
+ * Upstream HTTP stack (prompt §5.4, ADR-0004): OkHttp 3.12 with the bundled Mozilla CA set and the engine's own DNS
  * resolver (never the system resolver — it answers 127.80.x.y for intercepted hosts). Built lazily: parsing the
- * bundle takes ~0.5 s on old phones.
+ * bundle and, on first run, the Conscrypt probe take a while on old phones.
  *
- * <p>TLS provider: platform {@code SSLContext} for now. Conscrypt with the out-of-process probe (ADR-0004 §4) is a
- * follow-up; until then API 9–19 devices only reach servers that still accept their platform TLS.
+ * <p>TLS provider choice (ADR-0004):
+ * <ol>
+ *   <li>Conscrypt, if {@link ConscryptProbe} passed — TLS 1.2/1.3 even on Android 2.3/4.x. The provider is passed
+ *       explicitly to {@code SSLContext.getInstance}; it is never installed process-wide.</li>
+ *   <li>Otherwise the platform provider on API 20+ (TLS 1.2 enabled by default).</li>
+ *   <li>Otherwise no upstream: the platform offers only TLS 1.0 there, which current servers refuse.</li>
+ * </ol>
+ * Trust always comes from the bundled CA set: Conscrypt on Android has no TrustManagerFactory, and old system
+ * stores lack current roots.
  */
 public final class UpstreamStack {
 
+    /** Platform TLS 1.2 is on by default from API 20 (ADR-0004 §5). */
+    private static final int PLATFORM_TLS12_SDK = 20;
+
+    private final Context context;
     private final EngineLogImpl log;
     private OkHttpClient client;
+    private String provider = "not initialised";
+    private String unavailableReason;
 
-    public UpstreamStack(EngineLogImpl log) {
+    public UpstreamStack(Context context, EngineLogImpl log) {
+        this.context = context;
         this.log = log;
     }
 
+    /**
+     * @throws IOException with a readable reason if this device cannot do modern TLS (no Conscrypt, API &lt; 20)
+     */
     public synchronized OkHttpClient client() throws Exception {
         if (client != null) {
             return client;
         }
+        if (unavailableReason != null) {
+            throw new IOException(unavailableReason);
+        }
         X509TrustManager trust = CaBundle.loadBundled().trustManager();
-        SSLContext tls = SSLContext.getInstance("TLS");
-        tls.init(null, new TrustManager[] {trust}, null);
+        SSLContext tls = chooseTls(trust);
+        if (tls == null) {
+            throw new IOException(unavailableReason);
+        }
         OkHttpClient bootstrap = UpstreamClientFactory.create(tls.getSocketFactory(), trust, Dns.SYSTEM);
         List<DnsTransport> transports = new ArrayList<DnsTransport>();
         transports.add(new DohTransport(DohTransport.cloudflare(), bootstrap));
@@ -48,7 +74,39 @@ public final class UpstreamStack {
         transports.add(new UdpTransport(new InetSocketAddress("8.8.8.8", 53)));
         DnsResolver dns = new DnsResolver(transports, false, log, DnsResolver.systemClock());
         client = UpstreamClientFactory.create(tls.getSocketFactory(), trust, dns);
-        log.info("engine", "upstream stack ready (platform TLS, bundled CA set, own DNS)");
+        log.info("engine", "upstream stack ready (TLS: " + provider + ", bundled CA set, own DNS)");
         return client;
+    }
+
+    /** Which TLS provider the upstream uses, or why upstream is unavailable (for status/UI). */
+    public synchronized String describe() {
+        return unavailableReason != null ? "unavailable: " + unavailableReason : provider;
+    }
+
+    private SSLContext chooseTls(X509TrustManager trust) throws Exception {
+        ConscryptProbe probe = ConscryptProbe.decide(context, log);
+        if (probe.verdict() == ConscryptProbe.Verdict.OK) {
+            try {
+                SSLContext ctx = SSLContext.getInstance("TLS", Conscrypt.newProvider());
+                ctx.init(null, new TrustManager[] {trust}, null);
+                provider = "conscrypt " + probe.detail();
+                return ctx;
+            } catch (Exception e) {
+                log.warn("engine", "Conscrypt passed the probe but failed to initialise", e);
+            }
+        } else {
+            log.info("engine", "Conscrypt not used: " + probe.verdict() + " (" + probe.detail() + ")");
+        }
+        if (Build.VERSION.SDK_INT >= PLATFORM_TLS12_SDK) {
+            SSLContext ctx = SSLContext.getInstance("TLS");
+            ctx.init(null, new TrustManager[] {trust}, null);
+            provider = "platform";
+            return ctx;
+        }
+        unavailableReason = "no modern TLS on this device: Conscrypt " + probe.verdict() + " (" + probe.detail()
+                + ") and Android API " + Build.VERSION.SDK_INT + " platform TLS is limited to TLS 1.0"
+                + " — tweaks needing upstream must use remote mode here";
+        log.warn("engine", unavailableReason, null);
+        return null;
     }
 }

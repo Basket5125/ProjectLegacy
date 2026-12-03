@@ -83,3 +83,22 @@ Further facts:
 Spike logs: `spike-libs/logs/` (Phase 0 session scratchpad), e.g. `lt18i-*.txt`,
 `conscrypt-crash-api10.txt`. Unverified: cause of the Conscrypt crash on x86 API 10;
 an ARMv5 device; bundle trust on the LT18i with a correct clock (the phone's clock: 1980).
+
+## Addendum (2026-12-03, implementation)
+
+- Implemented in `engine`: `net.ple.engine.net.ConscryptProbe` + `ConscryptProbeService` (process `:probe`) and
+  `UpstreamStack`. The probe loads Conscrypt, initialises an `SSLContext` with it and makes it produce a ClientHello
+  through an `SSLEngine` (no network). The verdict (`OK` / `FAILED` / `NO_ABI`) is cached in
+  `files/conscrypt-probe.txt`, keyed by app `versionCode` + `Build.FINGERPRINT`.
+- Android restarts a service whose process crashed. The probe writes a `RUNNING` marker before touching Conscrypt;
+  a restarted probe that finds the marker records `FAILED (native crash)` instead of loading Conscrypt again, so
+  there is no crash loop. Verified on the x86 Android 2.3 emulator: one SIGSEGV in `:probe`, the `:engine` process
+  keeps running and reports `upstream=unavailable: … remote mode`.
+- Verified live on the Galaxy S4 (Android 4.4.2, ARMv7) through the engine's upstream client:
+  howsmyssl.com TLS 1.3 `TLS_CHACHA20_POLY1305_SHA256`; valid-isrgrootx1.letsencrypt.org TLS 1.2
+  `TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256`; music.youtube.com TLS 1.3 — all HTTP 200 with the bundled CA set.
+- Fallback as decided: platform TLS on API 20+; below that, upstream is unavailable with a readable reason.
+- The APK keeps only the `armeabi-v7a` and `x86` Conscrypt libraries (`abiFilters`); 64-bit devices run the app
+  as 32-bit. Release APK: 8,691 methods, 2.3 MB. Conscrypt ships its own `-keep class org.conscrypt.** { *; }`.
+- Dalvik logs `VFY: unable to resolve …` for Conscrypt code paths written for newer APIs
+  (`X509ExtendedTrustManager`, `TrustManagerImpl`); these are verification notices for unused branches, not errors.
