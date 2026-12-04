@@ -22,7 +22,10 @@ public final class SignatureFile {
 
     static final String HEADER = "ple-signature-v1";
     static final String ALGORITHM = "ed25519";
-    private static final byte[] DOMAIN = Utf8.encode("ple:checksums:v1");
+    /** Domain of package signatures (spec §4). */
+    public static final String PACKAGE_DOMAIN = "ple:checksums:v1";
+    /** Domain of repository index signatures (spec §7.2). */
+    public static final String INDEX_DOMAIN = "ple:index:v1";
 
     private final String keyId;
     private final byte[] signature;
@@ -34,15 +37,26 @@ public final class SignatureFile {
 
     /** Signs {@code checksumsBytes} and returns the SIGNATURE file object. */
     public static SignatureFile sign(SigningKey key, byte[] checksumsBytes) {
-        return new SignatureFile(key.publicKey().keyId(), key.sign(message(checksumsBytes)));
+        return sign(key, PACKAGE_DOMAIN, checksumsBytes);
+    }
+
+    /** Signs {@code content} under a domain ({@link #PACKAGE_DOMAIN} or {@link #INDEX_DOMAIN}). */
+    public static SignatureFile sign(SigningKey key, String domain, byte[] content) {
+        return new SignatureFile(key.publicKey().keyId(), key.sign(message(domain, content)));
     }
 
     /** The exact bytes that are signed for a given CHECKSUMS content. */
     public static byte[] message(byte[] checksumsBytes) {
-        byte[] m = new byte[DOMAIN.length + 1 + checksumsBytes.length];
-        System.arraycopy(DOMAIN, 0, m, 0, DOMAIN.length);
-        m[DOMAIN.length] = 0;
-        System.arraycopy(checksumsBytes, 0, m, DOMAIN.length + 1, checksumsBytes.length);
+        return message(PACKAGE_DOMAIN, checksumsBytes);
+    }
+
+    /** {@code domain} ‖ 0x00 ‖ {@code content}: separates package and index signatures. */
+    public static byte[] message(String domain, byte[] content) {
+        byte[] d = Utf8.encode(domain);
+        byte[] m = new byte[d.length + 1 + content.length];
+        System.arraycopy(d, 0, m, 0, d.length);
+        m[d.length] = 0;
+        System.arraycopy(content, 0, m, d.length + 1, content.length);
         return m;
     }
 
@@ -115,7 +129,12 @@ public final class SignatureFile {
 
     /** True if this signature is valid for {@code checksumsBytes} under {@code key} (key id must match too). */
     public boolean verify(PublicKey key, byte[] checksumsBytes) {
-        return key.keyId().equals(keyId) && key.verify(message(checksumsBytes), signature);
+        return verify(key, PACKAGE_DOMAIN, checksumsBytes);
+    }
+
+    /** True if this signature is valid for {@code content} under {@code domain} and {@code key}. */
+    public boolean verify(PublicKey key, String domain, byte[] content) {
+        return key.keyId().equals(keyId) && key.verify(message(domain, content), signature);
     }
 
     private static FormatException malformed(String message) {
