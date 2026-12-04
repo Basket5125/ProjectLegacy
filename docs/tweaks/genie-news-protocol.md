@@ -79,7 +79,9 @@ NEWS_STORY (`parseNews`): 1 title, 2 link URL, 4 guid, 6 int64 time **in ms**, 7
 
 WEATHER_FORECAST (`parseWeather`): 1 city, 2 current WEATHER_CONDITION, 3 repeated daily, 4 repeated hourly.
 
-WEATHER_CONDITION (`buildCondition`): 1 int64 start ms (required), 14 int64 end ms, 2 point in time, 3 description,
+WEATHER_CONDITION (`buildCondition`): 1 int64 start ms (required), 14 int64 end ms (**required in practice**: read with
+`getLong(14)` without `has()`; a missing value throws an NPE that the MASF listener thread swallows, so the app gets
+neither success nor failure — empty Weather tab and a never-closing "Searching…" dialog), 2 point in time, 3 description,
 4 icon URL, 6 temp, 7 high, 8 low (int32 °C; missing = -999), 9 wind (kph as a number string), 10 humidity,
 12 sunrise, 13 sunset (`H:MM` — **must be present on the current condition**, `CurveView` parses them without a null
 check), 15 precipitation probability (%).
