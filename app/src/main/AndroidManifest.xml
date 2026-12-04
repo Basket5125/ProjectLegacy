@@ -36,6 +36,7 @@
         <activity android:name=".SystemActivity" />
         <activity android:name=".LogsActivity" />
         <activity android:name=".SettingsActivity" />
+        <activity android:name=".BrowseActivity" />
 
         <!-- Install from file (prompt §4.4). Old Android matches pathPattern non-greedily and only when a
              host is given, so several depths of dots in the file name are listed explicitly. -->

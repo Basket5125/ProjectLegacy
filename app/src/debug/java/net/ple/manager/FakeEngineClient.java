@@ -352,6 +352,101 @@ public final class FakeEngineClient implements EngineClient {
         fail(cb, "no removable key " + keyId);
     }
 
+    private static final List<Model.RepoInfo> REPOS = new ArrayList<Model.RepoInfo>();
+
+    @Override
+    public void listRepos(Result<List<Model.RepoInfo>> cb) {
+        reply(cb, new ArrayList<Model.RepoInfo>(REPOS));
+    }
+
+    @Override
+    public void addRepo(String url, String label, Result<String> cb) {
+        Model.RepoInfo r = new Model.RepoInfo();
+        r.url = url.endsWith("/") ? url : url + "/";
+        r.label = label;
+        r.insecureTransport = r.url.startsWith("http://");
+        REPOS.add(r);
+        reply(cb, "added repository " + r.url);
+    }
+
+    @Override
+    public void removeRepo(String url, Result<String> cb) {
+        for (int i = 0; i < REPOS.size(); i++) {
+            if (REPOS.get(i).url.equals(url)) {
+                REPOS.remove(i);
+                reply(cb, "removed repository " + url);
+                return;
+            }
+        }
+        fail(cb, "unknown repository " + url);
+    }
+
+    @Override
+    public void refreshRepos(Result<String> cb) {
+        for (Model.RepoInfo r : REPOS) {
+            r.lastRefreshMillis = System.currentTimeMillis();
+            r.packageCount = 2;
+            r.signature = "TRUSTED";
+            r.signatureLabel = "Demo key";
+        }
+        reply(cb, REPOS.size() + " repositories refreshed");
+    }
+
+    @Override
+    public void browse(String query, Result<List<Model.AvailableTweak>> cb) {
+        List<Model.AvailableTweak> out = new ArrayList<Model.AvailableTweak>();
+        if (!REPOS.isEmpty()) {
+            Model.AvailableTweak lib = new Model.AvailableTweak();
+            lib.id = "net.ple.demo-lib";
+            lib.name = "Demo library";
+            lib.description = "Shared helpers for demo tweaks.";
+            lib.author = "P:Le";
+            lib.version = "1.0.0";
+            lib.repoUrl = REPOS.get(0).url;
+            out.add(lib);
+            Model.AvailableTweak app = new Model.AvailableTweak();
+            app.id = "net.ple.hello-repo";
+            app.name = "Hello from a repository";
+            app.description = "Depends on the demo library.";
+            app.author = "P:Le";
+            app.version = "1.1.0";
+            app.installedVersion = "1.0.0";
+            app.updateAvailable = true;
+            app.repoUrl = REPOS.get(0).url;
+            app.depends.add("net.ple.demo-lib");
+            out.add(app);
+        }
+        reply(cb, out);
+    }
+
+    @Override
+    public void planInstall(String id, Result<List<String>> cb) {
+        List<String> plan = new ArrayList<String>();
+        plan.add("INSTALL net.ple.demo-lib 1.0.0");
+        plan.add("INSTALL " + id + " 1.1.0");
+        reply(cb, plan);
+    }
+
+    @Override
+    public void installFromRepo(String id, Result<String> cb) {
+        reply(cb, "install " + id + ": [INSTALL " + id + "]");
+    }
+
+    @Override
+    public void checkUpdates(Result<List<Model.AvailableTweak>> cb) {
+        reply(cb, new ArrayList<Model.AvailableTweak>());
+    }
+
+    @Override
+    public void update(String id, Result<String> cb) {
+        reply(cb, "update " + id + ": nothing to do");
+    }
+
+    @Override
+    public void updateAll(Result<String> cb) {
+        reply(cb, "update all: nothing to do");
+    }
+
     @Override
     public void close() {
         listeners.clear();

@@ -75,8 +75,10 @@ abstract class BaseActivity extends Activity {
 
     private View tabBar() {
         LinearLayout bar = Ui.horizontal(this);
-        int[] labels = {R.string.nav_tweaks, R.string.nav_system, R.string.nav_logs, R.string.nav_settings};
-        final Class<?>[] targets = {MainActivity.class, SystemActivity.class, LogsActivity.class, SettingsActivity.class};
+        int[] labels = {R.string.nav_tweaks, R.string.nav_browse, R.string.nav_system, R.string.nav_logs,
+            R.string.nav_settings};
+        final Class<?>[] targets = {MainActivity.class, BrowseActivity.class, SystemActivity.class, LogsActivity.class,
+            SettingsActivity.class};
         for (int i = 0; i < labels.length; i++) {
             final Class<?> target = targets[i];
             Button b = Ui.button(this, labels[i], new View.OnClickListener() {
@@ -85,7 +87,8 @@ abstract class BaseActivity extends Activity {
                     startActivity(new Intent(BaseActivity.this, target).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
                 }
             });
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            // Five tabs must fit 320 px wide screens (ldpi/mdpi 2.3 phones).
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             b.setEnabled(labels[i] != tab());
             bar.addView(b, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         }
