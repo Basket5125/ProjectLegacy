@@ -1,0 +1,16 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.hello-repo",
+  "name": "Hello Repo",
+  "version": "1.0.0",
+  "author": { "name": "P:Le" },
+  "description": "Repository E2E tweak: depends on net.ple.demo-lib; answers GET /v1/hello with its version.",
+  "sdkVersion": 1,
+  "android": { "minSdk": 9 },
+  "intercept": [
+    { "host": "api-repo.legacy-demo.invalid", "schemes": ["http", "https"], "paths": ["/v1/"] }
+  ],
+  "entryPoint": "net.ple.tweaks.hellorepo.HelloRepoTweak",
+  "depends": [ { "id": "net.ple.demo-lib", "version": ">=1.0.0" } ],
+  "requires": ["ca_trust"]
+}

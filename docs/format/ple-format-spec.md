@@ -450,3 +450,27 @@ pinned by SHA-256, but the UI warns). It serves:
 Same text format as `SIGNATURE` (4), with the signed message `"ple:index:v1"` ‖ `0x00` ‖ bytes of `index.json`
 (domain separation from package signatures). The key MUST be in the client's trusted keys; an index signed by an
 unknown key is refused (developer mode may override, with a warning).
+
+### 7.3. Index issue codes
+
+Issues use the same `severity`/`path`/`code`/`message` shape as manifests (2.12). Problems inside an embedded
+manifest are reported with the manifest codes (2.13) at `$.packages[i].manifest.<field>`.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `too-large` | ERROR | `index.json` exceeds 4 MiB |
+| `invalid-encoding`, `invalid-json`, `duplicate-key` | ERROR | not strict UTF-8 JSON / duplicate member |
+| `missing-field` / `invalid-type` | ERROR | required field absent / wrong JSON type |
+| `unknown-field` | WARNING | field not defined in §7.1 |
+| `unsupported-format-version` | ERROR | `formatVersion` ≠ 1 |
+| `invalid-name` | ERROR | `name` empty, > 128 characters or with control characters |
+| `invalid-date` | ERROR | `generated` is not `yyyy-MM-ddTHH:mm:ssZ` (UTC) |
+| `too-many-packages` | ERROR | more than 10,000 entries |
+| `invalid-url` | ERROR | not a relative path (no leading `/`, no `.`/`..`/empty segments, no `?`/`#`/`:`) or absolute `http(s)://host/...`; ≤ 2048 characters |
+| `invalid-size` | ERROR | `size` not an integer in 1 … 64 MiB |
+| `invalid-sha256` | ERROR | `sha256` not 64 lower-case hex characters |
+| `duplicate-package` | ERROR | the same `(id, version)` appears twice |
+| `index-mismatch` | ERROR | (client side, after download) the package's manifest differs from its index entry |
+
+Implementation: `net.ple.format.repo` (`RepoIndex.parse/write/resolveUrl`, `RepoEntry.matchesPackage`,
+`RepoSignature.sign/verify`).

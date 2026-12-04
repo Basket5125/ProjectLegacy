@@ -34,6 +34,8 @@ ple inspect my-tweak/build/ple/*.ple
 | `ple sign <file.ple> --key <key.key> [--output <file>]` | adds/replaces `SIGNATURE` (in place by default, atomically) |
 | `ple verify <file.ple> [--trust <key.pub>]… [--allow-untrusted]` | full verification per spec §5.1; exit code 0 only for a trusted signature (or with `--allow-untrusted` — developer-mode semantics) |
 | `ple inspect <file.ple> [--trust <key.pub>]…` | readable summary: intercepted hosts, capabilities, dependencies, settings, signature, files |
+| `ple repo index <packages-dir> --key <secret.key> [--name <name>] [--url-prefix <prefix/>] [--trust <key.pub>]...` | verifies every `.ple` in the directory (with `--trust`: requires a trusted signature) and writes a signed `index.json` + `index.json.sig` into the directory's parent, the repository base (spec §7) |
+| `ple repo verify <repo-dir\|base-url> --trust <key.pub>...` | checks the index signature, the index, and every package (size, SHA-256, full verification, index-mismatch); works on a local directory or over HTTP(S) |
 | `ple keygen <path/name> [--comment <text>]` | Ed25519 key pair: `<name>.key` (0600) and `<name>.pub`; does not overwrite existing files |
 
 `--strict` treats manifest warnings (e.g. `unknown-field`) as errors.
@@ -55,4 +57,5 @@ ple inspect my-tweak/build/ple/*.ple
 
 - `ple build` does not yet check the tweak code for API above `android.minSdk` (d8 does not do that);
   such errors show up only on the device. Planned: checking with an API signature, like animal-sniffer in the repo (ADR-0003).
-- `ple repo index` (signed repository index) — Phase 4.
+- Test repositories for the Phase 4 E2E: `scripts/build-test-repo.sh <outdir>` builds `<outdir>/v1` (demo-lib 1.0.0,
+  hello-repo 1.0.0) and `<outdir>/v2` (+ hello-repo 1.1.0), signed with the E2E key trusted only by debug builds.
