@@ -1,5 +1,8 @@
 package net.ple.format.repo;
 
+import net.ple.format.manifest.Conflict;
+import net.ple.format.manifest.Dependency;
+import net.ple.format.manifest.InterceptRule;
 import net.ple.format.manifest.Manifest;
 
 /** One package offered by a repository (spec §7.1). */
@@ -33,5 +36,48 @@ public final class RepoEntry {
     /** Lower-case hex SHA-256 of the {@code .ple} file. */
     public String sha256() {
         return sha256;
+    }
+
+    /**
+     * Spec §7.1 index-mismatch rule: true if a downloaded package's manifest agrees with this entry on everything
+     * the resolver relied on — id, version (including build metadata), depends, conflicts, provides, intercept and
+     * the Android range.
+     */
+    public boolean matchesPackage(Manifest pkg) {
+        Manifest m = manifest;
+        if (!m.id().equals(pkg.id()) || !m.version().toString().equals(pkg.version().toString())) {
+            return false;
+        }
+        if (m.android().minSdk() != pkg.android().minSdk() || m.android().maxSdk() != pkg.android().maxSdk()) {
+            return false;
+        }
+        if (!m.provides().equals(pkg.provides()) || m.depends().size() != pkg.depends().size()
+                || m.conflicts().size() != pkg.conflicts().size() || m.intercept().size() != pkg.intercept().size()) {
+            return false;
+        }
+        for (int i = 0; i < m.depends().size(); i++) {
+            Dependency a = m.depends().get(i);
+            Dependency b = pkg.depends().get(i);
+            if (!a.id().equals(b.id()) || !a.range().equals(b.range())) {
+                return false;
+            }
+        }
+        for (int i = 0; i < m.conflicts().size(); i++) {
+            Conflict a = m.conflicts().get(i);
+            Conflict b = pkg.conflicts().get(i);
+            if (!a.id().equals(b.id()) || !(a.range() == null ? b.range() == null : a.range().equals(b.range()))) {
+                return false;
+            }
+        }
+        for (int i = 0; i < m.intercept().size(); i++) {
+            InterceptRule a = m.intercept().get(i);
+            InterceptRule b = pkg.intercept().get(i);
+            if (!a.host().equals(b.host()) || !a.schemes().equals(b.schemes()) || !a.ports().equals(b.ports())
+                    || !a.paths().equals(b.paths()) || a.mode() != b.mode()
+                    || !(a.extendsId() == null ? b.extendsId() == null : a.extendsId().equals(b.extendsId()))) {
+                return false;
+            }
+        }
+        return true;
     }
 }
