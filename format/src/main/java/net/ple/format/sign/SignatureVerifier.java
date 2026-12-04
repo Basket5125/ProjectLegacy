@@ -17,6 +17,17 @@ public final class SignatureVerifier {
      * @param signatureBytes SIGNATURE file content, or {@code null} for an unsigned package
      */
     public static SignatureStatus verify(byte[] checksumsBytes, byte[] signatureBytes, TrustStore trust) {
+        return verify(SignatureFile.PACKAGE_DOMAIN, checksumsBytes, signatureBytes, trust);
+    }
+
+    /**
+     * Verifies a SIGNATURE-format file over {@code content} under a signing domain ({@link SignatureFile#PACKAGE_DOMAIN}
+     * or {@link SignatureFile#INDEX_DOMAIN}).
+     *
+     * @param signatureBytes signature file content, or {@code null} if absent
+     */
+    public static SignatureStatus verify(String domain, byte[] content, byte[] signatureBytes, TrustStore trust) {
+        String what = SignatureFile.INDEX_DOMAIN.equals(domain) ? "index.json" : "CHECKSUMS";
         if (signatureBytes == null) {
             return SignatureStatus.unsigned();
         }
@@ -31,9 +42,9 @@ public final class SignatureVerifier {
             // Unknown signer: the signature cannot be checked, which is not the same as "invalid".
             return SignatureStatus.unknownKey(sig.keyId());
         }
-        if (!sig.verify(key, checksumsBytes)) {
+        if (!sig.verify(key, domain, content)) {
             return SignatureStatus.invalid(sig.keyId(), "signature-invalid",
-                    "signature does not match CHECKSUMS for key " + sig.keyId());
+                    "signature does not match " + what + " for key " + sig.keyId());
         }
         return SignatureStatus.trusted(sig.keyId(), trust.label(sig.keyId()));
     }
