@@ -53,6 +53,13 @@ public final class GenieNewsTweak extends AbstractTweak {
 
     Response appreq(TweakContext ctx, byte[] body) throws IOException {
         Masf.MacroRequest macro = Masf.parse(body);
+        StringBuilder desc = new StringBuilder();
+        for (Masf.Request r : macro.requests) {
+            desc.append(' ').append(r.id).append(':').append(r.serviceUri).append('/').append(r.serviceVersion)
+                    .append('(').append(r.payload.length).append(')');
+        }
+        ctx.log().info("MASF client=" + macro.clientVersion + " enc=" + macro.acceptEncodings + " cookie="
+                + (macro.cookie != 0) + " requests:" + desc);
         List<Masf.Response> out = new ArrayList<Masf.Response>();
         for (Masf.Request r : macro.requests) {
             out.add(serve(ctx, macro, r));
