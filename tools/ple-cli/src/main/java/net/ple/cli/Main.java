@@ -35,6 +35,7 @@ public final class Main {
         register(new VerifyCommand());
         register(new InspectCommand());
         register(new KeygenCommand());
+        register(new RepoCommand());
     }
 
     private void register(Command c) {
