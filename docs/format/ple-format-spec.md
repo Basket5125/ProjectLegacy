@@ -406,3 +406,47 @@ Plan guarantees:
 | `update-held-back` | warning | `updateAll` could not update the package |
 | `virtual-provider-chosen` | warning | one of several providers of a virtual name was chosen |
 | `cascade-disabled`, `cascade-removed` | warning | package disabled/uninstalled by the cascade |
+
+---
+
+## 7. Repositories (Phase 4)
+
+A repository is a base URL `B` (HTTPS; plain HTTP is accepted because the index is signed and every package is
+pinned by SHA-256, but the UI warns). It serves:
+
+| Path | Content |
+|---|---|
+| `B/index.json` | repository index (7.1), UTF-8 JSON |
+| `B/index.json.sig` | detached signature of the exact `index.json` bytes (7.2) |
+| any path named by an entry's `url` | the `.ple` files |
+
+### 7.1. `index.json`
+
+```json
+{
+  "formatVersion": 1,
+  "name": "P:Le demo repository",
+  "generated": "2026-12-04T12:00:00Z",
+  "packages": [
+    { "manifest": { ...the package's manifest.json object, verbatim... },
+      "url": "packages/net.ple.hello-repo-1.0.0.ple",
+      "size": 3190,
+      "sha256": "<64 lowercase hex of the .ple file>" }
+  ]
+}
+```
+
+- `url` is relative to `B` or absolute (`https://` / `http://`). `size` ≤ 64 MiB.
+- `manifest` MUST validate exactly like a package's `manifest.json` (section 2); it lets the resolver plan installs
+  and updates without downloading packages (ADR-0010 selection by Android range).
+- Several entries may share an `id` with different versions; `(id, version)` MUST be unique.
+- After download the client MUST check `size` and `sha256`, then run full package verification (5.1); the
+  package's own manifest MUST equal the index entry's manifest (same id, version, depends, conflicts, provides,
+  intercept, android range), otherwise the package is rejected (`index-mismatch`).
+- Limits: index ≤ 4 MiB, ≤ 10,000 entries.
+
+### 7.2. `index.json.sig`
+
+Same text format as `SIGNATURE` (4), with the signed message `"ple:index:v1"` ‖ `0x00` ‖ bytes of `index.json`
+(domain separation from package signatures). The key MUST be in the client's trusted keys; an index signed by an
+unknown key is refused (developer mode may override, with a warning).
