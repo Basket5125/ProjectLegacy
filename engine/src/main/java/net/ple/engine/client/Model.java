@@ -132,4 +132,41 @@ public final class Model {
         /** Built-in (repository/debug) keys cannot be removed. */
         public boolean builtIn;
     }
+
+    /** A configured repository (Phase 4, format spec §7). */
+    public static final class RepoInfo {
+        public String url;
+        public String label;
+        /** Last successful refresh, 0 if never. */
+        public long lastRefreshMillis;
+        /** Packages in the last good index. */
+        public int packageCount;
+        /** Error of the last refresh attempt, null if it succeeded. */
+        public String lastError;
+        /** Plain HTTP: content is still protected by the signed index and SHA-256, but the UI warns. */
+        public boolean insecureTransport;
+        /** Signature of the cached index: {@code TRUSTED}, {@code UNKNOWN_KEY}, {@code UNSIGNED}, or null. */
+        public String signature;
+        public String signatureLabel;
+    }
+
+    /** A tweak offered by the configured repositories, reduced to its best version for this phone. */
+    public static final class AvailableTweak {
+        public String id;
+        public String name;
+        public String description;
+        public String author;
+        /** Highest version compatible with this phone, or the highest overall if none is compatible. */
+        public String version;
+        /** Repository that offers {@link #version}. */
+        public String repoUrl;
+        public long size;
+        /** Installed version, null if not installed. */
+        public String installedVersion;
+        public boolean updateAvailable;
+        /** Why no version can be installed here (e.g. Android too old), null if installable. */
+        public String incompatibleReason;
+        /** Dependency ids as declared by {@link #version}. */
+        public List<String> depends = new ArrayList<String>();
+    }
 }

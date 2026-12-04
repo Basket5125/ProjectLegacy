@@ -68,6 +68,24 @@ public final class EngineService extends Service {
     public static final int MSG_ADD_TRUSTED_KEY = 20;
     /** Param {@link #KEY_KEY_ID}. */
     public static final int MSG_REMOVE_TRUSTED_KEY = 21;
+    /** Reply: list of {@code Model.RepoInfo}. */
+    public static final int MSG_LIST_REPOS = 22;
+    /** Params {@link #KEY_URL}, {@link #KEY_LABEL}. */
+    public static final int MSG_ADD_REPO = 23;
+    /** Param {@link #KEY_URL}. */
+    public static final int MSG_REMOVE_REPO = 24;
+    public static final int MSG_REFRESH_REPOS = 25;
+    /** Param {@link #KEY_QUERY}; reply: list of {@code Model.AvailableTweak}. */
+    public static final int MSG_BROWSE = 26;
+    /** Param {@link #KEY_ID}; reply: JSON list of plan lines. */
+    public static final int MSG_PLAN_INSTALL = 27;
+    /** Param {@link #KEY_ID}. */
+    public static final int MSG_INSTALL_FROM_REPO = 28;
+    /** Reply: list of {@code Model.AvailableTweak}. */
+    public static final int MSG_CHECK_UPDATES = 29;
+    /** Param {@link #KEY_ID}. */
+    public static final int MSG_UPDATE = 30;
+    public static final int MSG_UPDATE_ALL = 31;
     public static final int MSG_LOG_ENTRY = 100;
 
     public static final String KEY_ID = "id";
@@ -81,6 +99,8 @@ public final class EngineService extends Service {
     public static final String KEY_KEY_FILE = "keyFile";
     public static final String KEY_LABEL = "label";
     public static final String KEY_KEY_ID = "keyId";
+    public static final String KEY_URL = "url";
+    public static final String KEY_QUERY = "query";
 
     private final List<Messenger> logSubscribers = new CopyOnWriteArrayList<Messenger>();
     private Messenger messenger;
@@ -239,6 +259,36 @@ public final class EngineService extends Service {
                     break;
                 case MSG_REMOVE_TRUSTED_KEY:
                     engine.removeTrustedKey(data.getString(KEY_KEY_ID), cb);
+                    break;
+                case MSG_LIST_REPOS:
+                    engine.listRepos(cb);
+                    break;
+                case MSG_ADD_REPO:
+                    engine.addRepo(data.getString(KEY_URL), data.getString(KEY_LABEL), cb);
+                    break;
+                case MSG_REMOVE_REPO:
+                    engine.removeRepo(data.getString(KEY_URL), cb);
+                    break;
+                case MSG_REFRESH_REPOS:
+                    engine.refreshRepos(cb);
+                    break;
+                case MSG_BROWSE:
+                    engine.browse(data.getString(KEY_QUERY), cb);
+                    break;
+                case MSG_PLAN_INSTALL:
+                    engine.planInstall(id, cb);
+                    break;
+                case MSG_INSTALL_FROM_REPO:
+                    engine.installFromRepo(id, cb);
+                    break;
+                case MSG_CHECK_UPDATES:
+                    engine.checkUpdates(cb);
+                    break;
+                case MSG_UPDATE:
+                    engine.update(id, cb);
+                    break;
+                case MSG_UPDATE_ALL:
+                    engine.updateAll(cb);
                     break;
                 default:
                     cb.done(false, "unknown request " + what);

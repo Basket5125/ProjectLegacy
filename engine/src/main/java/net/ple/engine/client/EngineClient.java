@@ -71,6 +71,34 @@ public interface EngineClient {
 
     void removeTrustedKey(String keyId, Result<String> cb);
 
+    // ---- Repositories (Phase 4, format spec §7) ----
+
+    void listRepos(Result<List<Model.RepoInfo>> cb);
+
+    /** @param url base URL of the repository (a trailing {@code /} is added if missing) */
+    void addRepo(String url, String label, Result<String> cb);
+
+    void removeRepo(String url, Result<String> cb);
+
+    /** Downloads and verifies every repository's index; the message summarises per-repository results. */
+    void refreshRepos(Result<String> cb);
+
+    /** @param query case-insensitive filter on id, name and description; empty or null for all */
+    void browse(String query, Result<List<Model.AvailableTweak>> cb);
+
+    /** Dry run of {@link #installFromRepo}: the planned actions, e.g. {@code INSTALL net.ple.demo-lib 1.0.0}. */
+    void planInstall(String id, Result<List<String>> cb);
+
+    /** Installs (and enables) the best compatible version with its dependencies. */
+    void installFromRepo(String id, Result<String> cb);
+
+    /** Installed tweaks that can be upgraded now. */
+    void checkUpdates(Result<List<Model.AvailableTweak>> cb);
+
+    void update(String id, Result<String> cb);
+
+    void updateAll(Result<String> cb);
+
     /** Releases the service binding. */
     void close();
 }
