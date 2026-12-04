@@ -136,9 +136,11 @@ final class Genie {
 
     private static Proto.Writer condition(Condition c) {
         Proto.Writer w = new Proto.Writer().varint(1, c.timeMillis);
-        if (c.endTimeMillis > 0) {
-            w.varint(14, c.endTimeMillis);
-        }
+        // Field 14 is mandatory in practice: GenieProtoCodec.buildCondition calls getLong(14) unconditionally and the
+        // NPE for a missing value is swallowed by the MASF thread, so neither success nor failure is reported
+        // (weather never shown, "Searching…" dialog never closes). Verified on the device with the app's own dex.
+        long end = c.endTimeMillis > c.timeMillis ? c.endTimeMillis : c.timeMillis + 3600L * 1000;
+        w.varint(14, end);
         w.string(2, c.pointInTime).string(3, c.description);
         if (c.icon != null) {
             w.string(4, iconUrl(c.icon));

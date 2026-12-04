@@ -57,6 +57,9 @@ final class Weather {
         Map<?, ?> cur = (Map<?, ?>) root.get("current");
         Genie.Condition now = new Genie.Condition();
         now.timeMillis = (long) num(cur.get("time")) * 1000;
+        // The app calls getLong(14) on every condition without has(): a missing end time is an NPE that kills the
+        // whole response (see Genie.condition). Current conditions are treated as valid for one hour.
+        now.endTimeMillis = now.timeMillis + 3600L * 1000;
         int code = (int) num(cur.get("weather_code"));
         boolean day = num(cur.get("is_day")) != 0;
         now.icon = icon(code, day);
