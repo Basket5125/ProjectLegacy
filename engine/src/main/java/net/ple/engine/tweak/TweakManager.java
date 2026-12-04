@@ -165,9 +165,18 @@ public final class TweakManager {
     /** Loads the tweak's dex, calls onLoad and onEnable, and collects its routes. */
     public Loaded load(Manifest m) throws Exception {
         File code = new File(packageDir(m.id()), "code.jar");
-        File opt = new File(dexOptDir, m.id() + "-" + m.version());
+        // The optimized-dex directory is keyed by the code's hash: reinstalling (even the same version) while the old
+        // dex is still mapped must never rewrite that file in place — doing so killed the engine with SIGBUS.
+        String prefix = m.id() + "-";
+        File opt = new File(dexOptDir, prefix + m.version() + "-" + sha256Prefix(code));
         if (!opt.isDirectory() && !opt.mkdirs()) {
             throw new IOException("Cannot create " + opt);
+        }
+        for (File old : listOrEmpty(dexOptDir)) {
+            // Older optimized copies of this tweak are unused now; a still-mapped one stays valid after unlink.
+            if (old.getName().startsWith(prefix) && !old.equals(opt)) {
+                deleteTree(old);
+            }
         }
         ClassLoader parent = new SdkOnlyClassLoader(TweakManager.class.getClassLoader());
         DexClassLoader loader = new DexClassLoader(code.getPath(), opt.getPath(), null, parent);
@@ -243,6 +252,29 @@ public final class TweakManager {
         }
         if (f.exists() && !f.delete()) {
             f.deleteOnExit();
+        }
+    }
+
+    /** First 12 hex chars of the SHA-256 of a file. */
+    private static String sha256Prefix(File f) throws IOException {
+        java.io.InputStream in = new java.io.FileInputStream(f);
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                md.update(buf, 0, n);
+            }
+            byte[] d = md.digest();
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 6; i++) {
+                sb.append(Character.forDigit((d[i] >> 4) & 15, 16)).append(Character.forDigit(d[i] & 15, 16));
+            }
+            return sb.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IOException("SHA-256 unavailable: " + e);
+        } finally {
+            in.close();
         }
     }
 }
