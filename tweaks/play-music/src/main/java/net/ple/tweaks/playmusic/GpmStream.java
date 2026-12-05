@@ -125,14 +125,21 @@ final class GpmStream {
                     Mp4Mux.Plan ready = PLANS.get(songId);
                     if (ready != null) return ready;
                 }
-                // The Invidious instance is the audio source: it proxies the stream so this
-                // server can fetch it (YouTube's own stream urls answer 403 server-side).
-                InvidiousLookup.Streams streams = InvidiousLookup.streams(songId, config);
-                if (streams == null || streams.audio == null || streams.audioUrl.isEmpty()) {
+                // As in the proxy, an Invidious instance is the first audio source (it proxies the
+                // stream, so YouTube's per-IP / PO-token checks are its problem). PLE adds YouTube's
+                // own player answer as a fallback when no instance answers.
+                YouTubePlayer.Audio streams = null;
+                InvidiousLookup.Streams inv = InvidiousLookup.streams(songId, config);
+                if (inv != null && inv.audio != null && !inv.audioUrl.isEmpty()) {
+                    streams = new YouTubePlayer.Audio(inv.audio, inv.audioUrl, "invidious " + inv.instance);
+                } else {
+                    streams = YouTubePlayer.audio(songId, config);
+                }
+                if (streams.url.isEmpty()) {
                     throw new java.io.IOException("no audio for " + songId);
                 }
                 long started = System.currentTimeMillis();
-                long clen = parseLong(streams.audio.optString("contentLength", "0"));
+                long clen = parseLong(streams.format.optString("contentLength", "0"));
                 // A song played before is on the disk (keyed by the format's size too, so another
                 // bitrate is fetched anew); otherwise the whole audio is downloaded once and remuxed
                 // from memory: a range request per fragment through Invidious made a track take
@@ -141,13 +148,18 @@ final class GpmStream {
                 byte[] audio = clen > 0 ? DiskCache.get(AUDIO_AREA, diskKey) : null;
                 boolean fromDisk = audio != null && audio.length == clen;
                 if (!fromDisk) {
-                    audio = download(streams.audioUrl, clen);
+                    try {
+                        audio = download(streams.url, clen);
+                    } catch (java.io.IOException e) {
+                        YouTubePlayer.forget(songId);
+                        throw e;
+                    }
                     if (clen > 0) DiskCache.put(AUDIO_AREA, diskKey, audio, AUDIO_CACHE_BYTES);
                 }
                 Mp4Mux.putBuffer(songId, audio);
                 Mp4Mux.Plan plan;
                 try {
-                    plan = Mp4Mux.prepareAudioClassic(streams.audio, "mem:" + songId);
+                    plan = Mp4Mux.prepareAudioClassic(streams.format, "mem:" + songId);
                 } catch (Exception e) {
                     Mp4Mux.dropBuffer(songId);
                     throw e;
@@ -243,7 +255,17 @@ final class GpmStream {
      * where a plain full GET is refused.
      */
     private static byte[] download(String url, long length) throws java.io.IOException {
-        if (length > 0) return HttpClient.getRange(url, 0, length - 1, UA);
+        if (length > 0) {
+            // googlevideo serves bounded ranges best; 1 MiB pieces like YouTube's own clients.
+            byte[] all = new byte[(int) length];
+            long chunk = 1L << 20;
+            for (long from = 0; from < length; from += chunk) {
+                long to = Math.min(length, from + chunk) - 1;
+                byte[] part = HttpClient.getRange(url, from, to, UA);
+                System.arraycopy(part, 0, all, (int) from, part.length);
+            }
+            return all;
+        }
         Object[] whole = HttpClient.getBytes(url, UA);
         if (whole == null) throw new java.io.IOException("audio download refused: " + url);
         return (byte[]) whole[0];
