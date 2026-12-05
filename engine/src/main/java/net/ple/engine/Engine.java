@@ -43,6 +43,7 @@ import net.ple.engine.core.upstream.PassthroughHandler;
 import net.ple.engine.log.EngineLogImpl;
 import net.ple.engine.net.UpstreamStack;
 import net.ple.engine.pki.PkiStore;
+import net.ple.engine.repo.RepoManager;
 import net.ple.engine.root.RootAccess;
 import net.ple.engine.state.EngineState;
 import net.ple.engine.state.JsonFiles;
@@ -67,6 +68,7 @@ import net.ple.format.sign.KeyFiles;
 import net.ple.format.sign.SignatureStatus;
 import net.ple.format.sign.TrustStore;
 import net.ple.format.verify.VerificationReport;
+import net.ple.format.version.Version;
 import net.ple.root.SuDetector;
 import net.ple.sdk.Response;
 import net.ple.sdk.Sdk;
@@ -118,6 +120,7 @@ public final class Engine {
     private EngineState state;
     private EngineServer server;
     private boolean restored;
+    private RepoManager repoManager;
 
     private Engine(Context appContext) {
         this.context = appContext;
@@ -500,6 +503,380 @@ public final class Engine {
                 return "removed key " + keyId;
             }
         });
+    }
+
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Repositories (Phase 4, format spec §7)
+
+    public void listRepos(final Callback cb) {
+        query(cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                return ModelJson.write(repoManager().list());
+            }
+        });
+    }
+
+    public void addRepo(final String url, final String label, final Callback cb) {
+        run("ADD_REPO", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                return "added repository " + repoManager().add(url, label);
+            }
+        });
+    }
+
+    public void removeRepo(final String url, final Callback cb) {
+        run("REMOVE_REPO", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                repoManager().remove(url);
+                return "removed repository " + url;
+            }
+        });
+    }
+
+    public void refreshRepos(final Callback cb) {
+        run("REFRESH_REPOS", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                List<String> lines = repoManager().refresh(trustStore(), state.developerMode());
+                if (lines.isEmpty()) {
+                    return "no repositories configured";
+                }
+                StringBuilder sb = new StringBuilder();
+                for (String l : lines) {
+                    sb.append(sb.length() > 0 ? "\n" : "").append(l);
+                }
+                return sb.toString();
+            }
+        });
+    }
+
+    public void browse(final String queryText, final Callback cb) {
+        query(cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                return ModelJson.write(doBrowse(queryText));
+            }
+        });
+    }
+
+    public void planInstall(final String id, final Callback cb) {
+        query(cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                Map<String, RepoManager.Source> sources = new HashMap<String, RepoManager.Source>();
+                Resolution res = resolveWithRepos(Request.builder().install(id).build(), sources);
+                if (!res.isPlan()) {
+                    throw new IllegalStateException("cannot install: " + res.refusal());
+                }
+                List<String> lines = new ArrayList<String>();
+                for (Action a : res.plan().actions()) {
+                    lines.add(describeAction(a));
+                }
+                for (Issue w : res.plan().warnings()) {
+                    lines.add("WARNING " + w.message());
+                }
+                return ModelJson.write(lines);
+            }
+        });
+    }
+
+    public void installFromRepo(final String id, final Callback cb) {
+        run("INSTALL_FROM_REPO", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                return executeRepoRequest(Request.builder().install(id).build(), "install " + id);
+            }
+        });
+    }
+
+    public void checkUpdates(final Callback cb) {
+        query(cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                Map<String, RepoManager.Source> sources = new HashMap<String, RepoManager.Source>();
+                Resolution res = resolveWithRepos(Request.builder().updateAll().build(), sources);
+                List<Model.AvailableTweak> out = new ArrayList<Model.AvailableTweak>();
+                if (res.isPlan()) {
+                    for (Action a : res.plan().actions()) {
+                        if (a.type() != Action.Type.UPGRADE || a.to() == null) {
+                            continue;
+                        }
+                        RepoManager.Source src = sources.get(key(a.to()));
+                        Model.AvailableTweak t = available(a.to(), src);
+                        t.installedVersion = a.from() != null ? a.from().version().toString() : null;
+                        t.updateAvailable = true;
+                        out.add(t);
+                    }
+                }
+                return ModelJson.write(out);
+            }
+        });
+    }
+
+    public void update(final String id, final Callback cb) {
+        run("UPDATE", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                return executeRepoRequest(Request.builder().update(id).build(), "update " + id);
+            }
+        });
+    }
+
+    public void updateAll(final Callback cb) {
+        run("UPDATE_ALL", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                return executeRepoRequest(Request.builder().updateAll().build(), "update all");
+            }
+        });
+    }
+
+    private RepoManager repoManager() throws IOException {
+        if (repoManager == null) {
+            repoManager = new RepoManager(root, upstream, log);
+        }
+        return repoManager;
+    }
+
+    private static String key(Manifest m) {
+        return m.id() + "@" + m.version();
+    }
+
+    private static String describeAction(Action a) {
+        Manifest m = a.to() != null ? a.to() : a.from();
+        return a.type() + " " + a.id() + (m != null ? " " + m.version() : "");
+    }
+
+    /** Resolver over installed packages plus every cached repository index; fills {@code sources} by id@version. */
+    private Resolution resolveWithRepos(Request request, Map<String, RepoManager.Source> sources) throws Exception {
+        List<AvailablePackage> available = new ArrayList<AvailablePackage>();
+        for (RepoManager.Source s : repoManager().available()) {
+            String k = key(s.entry.manifest());
+            if (!sources.containsKey(k)) {
+                sources.put(k, s);
+                available.add(new AvailablePackage(s.entry.manifest(), s.repoUrl));
+            }
+        }
+        return new Resolver(installedPackages(), available, filter()).resolve(request);
+    }
+
+    /**
+     * Resolves, downloads and verifies every package the plan needs, then applies the plan in order. Nothing on the
+     * device changes until all downloads passed size, SHA-256, signature and index-mismatch checks (spec §7.1).
+     */
+    private String executeRepoRequest(Request request, String what) throws Exception {
+        Map<String, RepoManager.Source> sources = new HashMap<String, RepoManager.Source>();
+        Resolution res = resolveWithRepos(request, sources);
+        if (!res.isPlan()) {
+            throw new IllegalStateException("cannot " + what + ": " + res.refusal());
+        }
+        List<Action> actions = res.plan().actions();
+        if (actions.isEmpty()) {
+            return what + ": nothing to do";
+        }
+        File downloads = new File(root, "downloads");
+        if (!downloads.isDirectory() && !downloads.mkdirs()) {
+            throw new IOException("Cannot create " + downloads);
+        }
+        TrustStore trust = trustStore();
+        Map<String, File> files = new HashMap<String, File>();
+        Map<String, Manifest> verified = new HashMap<String, Manifest>();
+        try {
+            for (Action a : actions) {
+                if (!needsPackage(a)) {
+                    continue;
+                }
+                RepoManager.Source src = sources.get(key(a.to()));
+                if (src == null) {
+                    throw new IllegalStateException("no repository offers " + key(a.to()));
+                }
+                File f = new File(downloads, a.id() + ".ple");
+                repoManager().download(src, f);
+                VerificationReport report = tweaks.verify(f, trust);
+                if (!report.isAcceptable(state.developerMode())) {
+                    throw new SecurityException(a.id() + " rejected: " + (report.hasErrors() ? report.issues()
+                            : "signature " + report.signature() + " (enable developer mode for untrusted packages)"));
+                }
+                if (!src.entry.matchesPackage(report.manifest())) {
+                    throw new SecurityException("index-mismatch: " + key(a.to())
+                            + " differs from the repository index entry");
+                }
+                files.put(a.id(), f);
+                verified.put(a.id(), report.manifest());
+            }
+            List<String> done = new ArrayList<String>();
+            try {
+                for (Action a : actions) {
+                    applyAction(a, files.get(a.id()), verified.get(a.id()));
+                    done.add(describeAction(a));
+                }
+            } catch (Exception e) {
+                state.save();
+                applySystemQuietly();
+                throw new IllegalStateException(what + " stopped after " + done + ": " + e.getMessage(), e);
+            }
+            state.save();
+            applySystem();
+            return what + ": " + done;
+        } finally {
+            for (File f : files.values()) {
+                f.delete();
+            }
+        }
+    }
+
+    private static boolean needsPackage(Action a) {
+        switch (a.type()) {
+            case INSTALL:
+            case UPGRADE:
+            case DOWNGRADE:
+            case REINSTALL:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void applyAction(Action a, File file, Manifest m) throws Exception {
+        String id = a.id();
+        switch (a.type()) {
+            case INSTALL:
+                tweaks.store(file, m);
+                state.putTweak(id, m.version().toString(), true);
+                start(m);
+                break;
+            case UPGRADE:
+            case DOWNGRADE:
+            case REINSTALL: {
+                EngineState.TweakRecord r = state.tweak(id);
+                boolean enabled = loaded.containsKey(id) || (r != null && r.enabled);
+                stop(id);
+                tweaks.store(file, m);
+                state.putTweak(id, m.version().toString(), enabled);
+                if (enabled) {
+                    start(m);
+                }
+                break;
+            }
+            case ENABLE: {
+                Manifest installed = tweaks.manifest(id);
+                start(installed);
+                state.putTweak(id, installed.version().toString(), true);
+                break;
+            }
+            case DISABLE:
+                stop(id);
+                if (state.tweak(id) != null) {
+                    state.tweak(id).enabled = false;
+                }
+                break;
+            case REMOVE:
+                stop(id);
+                tweaks.delete(id);
+                state.removeTweak(id);
+                break;
+            default:
+                throw new IllegalStateException("unsupported action " + a);
+        }
+    }
+
+    private List<Model.AvailableTweak> doBrowse(String queryText) throws Exception {
+        String q = queryText != null ? queryText.trim().toLowerCase(java.util.Locale.US) : "";
+        Map<String, List<RepoManager.Source>> byId = new LinkedHashMap<String, List<RepoManager.Source>>();
+        for (RepoManager.Source s : repoManager().available()) {
+            String id = s.entry.manifest().id();
+            if (!byId.containsKey(id)) {
+                byId.put(id, new ArrayList<RepoManager.Source>());
+            }
+            byId.get(id).add(s);
+        }
+        CandidateFilter f = filter();
+        List<Model.AvailableTweak> out = new ArrayList<Model.AvailableTweak>();
+        for (Map.Entry<String, List<RepoManager.Source>> e : byId.entrySet()) {
+            RepoManager.Source bestOk = null;
+            RepoManager.Source bestAny = null;
+            String reason = null;
+            for (RepoManager.Source s : e.getValue()) {
+                Version v = s.entry.manifest().version();
+                if (bestAny == null || v.compareTo(bestAny.entry.manifest().version()) > 0) {
+                    bestAny = s;
+                }
+                String err = firstError(f.rejectReasons(s.entry.manifest()));
+                if (err == null) {
+                    if (bestOk == null || v.compareTo(bestOk.entry.manifest().version()) > 0) {
+                        bestOk = s;
+                    }
+                } else if (reason == null) {
+                    reason = err;
+                }
+            }
+            RepoManager.Source pick = bestOk != null ? bestOk : bestAny;
+            Model.AvailableTweak t = available(pick.entry.manifest(), pick);
+            if (bestOk == null) {
+                t.incompatibleReason = reason;
+            }
+            EngineState.TweakRecord r = state.tweak(e.getKey());
+            if (r != null) {
+                t.installedVersion = r.version;
+                try {
+                    t.updateAvailable = bestOk != null
+                            && bestOk.entry.manifest().version().compareTo(Version.parse(r.version)) > 0;
+                } catch (IllegalArgumentException ex) {
+                    t.updateAvailable = false;
+                }
+            }
+            if (q.length() == 0 || contains(t.id, q) || contains(t.name, q) || contains(t.description, q)) {
+                out.add(t);
+            }
+        }
+        Collections.sort(out, new java.util.Comparator<Model.AvailableTweak>() {
+            @Override
+            public int compare(Model.AvailableTweak a, Model.AvailableTweak b) {
+                return a.name.compareToIgnoreCase(b.name);
+            }
+        });
+        return out;
+    }
+
+    private static Model.AvailableTweak available(Manifest m, RepoManager.Source src) {
+        Model.AvailableTweak t = new Model.AvailableTweak();
+        t.id = m.id();
+        t.name = m.name();
+        t.description = m.description();
+        t.author = m.author().name();
+        t.version = m.version().toString();
+        if (src != null) {
+            t.repoUrl = src.repoUrl;
+            t.size = src.entry.size();
+        }
+        for (net.ple.format.manifest.Dependency d : m.depends()) {
+            t.depends.add(d.id());
+        }
+        return t;
+    }
+
+    private static String firstError(List<Issue> issues) {
+        for (Issue i : issues) {
+            if (i.isError()) {
+                return i.message();
+            }
+        }
+        return null;
+    }
+
+    private static boolean contains(String hay, String needle) {
+        return hay != null && hay.toLowerCase(java.util.Locale.US).contains(needle);
     }
 
     /** Like {@link #run} but does not log the (JSON) result on success. */

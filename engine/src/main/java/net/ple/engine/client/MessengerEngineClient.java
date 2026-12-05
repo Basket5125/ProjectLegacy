@@ -231,6 +231,63 @@ public final class MessengerEngineClient implements EngineClient {
     }
 
     @Override
+    public void listRepos(Result<List<Model.RepoInfo>> cb) {
+        request(EngineService.MSG_LIST_REPOS, new Bundle(), cb, list(Model.RepoInfo.class));
+    }
+
+    @Override
+    public void addRepo(String url, String label, Result<String> cb) {
+        Bundle b = new Bundle();
+        b.putString(EngineService.KEY_URL, url);
+        b.putString(EngineService.KEY_LABEL, label);
+        request(EngineService.MSG_ADD_REPO, b, cb, TEXT);
+    }
+
+    @Override
+    public void removeRepo(String url, Result<String> cb) {
+        Bundle b = new Bundle();
+        b.putString(EngineService.KEY_URL, url);
+        request(EngineService.MSG_REMOVE_REPO, b, cb, TEXT);
+    }
+
+    @Override
+    public void refreshRepos(Result<String> cb) {
+        request(EngineService.MSG_REFRESH_REPOS, new Bundle(), cb, TEXT);
+    }
+
+    @Override
+    public void browse(String query, Result<List<Model.AvailableTweak>> cb) {
+        Bundle b = new Bundle();
+        b.putString(EngineService.KEY_QUERY, query);
+        request(EngineService.MSG_BROWSE, b, cb, list(Model.AvailableTweak.class));
+    }
+
+    @Override
+    public void planInstall(String id, Result<List<String>> cb) {
+        request(EngineService.MSG_PLAN_INSTALL, idBundle(id), cb, list(String.class));
+    }
+
+    @Override
+    public void installFromRepo(String id, Result<String> cb) {
+        request(EngineService.MSG_INSTALL_FROM_REPO, idBundle(id), cb, TEXT);
+    }
+
+    @Override
+    public void checkUpdates(Result<List<Model.AvailableTweak>> cb) {
+        request(EngineService.MSG_CHECK_UPDATES, new Bundle(), cb, list(Model.AvailableTweak.class));
+    }
+
+    @Override
+    public void update(String id, Result<String> cb) {
+        request(EngineService.MSG_UPDATE, idBundle(id), cb, TEXT);
+    }
+
+    @Override
+    public void updateAll(Result<String> cb) {
+        request(EngineService.MSG_UPDATE_ALL, new Bundle(), cb, TEXT);
+    }
+
+    @Override
     public void close() {
         if (closed) {
             return;
