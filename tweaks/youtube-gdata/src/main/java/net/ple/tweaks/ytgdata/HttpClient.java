@@ -25,36 +25,6 @@ final class HttpClient {
     private HttpClient() {
     }
 
-    /**
-     * Only Google's own services may be contacted (user decision): YouTube/InnerTube, googlevideo, ytimg, googleapis.
-     * Anything else (community servers, third-party APIs) is refused here, whatever the ported code asks for.
-     */
-    private static final String[] ALLOWED_SUFFIXES = {
-        "youtube.com", "googlevideo.com", "ytimg.com", "googleapis.com", "google.com", "ggpht.com",
-        "googleusercontent.com", "gstatic.com", "youtube-nocookie.com",
-    };
-
-    static boolean isAllowed(String url) {
-        String host;
-        try {
-            host = new java.net.URL(url).getHost().toLowerCase(java.util.Locale.US);
-        } catch (java.net.MalformedURLException e) {
-            return false;
-        }
-        for (String suffix : ALLOWED_SUFFIXES) {
-            if (host.equals(suffix) || host.endsWith("." + suffix)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static void checkAllowed(String url) throws IOException {
-        if (!isAllowed(url)) {
-            throw new IOException("blocked: not a Google service: " + url);
-        }
-    }
-
     private static UpstreamClient client() throws IOException {
         UpstreamClient c = Host.upstream;
         if (c == null) {
@@ -74,7 +44,6 @@ final class HttpClient {
 
     static String postJson(String url, String jsonBody, String userAgent, Map<String, String> headers,
             int connectTimeout, int readTimeout) throws IOException {
-        checkAllowed(url);
         UpstreamRequest req = UpstreamRequest.post(url, "application/json; charset=UTF-8", jsonBody.getBytes("UTF-8"))
                 .header("Accept", "application/json");
         addHeaders(req, userAgent, headers);
@@ -86,7 +55,6 @@ final class HttpClient {
     }
 
     static String getUrl(String url, String userAgent, int connectTimeout, int readTimeout) throws IOException {
-        checkAllowed(url);
         UpstreamRequest req = UpstreamRequest.get(url);
         addHeaders(req, userAgent, null);
         return text(req, url);
@@ -94,7 +62,6 @@ final class HttpClient {
 
     static byte[] postBytes(String url, byte[] body, String userAgent, String contentType, int connectTimeout,
             int readTimeout) throws IOException {
-        checkAllowed(url);
         UpstreamRequest req = UpstreamRequest.post(url, contentType, body);
         addHeaders(req, userAgent, null);
         UpstreamResponse r = client().execute(req);
@@ -110,7 +77,6 @@ final class HttpClient {
     }
 
     static String findInUrl(String url, Pattern pattern, String userAgent) throws IOException {
-        checkAllowed(url);
         UpstreamRequest req = UpstreamRequest.get(url);
         addHeaders(req, userAgent, null);
         UpstreamResponse r = client().execute(req);
@@ -144,7 +110,6 @@ final class HttpClient {
         for (int attempt = 0; attempt < 3; attempt++) {
             UpstreamResponse r = null;
             try {
-                checkAllowed(url);
                 UpstreamRequest req = UpstreamRequest.get(url).header("Range", "bytes=" + start + "-" + end);
                 addHeaders(req, userAgent, null);
                 r = client().execute(req);

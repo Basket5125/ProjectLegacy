@@ -6,7 +6,7 @@
   "author": {
     "name": "PLE"
   },
-  "description": "Brings back the old YouTube apps (2.x-5.x) that use the GData v2 API (gdata.youtube.com, or the gdatav2.truehosting.net server some re-hosted builds point to): popular feeds, search, channels, playlists, related videos, comments, captions and playback. All data comes only from Google's own services (YouTube InnerTube, googlevideo, ytimg). Port of the viitube proxy. Signing in is not supported.",
+  "description": "Brings back the old YouTube apps (2.x-5.x) that use the GData v2 API (gdata.youtube.com, or the gdatav2.truehosting.net server some re-hosted builds point to): popular feeds, search, channels, playlists, related videos, comments, captions and playback, from today's YouTube (InnerTube) with Invidious instances as a stream fallback, like the viitube proxy it is ported from. Signing in is not supported.",
   "sdkVersion": 1,
   "android": {
     "minSdk": 9
@@ -97,6 +97,13 @@
       "type": "secret",
       "label": "YouTube Data API v3 key (optional)",
       "description": "Improves popular feeds and upload metadata"
+    },
+    {
+      "key": "invidious_instance",
+      "type": "string",
+      "label": "Invidious instance (optional)",
+      "maxLength": 256,
+      "description": "Tried first for stream links, e.g. https://inv.example.org; otherwise the public instance list is used"
     }
   ]
 }
