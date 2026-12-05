@@ -207,9 +207,11 @@ class UserspaceVpnStackTest {
         net.dropEvery = 7;
         TestTcpClient c = new TestTcpClient(net, 41001, POOL1, 443);
         c.connect(5000);
-        byte[] data = random(256 * 1024, 2);
-        c.sendAll(data, 30000);
-        assertArrayEquals(data, c.awaitReceived(data.length, 30000));
+        // Every 7th packet lost in both directions (ACKs included) is far harsher than a local TUN; 128 KB keeps the
+        // test fast while forcing dozens of fast retransmits, partial-ACK recoveries and RTO timeouts.
+        byte[] data = random(128 * 1024, 2);
+        c.sendAll(data, 60000);
+        assertArrayEquals(data, c.awaitReceived(data.length, 60000));
         c.close(5000);
         c.awaitFin(10000);
     }

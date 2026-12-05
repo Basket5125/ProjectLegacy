@@ -102,6 +102,7 @@ final class TestNet implements AutoCloseable {
         }
     }
 
+    /** Loses exactly every {@code dropEvery}-th packet in each direction. */
     private boolean drop(AtomicInteger counter) {
         int d = dropEvery;
         return d > 0 && counter.incrementAndGet() % d == 0;

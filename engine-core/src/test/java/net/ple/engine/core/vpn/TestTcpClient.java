@@ -127,7 +127,7 @@ final class TestTcpClient {
                     lastProgress = now;
                 }
                 if (fastRetransmit || now - lastProgress > RETRANSMIT_MS) {
-                    sndNxt = sndUna; // go back N
+                    sndNxt = sndUna; // go back N (the stack drops out-of-order segments)
                     fastRetransmit = false;
                     dupAcks = 0;
                     lastProgress = now;
