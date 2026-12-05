@@ -283,8 +283,8 @@ if [[ $NOROOT == 1 ]]; then
   CA_HASH=$(openssl x509 -in "$CA_LOCAL" -noout -subject_hash_old) || fail "openssl subject_hash_old"
   openssl x509 -in "$CA_LOCAL" -outform DER -out "$CA_LOCAL.der"
   $ADB push "$CA_LOCAL.der" /data/local/tmp/ple-ca.der >/dev/null
-  # Android 4.0-4.1 keep user CAs in /data/misc/keychain; 4.2+ (multi-user) in /data/misc/user/<user>/.
-  if (( SDK >= 17 )); then USER_CA_DIR=/data/misc/user/0/cacerts-added; else USER_CA_DIR=/data/misc/keychain/cacerts-added; fi
+  # Android 4.x keeps user CAs in /data/misc/keychain; 5.0+ (per-user stores) in /data/misc/user/<user>/.
+  if (( SDK >= 21 )); then USER_CA_DIR=/data/misc/user/0/cacerts-added; else USER_CA_DIR=/data/misc/keychain/cacerts-added; fi
   USER_CA=$USER_CA_DIR/$CA_HASH.0
   sh_ "mkdir -p $USER_CA_DIR && chown system:system $USER_CA_DIR && chmod 755 $USER_CA_DIR; cat /data/local/tmp/ple-ca.der > $USER_CA && chown system:system $USER_CA && chmod 644 $USER_CA && rm /data/local/tmp/ple-ca.der"
   rm -f "$CA_LOCAL" "$CA_LOCAL.der"
