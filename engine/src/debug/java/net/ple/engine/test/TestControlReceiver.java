@@ -46,6 +46,22 @@ public final class TestControlReceiver extends BroadcastReceiver {
             engine.uninstall(id, cb);
         } else if (action.equals("UPSTREAM_GET")) {
             engine.upstreamGet(intent.getStringExtra("url"), cb);
+        } else if (action.equals("REPO_ADD")) {
+            engine.addRepo(intent.getStringExtra("url"), intent.getStringExtra("label"), cb);
+        } else if (action.equals("REPO_REMOVE")) {
+            engine.removeRepo(intent.getStringExtra("url"), cb);
+        } else if (action.equals("REPO_REFRESH")) {
+            engine.refreshRepos(cb);
+        } else if (action.equals("REPO_BROWSE")) {
+            engine.browse(intent.getStringExtra("query"), cb);
+        } else if (action.equals("REPO_INSTALL")) {
+            engine.installFromRepo(id, cb);
+        } else if (action.equals("REPO_UPDATES")) {
+            engine.checkUpdates(cb);
+        } else if (action.equals("REPO_UPDATE_ALL")) {
+            engine.updateAll(cb);
+        } else if (action.equals("UNINSTALL_CASCADE")) {
+            engine.uninstall(id, true, cb);
         } else if (action.equals("CLIENT_CHECK")) {
             clientCheck(context, intent.getStringExtra("path"));
         } else if (action.equals("STATUS")) {

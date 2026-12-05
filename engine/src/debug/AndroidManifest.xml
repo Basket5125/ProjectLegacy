@@ -15,6 +15,14 @@
                 <action android:name="net.ple.engine.test.STATUS" />
                 <action android:name="net.ple.engine.test.UPSTREAM_GET" />
                 <action android:name="net.ple.engine.test.CLIENT_CHECK" />
+                <action android:name="net.ple.engine.test.REPO_ADD" />
+                <action android:name="net.ple.engine.test.REPO_REMOVE" />
+                <action android:name="net.ple.engine.test.REPO_REFRESH" />
+                <action android:name="net.ple.engine.test.REPO_BROWSE" />
+                <action android:name="net.ple.engine.test.REPO_INSTALL" />
+                <action android:name="net.ple.engine.test.REPO_UPDATES" />
+                <action android:name="net.ple.engine.test.REPO_UPDATE_ALL" />
+                <action android:name="net.ple.engine.test.UNINSTALL_CASCADE" />
             </intent-filter>
         </receiver>
     </application>
