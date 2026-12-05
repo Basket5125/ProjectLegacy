@@ -3,7 +3,7 @@
   "id": "net.ple.genie-news",
   "name": "Google News & Weather (Genie) Revival",
   "version": "0.1.0",
-  "author": { "name": "P:Le" },
+  "author": { "name": "PLE" },
   "description": "Brings the old Google News & Weather widget app (1.3.x) back: answers its MASF requests to www.google.com/m/appreq with current Google News RSS headlines and Open-Meteo weather. All other www.google.com traffic is passed through unchanged.",
   "sdkVersion": 1,
   "android": { "minSdk": 9 },

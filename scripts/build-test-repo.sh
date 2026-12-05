@@ -3,7 +3,7 @@
 #   <outdir>/v1  demo-lib 1.0.0 + hello-repo 1.0.0
 #   <outdir>/v2  v1 + hello-repo 1.1.0
 # Each repository: index.json, index.json.sig, packages/*.ple — signed with testing/keys/e2e.key, which only
-# debug builds of P:Le trust (ADR-0012). Serve one with e.g. `python3 -m http.server -d <outdir>/v1 8099`.
+# debug builds of PLE trust (ADR-0012). Serve one with e.g. `python3 -m http.server -d <outdir>/v1 8099`.
 # Usage: scripts/build-test-repo.sh <outdir>
 # Needs JDK 17 and ANDROID_HOME (d8) like `ple build`.
 set -euo pipefail
@@ -40,7 +40,7 @@ cp "$OUT/v1/packages/"*.ple "$OUT/v2/packages/"
 pack "$ROOT/tweaks/hello-repo" 1.1.0 "$OUT/v2/packages/net.ple.hello-repo-1.1.0.ple"
 
 for v in v1 v2; do
-  "$PLE" repo index "$OUT/$v/packages" --key "$KEY" --trust "$PUB" --name "P:Le test repository ($v)" >/dev/null
+  "$PLE" repo index "$OUT/$v/packages" --key "$KEY" --trust "$PUB" --name "PLE test repository ($v)" >/dev/null
   "$PLE" repo verify "$OUT/$v" --trust "$PUB" >/dev/null
   echo "$OUT/$v: $(ls "$OUT/$v/packages" | tr '\n' ' ')"
 done

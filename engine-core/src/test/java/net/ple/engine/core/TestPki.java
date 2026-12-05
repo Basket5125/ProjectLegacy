@@ -44,7 +44,7 @@ public final class TestPki implements CertificateSource {
         g.initialize(2048);
         caKeys = g.generateKeyPair();
         leafKeys = g.generateKeyPair();
-        X500Name name = new X500Name("CN=P:Le Test CA");
+        X500Name name = new X500Name("CN=PLE Test CA");
         X509v3CertificateBuilder b = builder(name, name, caKeys);
         b.addExtension(Extension.basicConstraints, true, new BasicConstraints(true));
         ca = sign(b, caKeys);
@@ -58,7 +58,7 @@ public final class TestPki implements CertificateSource {
     public ServerCredentials credentialsFor(String host) throws Exception {
         ServerCredentials c = cache.get(host);
         if (c == null) {
-            X509v3CertificateBuilder b = builder(new X500Name("CN=P:Le Test CA"), new X500Name("CN=" + host),
+            X509v3CertificateBuilder b = builder(new X500Name("CN=PLE Test CA"), new X500Name("CN=" + host),
                     leafKeys);
             b.addExtension(Extension.subjectAlternativeName, false,
                     new GeneralNames(new GeneralName(GeneralName.dNSName, host)));

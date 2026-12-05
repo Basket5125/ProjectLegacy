@@ -169,7 +169,7 @@ public final class Iptables {
                 + toPort;
     }
 
-    /** Only addresses of the P:Le pool may ever appear in our rules. */
+    /** Only addresses of the PLE pool may ever appear in our rules. */
     static void checkPoolAddress(String ip) {
         String[] parts = ip == null ? new String[0] : ip.split("\\.", -1);
         boolean ok = parts.length == 4 && parts[0].equals("127") && parts[1].equals("80");
@@ -178,7 +178,7 @@ public final class Iptables {
                     && Integer.parseInt(parts[i]) <= 255;
         }
         if (!ok) {
-            throw new IllegalArgumentException("not a P:Le pool address (" + DESTINATION + "): " + ip);
+            throw new IllegalArgumentException("not a PLE pool address (" + DESTINATION + "): " + ip);
         }
     }
 

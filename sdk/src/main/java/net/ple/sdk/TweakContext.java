@@ -15,7 +15,7 @@ public interface TweakContext {
     /** Private persistent key-value storage of this tweak. */
     KeyValueStore storage();
 
-    /** Log visible in the P:Le manager; secrets are masked by the engine. */
+    /** Log visible in the PLE manager; secrets are masked by the engine. */
     Logger log();
 
     /** Client for today's servers: engine DNS, modern TLS, bundled CA list (prompt §5.4). */

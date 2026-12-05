@@ -21,7 +21,7 @@ public final class ClockCheck {
     private ClockCheck() {
     }
 
-    /** True unless {@code now} is more than two days before the build time of this P:Le version. */
+    /** True unless {@code now} is more than two days before the build time of this PLE version. */
     public static boolean isPlausible(long nowMillis, long buildTimeMillis) {
         return nowMillis >= buildTimeMillis - TOLERANCE_MILLIS;
     }

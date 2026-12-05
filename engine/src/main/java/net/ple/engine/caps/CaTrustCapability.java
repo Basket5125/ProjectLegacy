@@ -88,7 +88,7 @@ public final class CaTrustCapability implements Capability {
             }
             return isInUserStore() ? new Status(Availability.AVAILABLE, "user store")
                     : new Status(Availability.NEEDS_SETUP,
-                            "install the P:Le certificate (System screen); Android requires a screen lock");
+                            "install the PLE certificate (System screen); Android requires a screen lock");
         }
         if (root.detect().found) {
             return new Status(Availability.NEEDS_SETUP, "system store via root");
@@ -108,7 +108,7 @@ public final class CaTrustCapability implements Capability {
         X509Certificate ca = pki.ca().certificate();
         if (userStoreMode) {
             if (!isInUserStore()) {
-                throw new IllegalStateException("install the P:Le certificate first: P:Le, System, Install certificate");
+                throw new IllegalStateException("install the PLE certificate first: PLE, System, Install certificate");
             }
             log.info(ID, "CA " + pki.ca().fingerprintSha256() + " trusted through the user store");
             return;
@@ -139,7 +139,7 @@ public final class CaTrustCapability implements Capability {
             // CA is trusted only after a soft restart (stop/start of the framework) or a reboot.
             restartRequired = true;
             log.warn(ID, "Android " + Build.VERSION.RELEASE + " reads cacerts.bks only at framework start: restart"
-                    + " the phone (or soft-restart) before the old apps trust the P:Le CA", null);
+                    + " the phone (or soft-restart) before the old apps trust the PLE CA", null);
         }
         state.setCapabilityData(KEY_BKS, "1");
         log.info(ID, "CA " + pki.ca().fingerprintSha256() + " added to cacerts.bks (" + (bks.size()) + " entries)");
@@ -193,7 +193,7 @@ public final class CaTrustCapability implements Capability {
             log.info(ID, "cacerts.bks restored=" + restored);
             if (restored) {
                 restartRequired = true;
-                log.warn(ID, "the original cacerts.bks is back, but running apps still trust the P:Le CA until the"
+                log.warn(ID, "the original cacerts.bks is back, but running apps still trust the PLE CA until the"
                         + " phone is restarted", null);
             }
         }

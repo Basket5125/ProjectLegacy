@@ -1,10 +1,10 @@
-# PROJECT:Legacy (P:Le)
+# PROJECT:Legacy (PLE)
 
 A network tweak manager for Android 2.3–5.1. A tweak brings an **original, unmodified** old app back to life
-after its servers have shut down: P:Le intercepts the app's traffic, and the tweak's handler translates each
+after its servers have shut down: PLE intercepts the app's traffic, and the tweak's handler translates each
 request into calls to today's API and answers in the format the old app expects.
 
-P:Le **never modifies or redistributes** app APKs. Tweaks contain only traffic-translation logic.
+PLE **never modifies or redistributes** app APKs. Tweaks contain only traffic-translation logic.
 
 > Status: **Phase 4 — repositories and updates** complete (install with dependencies, update, cascade uninstall verified on the S4). Phase 3 — manager UI complete. Phase 2 (interception engine) verified end-to-end on emulators
 > (Android 2.3, 4.1, 4.4, 5.1) and a rooted Galaxy S4; Phase 3 verified by hand on the S4 (open a `.ple`, install,
@@ -41,7 +41,7 @@ Package format: [docs/format/ple-format-spec.md](docs/format/ple-format-spec.md)
 
 ## Risks for users — read before use
 
-**1. P:Le installs its own certificate authority (CA) on the phone.**
+**1. PLE installs its own certificate authority (CA) on the phone.**
 That is how it can impersonate the old apps' servers. The side effect: anyone who obtained this CA's private
 key could eavesdrop on the phone's encrypted connections. Therefore:
 - the CA is generated **on your phone** and is unique — there is no key shared between users;
@@ -53,19 +53,19 @@ A malicious tweak could read what the old app sends (e.g. logins). Install tweak
 trust. Unsigned packages require developer mode and an explicit confirmation.
 
 **3. Root mode changes system files.**
-With root, P:Le edits `/system/etc/hosts`, iptables rules and the system CA store. It always makes a backup and
-restores the original state when the last tweak is disabled. **Before uninstalling P:Le, use the "Clean up
+With root, PLE edits `/system/etc/hosts`, iptables rules and the system CA store. It always makes a backup and
+restores the original state when the last tweak is disabled. **Before uninstalling PLE, use the "Clean up
 system" button** — Android does not notify an app that it is being uninstalled, so otherwise the changes may stay.
 
 **4. Old systems are vulnerable.**
-Android 2.3–5.1 receives no security updates. P:Le uses modern TLS for its own connections to current servers,
+Android 2.3–5.1 receives no security updates. PLE uses modern TLS for its own connections to current servers,
 but it does not patch the system. Do not use such a phone for banking.
 
 **5. Remote mode.**
 Some tweaks may route requests through their author's server. The manager always shows which tweak does this and
 through which server.
 
-P:Le sends no telemetry.
+PLE sends no telemetry.
 
 ## Building
 

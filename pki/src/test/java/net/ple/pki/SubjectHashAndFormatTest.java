@@ -59,7 +59,7 @@ class SubjectHashAndFormatTest {
         List<X509Certificate> parsed = PemCodec.decodeAll(content);
         assertEquals(List.of(ca), parsed);
         assertTrue(content.contains("Signature Algorithm: sha256WithRSAEncryption"));
-        assertTrue(content.contains("Subject: O=PROJECT:Legacy, CN=P:Le Device CA "), content);
+        assertTrue(content.contains("Subject: O=PROJECT:Legacy, CN=PLE Device CA "), content);
         assertTrue(content.matches("(?s).*SHA1 Fingerprint=([0-9A-F]{2}:){19}[0-9A-F]{2}\n"));
         assertFalse(content.contains("\r"));
         // The JDK parser (like Android's) must accept the whole file as one certificate stream.

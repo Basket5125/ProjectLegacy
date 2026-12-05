@@ -3,7 +3,7 @@
   "id": "net.ple.demo-lib",
   "name": "Demo Library",
   "version": "1.0.0",
-  "author": { "name": "P:Le" },
+  "author": { "name": "PLE" },
   "description": "Library tweak for the Phase 4 repository E2E: other tweaks depend on it.",
   "sdkVersion": 1,
   "android": { "minSdk": 9 },

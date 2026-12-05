@@ -112,7 +112,7 @@ public final class ManifestParser {
         Long formatVersion = integer(o, "$", "formatVersion", true);
         if (formatVersion != null && formatVersion > Manifest.FORMAT_VERSION) {
             issues.add(Issue.error("$.formatVersion", ManifestCodes.UNSUPPORTED_FORMAT_VERSION,
-                    "Package format version " + formatVersion + " requires a newer P:Le (this one supports "
+                    "Package format version " + formatVersion + " requires a newer PLE (this one supports "
                             + Manifest.FORMAT_VERSION + ")"));
             return null; // later format versions may change any rule; validating further would only add noise
         }
@@ -192,7 +192,7 @@ public final class ManifestParser {
         if (min != null) {
             if (min < AndroidRange.PLATFORM_MIN_SDK || min > 10000) {
                 outOfRange("$.android.minSdk", "minSdk must be at least " + AndroidRange.PLATFORM_MIN_SDK
-                        + " (Android 2.3, the oldest system P:Le supports)");
+                        + " (Android 2.3, the oldest system PLE supports)");
                 ok = false;
             } else {
                 minSdk = min.intValue();

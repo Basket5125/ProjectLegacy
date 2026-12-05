@@ -42,7 +42,7 @@ Measured in the Phase 0 spike:
    in the engine process; after writing — a control read with the **platform** `KeyStore.getInstance("BKS")`
    before replacing the file (as per prompt §6.1).
 4. RSA-2048 key generation: always in the background with progress in the UI; the CA is generated once per install.
-5. **Certificate `notBefore`:** not earlier than the P:Le build date — the device clock
+5. **Certificate `notBefore`:** not earlier than the PLE build date — the device clock
    is sometimes set back (LT18i: 1980-01-06). Leaf validity ≤ CA validity.
 
 ## Alternatives considered

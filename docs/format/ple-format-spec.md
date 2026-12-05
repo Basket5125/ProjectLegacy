@@ -66,7 +66,7 @@ Nesting depth ≤ 32.
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
-| `formatVersion` | int | yes | `1`. A value > 1 → error "package requires a newer P:Le" |
+| `formatVersion` | int | yes | `1`. A value > 1 → error "package requires a newer PLE" |
 | `id` | string | yes | identifier (2.2) |
 | `name` | string | yes | 1–64 characters, no control characters |
 | `version` | string | yes | SemVer 2.0.0 (2.3) |
@@ -309,7 +309,7 @@ Checked on a verified manifest with information about the device (`DeviceProfile
 `sdkVersion`, capability state). Reasons for refusal (all collected):
 
 - `android-too-old` / `android-too-new` — `sdkInt` outside `[minSdk, maxSdk]` (ADR-0010),
-- `sdk-too-new` — `sdkVersion` > the maximum supported by the engine ("update P:Le"),
+- `sdk-too-new` — `sdkVersion` > the maximum supported by the engine ("update PLE"),
 - `capability-unsupported` — a required capability is `UNSUPPORTED` (with a reason),
 - `wildcard-needs-vpn` — an entry with a wildcard while the `vpn` capability is unavailable.
 
@@ -425,7 +425,7 @@ pinned by SHA-256, but the UI warns). It serves:
 ```json
 {
   "formatVersion": 1,
-  "name": "P:Le demo repository",
+  "name": "PLE demo repository",
   "generated": "2026-12-04T12:00:00Z",
   "packages": [
     { "manifest": { ...the package's manifest.json object, verbatim... },

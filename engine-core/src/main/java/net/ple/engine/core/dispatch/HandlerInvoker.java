@@ -63,7 +63,7 @@ public final class HandlerInvoker {
             });
         } catch (RejectedExecutionException e) {
             log.log(EngineLog.Level.WARN, tweakId, "Handler pool saturated; " + describe(request) + " -> 503", null);
-            return ErrorResponses.of(503, "P:Le engine busy");
+            return ErrorResponses.of(503, "PLE engine busy");
         }
         try {
             Response r = future.get(timeoutMs, TimeUnit.MILLISECONDS);
@@ -85,7 +85,7 @@ public final class HandlerInvoker {
         } catch (InterruptedException e) {
             future.cancel(true);
             Thread.currentThread().interrupt();
-            return ErrorResponses.of(503, "P:Le engine shutting down");
+            return ErrorResponses.of(503, "PLE engine shutting down");
         } catch (RuntimeException e) {
             log.log(EngineLog.Level.ERROR, tweakId, "Handler returned an invalid response: " + describe(request), e);
             failures.onHandlerFailure(tweakId, "exception", e);

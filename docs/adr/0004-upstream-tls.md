@@ -41,7 +41,7 @@ Further facts:
 3. **Trust:** our own `X509TrustManager` built from the bundled **Mozilla CA bundle**
    (curl.se, pinned SHA-256, updated by a script; MPL-2.0). The system store is not used
    for upstream. The bundle is parsed once and cached (parse on LT18i: 386–640 ms).
-4. **Conscrypt probe in a separate process:** on first start (and after a P:Le/system update)
+4. **Conscrypt probe in a separate process:** on first start (and after a PLE/system update)
    the engine launches `:probe` (a separate process), which loads Conscrypt and performs a local handshake.
    The result is stored persistently: `CONSCRYPT_OK` / `CONSCRYPT_CRASHED` / `CONSCRYPT_NO_ABI`.
    The `:engine` process loads Conscrypt **only** on `CONSCRYPT_OK`.
@@ -50,7 +50,7 @@ Further facts:
    - API 9–19 → local upstream **disabled**; the tweak works only in **remote mode** (prompt §6.5)
      if its manifest allows it, otherwise the "upstream" capability = `UNSUPPORTED` with a reason.
    Platform TLS 1.0 is **not** an acceptable fallback.
-6. **System clock:** if the device time is earlier than the P:Le build date, the engine
+6. **System clock:** if the device time is earlier than the PLE build date, the engine
    reports a capability error "Set date and time" instead of a misleading TLS error. We do not disable
    certificate validity checking.
 7. **No ALPN `h2`** restriction is needed on the upstream side — OkHttp 3.12 negotiates h2/http1.1 by itself;

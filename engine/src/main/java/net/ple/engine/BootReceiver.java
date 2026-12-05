@@ -6,7 +6,7 @@ import android.content.Intent;
 import java.io.File;
 
 /**
- * Restores the engine after a reboot (prompt §3) — only if some tweak was installed, so a fresh install of P:Le
+ * Restores the engine after a reboot (prompt §3) — only if some tweak was installed, so a fresh install of PLE
  * does not start a foreground service nobody asked for.
  */
 public final class BootReceiver extends BroadcastReceiver {

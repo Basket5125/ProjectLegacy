@@ -3,7 +3,7 @@
   "id": "net.ple.hello-legacy",
   "name": "Hello Legacy",
   "version": "1.0.0",
-  "author": { "name": "P:Le", "contact": "https://example.invalid/ple" },
+  "author": { "name": "PLE", "contact": "https://example.invalid/ple" },
   "description": "Example tweak: answers GET https://api.legacy-demo.invalid/v1/hello for the E2E test app.",
   "sdkVersion": 1,
   "android": { "minSdk": 9 },
@@ -14,6 +14,6 @@
   "entryPoint": "net.ple.tweaks.hello.HelloLegacyTweak",
   "requires": ["ca_trust"],
   "settings": [
-    { "key": "greeting", "type": "string", "label": "Greeting", "default": "Hello from P:Le", "maxLength": 64 }
+    { "key": "greeting", "type": "string", "label": "Greeting", "default": "Hello from PLE", "maxLength": 64 }
   ]
 }

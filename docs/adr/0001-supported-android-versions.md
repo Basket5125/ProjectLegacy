@@ -6,7 +6,7 @@
 
 ## Context
 
-P:Le restores old, unmodified apps by intercepting their network traffic. The target apps and devices come from
+PLE restores old, unmodified apps by intercepting their network traffic. The target apps and devices come from
 the Android 2.3–5.1 era. We need to settle:
 
 - `minSdkVersion` — the oldest system on which the engine and the manager run,
@@ -18,7 +18,7 @@ Facts relevant to the decision:
 - The key upstream libraries have a floor of API 9: OkHttp 3.12.x (the last branch for Android 2.3+) and
   Conscrypt (declared support from Gingerbread). Runtime verification — ADR-0004.
 - Android 2.3 (API 9) is the first version in which `HttpsURLConnection` sends SNI.
-  The P:Le engine also identifies the host by the local socket address (unique `127.80.x.y`), so a client
+  The PLE engine also identifies the host by the local socket address (unique `127.80.x.y`), so a client
   without SNI is **not** a blocker in itself — the libraries and the framework API are what decide.
 - API 9 brings, among others, `StrictMode`, `DownloadManager`, and NIO/SSL fixes relevant to the engine.
 - `startForeground` exists since API 5, `KeyChain` since API 14, `VpnService` since API 14 — all within range

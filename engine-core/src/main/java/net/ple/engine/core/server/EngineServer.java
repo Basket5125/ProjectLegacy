@@ -346,7 +346,7 @@ public final class EngineServer {
             channel.handshake();
         } catch (SSLException e) {
             cfg.log.log(EngineLog.Level.WARN, "engine", "TLS handshake for " + host + " failed (does the app trust "
-                    + "the P:Le CA?): " + e.getMessage(), null);
+                    + "the PLE CA?): " + e.getMessage(), null);
             return;
         }
         socket.setSoTimeout(cfg.idleTimeoutMs);

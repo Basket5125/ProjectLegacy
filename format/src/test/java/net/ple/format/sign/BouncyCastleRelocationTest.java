@@ -45,7 +45,7 @@ class BouncyCastleRelocationTest {
     @Test
     void bksV1PropertyNameWasRelocated() throws Exception {
         // BC reads a system property to allow BKS-V1 (ADR-0006). The relocator rewrites that string constant
-        // too, so P:Le must set "ple.bc.bks.enable_v1". Guard against a relocator change silently breaking it.
+        // too, so PLE must set "ple.bc.bks.enable_v1". Guard against a relocator change silently breaking it.
         String cls = "ple/bc/jcajce/provider/keystore/bc/BcKeyStoreSpi$Version1.class";
         byte[] bytes;
         try (java.io.InputStream in = getClass().getClassLoader().getResourceAsStream(cls)) {

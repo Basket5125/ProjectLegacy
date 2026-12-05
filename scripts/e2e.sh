@@ -9,7 +9,7 @@
 #   scripts/e2e.sh --device <serial> [--ple file.ple]                real rooted device (no su swap)
 #   scripts/e2e.sh <avd> --no-root                                    VPN mode (ADR-0014), API 14+ emulators
 #     --no-root: no test su; the engine is switched to VPN mode (SET_PREFER_VPN), the VPN consent dialog is accepted
-#     with input events (debug-only VpnConsentActivity), and the P:Le CA is placed in the USER store directly
+#     with input events (debug-only VpnConsentActivity), and the PLE CA is placed in the USER store directly
 #     (/data/misc/keychain/cacerts-added, via adb root) — a harness shortcut for the KeyChain screen a user would see.
 #
 # Needs: debug APKs built (./gradlew :app:assembleDebug :testapps:oldclient:assembleDebug), ANDROID_HOME, JDK 17.
@@ -190,10 +190,10 @@ if [[ -z $PLE ]]; then
   "$PLE_CLI" pack tweaks/hello-legacy --key testing/keys/e2e.key --output "$PLE" >/dev/null
 fi
 [[ -f $PLE ]] || fail "missing package $PLE"
-# Clean start: no engine state from an earlier run, and no P:Le leftovers in the system (they would poison the
+# Clean start: no engine state from an earlier run, and no PLE leftovers in the system (they would poison the
 # baseline used by the cleanup check below).
 $ADB uninstall "$APP_PKG" >/dev/null 2>&1 || true
-[[ $(sh_ cat /system/etc/hosts) != *"P:Le managed"* ]] || fail "dirty system: hosts already has a P:Le block"
+[[ $(sh_ cat /system/etc/hosts) != *"P:Le managed"* ]] || fail "dirty system: hosts already has a PLE block"
 [[ $(sh_ 'iptables -t nat -L -n 2>&1' || true) != *PLE_OUTPUT* ]] || fail "dirty system: iptables has PLE_OUTPUT"
 listeners() { sh_ 'cat /proc/net/tcp /proc/net/tcp6 2>/dev/null' | awk '$4 == "0A" && ($2 ~ /:01BB$/ || $2 ~ /:0050$/)'; }
 [[ -z $(listeners) ]] || fail "dirty system: something listens on 443/80 (forwarder from an earlier run?)"
@@ -335,7 +335,7 @@ while (( SECONDS < deadline )); do
 done
 echo "$LOG" | grep 'PLE_E2E client=' || fail "old client produced no result"
 for client in urlconnection apache; do
-  echo "$LOG" | grep "client=$client status=200" | has 'Hello from P:Le' \
+  echo "$LOG" | grep "client=$client status=200" | has 'Hello from PLE' \
     || fail "$client did not get the hello-legacy answer"
 done
 

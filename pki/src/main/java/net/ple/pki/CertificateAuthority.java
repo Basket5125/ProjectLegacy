@@ -45,7 +45,7 @@ public final class CertificateAuthority {
      * Generates a new CA. Slow on old phones (RSA-2048 key generation took 3–5 s on an Xperia Arc S): call off the
      * UI thread.
      *
-     * @param floorMillis build time of P:Le; {@code notBefore} never precedes it (see {@link Validity})
+     * @param floorMillis build time of PLE; {@code notBefore} never precedes it (see {@link Validity})
      */
     public static CertificateAuthority generate(SecureRandom random, Clock clock, long floorMillis)
             throws PkiException {
@@ -54,7 +54,7 @@ public final class CertificateAuthority {
         random.nextBytes(tag);
         X500Name subject = new X500NameBuilder(BCStyle.INSTANCE)
                 .addRDN(BCStyle.O, ORGANIZATION)
-                .addRDN(BCStyle.CN, "P:Le Device CA " + Hex.encode(tag))
+                .addRDN(BCStyle.CN, "PLE Device CA " + Hex.encode(tag))
                 .build();
         long notBefore = Validity.notBefore(clock, floorMillis);
         SubjectPublicKeyInfo spki = SubjectPublicKeyInfo.getInstance(keys.getPublic().getEncoded());

@@ -71,7 +71,7 @@ class RepoCommandTest {
     void tamperedIndexOrPackageFails() throws Exception {
         Path index = repo.resolve("index.json");
         byte[] good = Files.readAllBytes(index);
-        Files.write(index, new String(good, StandardCharsets.UTF_8).replace("P:Le", "P:LE")
+        Files.write(index, new String(good, StandardCharsets.UTF_8).replace("PLE", "P:LE")
                 .getBytes(StandardCharsets.UTF_8));
         assertEquals(Main.VERIFY_FAILED, run("repo", "verify", repo.toString(), "--trust", key + ".pub"));
         Files.write(index, good);

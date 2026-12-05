@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
- * Modified for P:Le: repackaged from com.google.gson.stream (Gson 2.15.0) to net.ple.sdk.json;
+ * Modified for PLE: repackaged from com.google.gson.stream (Gson 2.15.0) to net.ple.sdk.json;
  *   strict mode by default, FormattingStyle replaced by setIndent only,
  *   replaced APIs missing on Android API 9 (Objects).
  */
@@ -71,7 +71,7 @@ import java.util.regex.Pattern;
  *   <li>{@link #setSerializeNulls(boolean)}, by default {@code null} is serialized
  * </ul>
  *
- * The default configuration of {@code JsonWriter} instances used internally by Gson differs; in P:Le the defaults are strict.
+ * The default configuration of {@code JsonWriter} instances used internally by Gson differs; in PLE the defaults are strict.
  *
  * <h2>Example</h2>
  *
@@ -205,7 +205,7 @@ public class JsonWriter implements Closeable, Flushable {
     push(EMPTY_DOCUMENT);
   }
 
-  // P:Le: Gson's FormattingStyle replaced by two strings; compact output when indent is empty.
+  // PLE: Gson's FormattingStyle replaced by two strings; compact output when indent is empty.
   private String newlineString = "";
   private String indentString = "";
   private String formattedColon = ":";

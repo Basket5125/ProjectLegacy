@@ -38,7 +38,7 @@ Settings resulting from the spike:
 2. `kotlin.stdlib.default.dependency=false` — AGP 9 adds `kotlin-stdlib` by default
    (12,372 methods in the debug APK). This flag removes the dependency without warnings
    (the alternative `android.builtInKotlin=false` is marked as deprecated).
-3. `ExpiredTargetSdkVersion`/`OldTargetApi` disabled — P:Le is not distributed through
+3. `ExpiredTargetSdkVersion`/`OldTargetApi` disabled — PLE is not distributed through
    Google Play, and target 22 is a project premise.
 4. Animal-sniffer ignores `java.lang.Throwable`: try-with-resources references
    `Throwable.addSuppressed` (API 19), but D8 rewrites that call for `min-api < 19`

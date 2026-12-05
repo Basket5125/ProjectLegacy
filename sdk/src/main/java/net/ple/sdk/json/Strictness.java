@@ -15,7 +15,7 @@ package net.ple.sdk.json;
  * @see JsonWriter#setStrictness(Strictness)
  * @since 2.11.0
  *
- * Modified for P:Le: repackaged from com.google.gson.stream (Gson 2.15.0) to net.ple.sdk.json;
+ * Modified for PLE: repackaged from com.google.gson.stream (Gson 2.15.0) to net.ple.sdk.json;
  *   package renamed, Gson-specific javadoc links removed.
  */
 public enum Strictness {

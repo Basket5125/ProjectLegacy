@@ -131,7 +131,7 @@ final class BuildCommand implements Command {
         try {
             return Paths.get(Tweak.class.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
         } catch (URISyntaxException | RuntimeException e) {
-            throw new CliException(Main.SOFTWARE, "cannot locate the P:Le SDK classes: " + e, e);
+            throw new CliException(Main.SOFTWARE, "cannot locate the PLE SDK classes: " + e, e);
         }
     }
 

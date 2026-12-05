@@ -45,7 +45,7 @@ public final class RequestDispatcher {
             default:
                 try {
                     Response r = unmatched.handle(request);
-                    return r != null ? r : ErrorResponses.of(404, "No P:Le route");
+                    return r != null ? r : ErrorResponses.of(404, "No PLE route");
                 } catch (Exception e) {
                     log.log(EngineLog.Level.ERROR, "engine", "Unmatched handler failed for "
                             + HandlerInvoker.describe(request), e);
@@ -62,7 +62,7 @@ public final class RequestDispatcher {
                 String q = request.rawQuery().isEmpty() ? "" : "?" + request.rawQuery();
                 log.log(EngineLog.Level.WARN, "engine", "unmatched " + request.method() + " " + request.scheme()
                         + "://" + request.host() + request.path() + q, null);
-                return ErrorResponses.of(404, "No P:Le route for " + request.method() + " " + request.path());
+                return ErrorResponses.of(404, "No PLE route for " + request.method() + " " + request.path());
             }
         };
     }

@@ -332,7 +332,7 @@ public final class SystemActivity extends BaseActivity {
         static void start(SystemActivity a, byte[] cert) {
             Intent i = KeyChain.createInstallIntent();
             i.putExtra(KeyChain.EXTRA_CERTIFICATE, cert);
-            i.putExtra(KeyChain.EXTRA_NAME, "P:Le device CA");
+            i.putExtra(KeyChain.EXTRA_NAME, "PLE device CA");
             a.startActivity(i);
         }
     }

@@ -29,7 +29,7 @@ public final class VpnController {
     private VpnController() {
     }
 
-    /** True if the system lets P:Le run a VPN without asking (consent given, no other VPN app prepared). */
+    /** True if the system lets PLE run a VPN without asking (consent given, no other VPN app prepared). */
     public static boolean hasConsent(Context context) {
         return Build.VERSION.SDK_INT >= 14 && VpnService.prepare(context) == null;
     }
@@ -80,7 +80,7 @@ public final class VpnController {
     static String poolAddress(String loopback) {
         String[] p = loopback.split("\\.");
         if (p.length != 4 || !p[0].equals("127") || !p[1].equals("80")) {
-            throw new IllegalArgumentException("not a P:Le loopback address: " + loopback);
+            throw new IllegalArgumentException("not a PLE loopback address: " + loopback);
         }
         return "10.112." + p[2] + "." + p[3];
     }

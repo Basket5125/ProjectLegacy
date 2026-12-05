@@ -139,7 +139,7 @@ public final class EngineService extends Service {
         engine.log().addListener(forwarder);
         messenger = new Messenger(new IncomingHandler(Looper.getMainLooper()));
         startForeground(Notifications.ONGOING_ID,
-                Notifications.build(this, "P:Le", "Engine running", true));
+                Notifications.build(this, "PLE", "Engine running", true));
         engine.restore(new Engine.Callback() {
             @Override
             public void done(boolean ok, String message) {

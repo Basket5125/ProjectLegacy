@@ -3,7 +3,7 @@ package net.ple.format.manifest;
 /** {@code android} object: supported device API levels (spec §2.1, ADR-0010). */
 public final class AndroidRange {
 
-    /** Lowest API level P:Le supports (ADR-0001); default {@code minSdk}. */
+    /** Lowest API level PLE supports (ADR-0001); default {@code minSdk}. */
     public static final int PLATFORM_MIN_SDK = 9;
     /** {@link #maxSdk()} value meaning "no upper bound". */
     public static final int NO_MAX = Integer.MAX_VALUE;

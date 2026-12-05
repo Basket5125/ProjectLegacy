@@ -7,7 +7,7 @@
 
 ## Context
 
-P:Le runs on API 9–22, but a particular tweak may make sense only on part of that range (e.g. upstream requires
+PLE runs on API 9–22, but a particular tweak may make sense only on part of that range (e.g. upstream requires
 a mechanism available from 4.1, or the target app existed only on 4.x). An author may also want to release
 separate variants of the same tweak for older and newer systems.
 

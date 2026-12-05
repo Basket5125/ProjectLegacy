@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
- * Modified for P:Le: repackaged from com.google.gson.stream (Gson 2.15.0) to net.ple.sdk.json;
+ * Modified for PLE: repackaged from com.google.gson.stream (Gson 2.15.0) to net.ple.sdk.json;
  *   strict mode and nesting limit 32 by default, added a max string length limit,
  *   removed Gson-internal hooks (JsonReaderInternalAccess, JsonTreeReader, TroubleshootingGuide),
  *   replaced APIs missing on Android API 9 (Objects, Character.isSurrogate).
@@ -71,7 +71,7 @@ import java.util.Arrays;
  *   <li>{@link #setNestingLimit(int)}, the default is {@value #DEFAULT_NESTING_LIMIT}
  * </ul>
  *
- * The default configuration of {@code JsonReader} instances used internally by Gson differs; in P:Le the defaults are strict.
+ * The default configuration of {@code JsonReader} instances used internally by Gson differs; in PLE the defaults are strict.
  *
  * <h2>Example</h2>
  *
@@ -248,7 +248,7 @@ public class JsonReader implements Closeable {
   private final Reader in;
 
   private Strictness strictness = Strictness.STRICT;
-  // P:Le: default lowered from 255 to 32 (format spec §2: manifest depth <= 32); callers may raise it.
+  // PLE: default lowered from 255 to 32 (format spec §2: manifest depth <= 32); callers may raise it.
   static final int DEFAULT_NESTING_LIMIT = 32;
 
   /** Default maximum length (in chars) of a single string value or property name. */
@@ -315,7 +315,7 @@ public class JsonReader implements Closeable {
   private int[] pathIndices = new int[32];
 
   /**
-   * Whether Gson's internal promoteNameToValue hook converted (never set in P:Le) the current property name
+   * Whether Gson's internal promoteNameToValue hook converted (never set in PLE) the current property name
    * to a value without recording it in {@link #pathNames} yet.
    */
   private boolean promotedName;

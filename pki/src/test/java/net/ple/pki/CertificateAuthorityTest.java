@@ -25,7 +25,7 @@ class CertificateAuthorityTest {
         assertTrue(c.getNonCriticalExtensionOIDs().contains("2.5.29.14"), "SKI present");
         assertEquals("1.2.840.113549.1.1.11", c.getSigAlgOID(), "SHA256withRSA");
         assertEquals(2048, ((java.security.interfaces.RSAPublicKey) c.getPublicKey()).getModulus().bitLength());
-        assertTrue(c.getSubjectX500Principal().getName().matches("CN=P:Le Device CA [0-9a-f]{8},O=PROJECT:Legacy"),
+        assertTrue(c.getSubjectX500Principal().getName().matches("CN=PLE Device CA [0-9a-f]{8},O=PROJECT:Legacy"),
                 c.getSubjectX500Principal().getName());
         assertEquals(c.getSubjectX500Principal(), c.getIssuerX500Principal());
         c.verify(c.getPublicKey());

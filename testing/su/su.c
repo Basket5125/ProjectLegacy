@@ -1,5 +1,5 @@
 /*
- * P:Le test su — EMULATOR USE ONLY (ADR-0012).
+ * PLE test su — EMULATOR USE ONLY (ADR-0012).
  *
  * The AOSP su shipped in emulator images only lets uid root/shell switch to root, so apps under test cannot
  * get root. This minimal su grants root to ANY caller. It must never be installed on a real device:

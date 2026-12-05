@@ -8,7 +8,7 @@ import android.os.Bundle;
 import android.util.Log;
 
 /**
- * DEBUG BUILDS ONLY (scripts/e2e.sh --no-root): opens the system VPN consent dialog for P:Le so the E2E script can
+ * DEBUG BUILDS ONLY (scripts/e2e.sh --no-root): opens the system VPN consent dialog for PLE so the E2E script can
  * accept it with input events. VpnService.prepare() must be called by an activity of the app itself.
  */
 @TargetApi(14)

@@ -76,7 +76,7 @@ final class KeyContainer {
             byte[] magic = new byte[MAGIC.length];
             in.readFully(magic);
             if (!MessageDigest.isEqual(magic, MAGIC)) {
-                throw new PkiException("Not a P:Le key container");
+                throw new PkiException("Not a PLE key container");
             }
             int version = in.readUnsignedByte();
             if (version != VERSION) {

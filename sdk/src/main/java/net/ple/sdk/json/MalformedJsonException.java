@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
- * Modified for P:Le: repackaged from com.google.gson.stream (Gson 2.15.0) to net.ple.sdk.json;
+ * Modified for PLE: repackaged from com.google.gson.stream (Gson 2.15.0) to net.ple.sdk.json;
  *   package renamed, Gson-specific javadoc links removed.
  */
 

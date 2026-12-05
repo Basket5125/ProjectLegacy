@@ -34,7 +34,7 @@ public final class VpnCapability implements Capability {
         }
         if (!VpnController.hasConsent(context)) {
             return new Status(Availability.NEEDS_SETUP,
-                    "allow the VPN in P:Le (System); this disconnects any other VPN app");
+                    "allow the VPN in PLE (System); this disconnects any other VPN app");
         }
         return new Status(Availability.AVAILABLE, VpnController.isRunning() ? "running" : null);
     }
@@ -42,7 +42,7 @@ public final class VpnCapability implements Capability {
     @Override
     public void setup() throws Exception {
         if (!VpnController.hasConsent(context)) {
-            throw new IllegalStateException("VPN not allowed yet: open P:Le, System, Allow VPN");
+            throw new IllegalStateException("VPN not allowed yet: open PLE, System, Allow VPN");
         }
         VpnController.start(context);
         log.info(ID, "VPN mode active");

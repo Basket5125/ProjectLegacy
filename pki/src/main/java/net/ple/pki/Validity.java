@@ -5,7 +5,7 @@ package net.ple.pki;
  *
  * <p>Old phones often run with a reset clock (the Xperia Arc S used in testing booted at 1980-01-06). A
  * certificate whose {@code notBefore} followed such a clock would be valid from 1980 and expire long before the
- * real present, so {@code notBefore} is floored at the P:Le build time: {@code max(now, floor) - 1 h}. The hour of
+ * real present, so {@code notBefore} is floored at the PLE build time: {@code max(now, floor) - 1 h}. The hour of
  * slack absorbs small clock skew between issuance and the client's check.
  */
 final class Validity {

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">P:Le</string>
+    <string name="app_name" translatable="false">PLE</string>
 
     <string name="nav_tweaks">Tweaks</string>
     <string name="nav_system">System</string>
@@ -41,12 +41,12 @@
     <string name="cascade_title">Other tweaks depend on it</string>
     <string name="cascade_message">%1$s\n\nAlso disable or remove the dependent tweaks?</string>
 
-    <string name="enable_explain_title">What P:Le will change</string>
-    <string name="enable_explain_intro">To make %1$s work, P:Le will change your system:</string>
+    <string name="enable_explain_title">What PLE will change</string>
+    <string name="enable_explain_intro">To make %1$s work, PLE will change your system:</string>
     <string name="cap_root">• use root (superuser) — your root manager may ask for permission;</string>
-    <string name="cap_hosts">• add entries to /system/etc/hosts so the old app\'s server names point to P:Le on this phone;</string>
-    <string name="cap_iptables_redirect">• redirect those connections (ports 443/80) to P:Le with iptables or a small root helper;</string>
-    <string name="cap_ca_trust">• install P:Le\'s own certificate authority, generated on this phone, so the old app trusts P:Le;</string>
+    <string name="cap_hosts">• add entries to /system/etc/hosts so the old app\'s server names point to PLE on this phone;</string>
+    <string name="cap_iptables_redirect">• redirect those connections (ports 443/80) to PLE with iptables or a small root helper;</string>
+    <string name="cap_ca_trust">• install PLE\'s own certificate authority, generated on this phone, so the old app trusts PLE;</string>
     <string name="cap_vpn">• start a local VPN that only handles the intercepted addresses;</string>
     <string name="cap_xposed">• use the Xposed bridge in the target app;</string>
     <string name="enable_explain_outro">Everything is undone when you disable the last tweak or use “Clean up system”.</string>
@@ -92,16 +92,16 @@
     <string name="capname_vpn">VPN</string>
     <string name="drawer_title" translatable="false">PROJECT:Legacy</string>
     <string name="drawer_forwarder">forwarder</string>
-    <string name="restart_banner">Android 2.3 loads trusted certificates only at startup. Restart the phone (hold the power button → Restart, or switch it off and on) so apps trust P:Le\'s certificate.</string>
+    <string name="restart_banner">Android 2.3 loads trusted certificates only at startup. Restart the phone (hold the power button → Restart, or switch it off and on) so apps trust PLE\'s certificate.</string>
     <string name="btn_repair">Repair</string>
     <string name="btn_cleanup">Clean up system</string>
     <string name="btn_regen_ca">Generate new CA</string>
     <string name="btn_export_ca">Export CA certificate</string>
     <string name="btn_keychain">Install CA without root</string>
-    <string name="repair_explain">P:Le will check the hosts file, the redirect rules and the certificate store, and fix anything that no longer matches the enabled tweaks. Root may be used.</string>
-    <string name="cleanup_explain">P:Le will disable ALL tweaks and restore /system/etc/hosts, iptables and the certificate store to how they were before P:Le. Do this before uninstalling P:Le — Android does not tell apps they are being uninstalled.</string>
-    <string name="regen_explain">P:Le will create a new certificate authority on this phone, remove the old one from the system and install the new one. Running apps may need a restart.</string>
-    <string name="keychain_explain">Android will ask you to name the certificate and may require a screen lock (PIN, pattern or password). Only the public certificate is exported — the private key never leaves P:Le.</string>
+    <string name="repair_explain">PLE will check the hosts file, the redirect rules and the certificate store, and fix anything that no longer matches the enabled tweaks. Root may be used.</string>
+    <string name="cleanup_explain">PLE will disable ALL tweaks and restore /system/etc/hosts, iptables and the certificate store to how they were before PLE. Do this before uninstalling PLE — Android does not tell apps they are being uninstalled.</string>
+    <string name="regen_explain">PLE will create a new certificate authority on this phone, remove the old one from the system and install the new one. Running apps may need a restart.</string>
+    <string name="keychain_explain">Android will ask you to name the certificate and may require a screen lock (PIN, pattern or password). Only the public certificate is exported — the private key never leaves PLE.</string>
     <string name="exported_to">Saved to %1$s</string>
 
     <string name="logs_all">All sources</string>
@@ -110,7 +110,7 @@
     <string name="logs_share">Share log</string>
 
     <string name="settings_dev_mode">Developer mode</string>
-    <string name="dev_mode_warning">Developer mode lets you install unsigned packages and packages signed by unknown keys.\n\nA tweak runs inside P:Le, next to the key of the certificate authority your phone trusts. A malicious tweak could read everything the intercepted apps send, including passwords. Enable this only if you write tweaks yourself.</string>
+    <string name="dev_mode_warning">Developer mode lets you install unsigned packages and packages signed by unknown keys.\n\nA tweak runs inside PLE, next to the key of the certificate authority your phone trusts. A malicious tweak could read everything the intercepted apps send, including passwords. Enable this only if you write tweaks yourself.</string>
     <string name="settings_keys">Trusted signing keys</string>
     <string name="key_builtin">built-in</string>
     <string name="key_add">Add key from .pub file…</string>
@@ -138,7 +138,7 @@
     <string name="browse_incompatible">Cannot be installed on this phone: %1$s</string>
     <string name="browse_install">Install</string>
     <string name="browse_update">Update</string>
-    <string name="browse_plan_intro">P:Le will do the following (dependencies first):</string>
+    <string name="browse_plan_intro">PLE will do the following (dependencies first):</string>
     <string name="browse_install_title">Install %1$s</string>
     <string name="browse_installing">Downloading and verifying…</string>
     <string name="browse_repo_label">Name (optional)</string>
@@ -176,10 +176,10 @@
     <string name="vpn_needs_consent">Not allowed yet</string>
     <string name="vpn_unsupported">Needs Android 4.0 or newer</string>
     <string name="vpn_setup_title">Set up VPN mode</string>
-    <string name="vpn_setup_intro">Without root, P:Le uses a small VPN that only carries traffic for the apps your tweaks revive. Everything else on the phone keeps its normal connection.</string>
-    <string name="vpn_step1">1. Allow P:Le to create a VPN. Android shows a key icon while it runs. Another VPN app will be disconnected.</string>
+    <string name="vpn_setup_intro">Without root, PLE uses a small VPN that only carries traffic for the apps your tweaks revive. Everything else on the phone keeps its normal connection.</string>
+    <string name="vpn_step1">1. Allow PLE to create a VPN. Android shows a key icon while it runs. Another VPN app will be disconnected.</string>
     <string name="vpn_step1_done">1. VPN allowed.</string>
-    <string name="vpn_step2">2. Install the P:Le certificate so old apps trust it. Android asks you to set a screen lock (PIN, pattern or password) if you have none.</string>
+    <string name="vpn_step2">2. Install the PLE certificate so old apps trust it. Android asks you to set a screen lock (PIN, pattern or password) if you have none.</string>
     <string name="vpn_step2_done">2. Certificate installed.</string>
     <string name="vpn_step3">3. Turn a tweak on. The VPN starts by itself and stops when the last tweak is off.</string>
     <string name="btn_allow_vpn">Allow VPN</string>

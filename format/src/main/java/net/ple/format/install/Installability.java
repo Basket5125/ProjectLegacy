@@ -49,8 +49,8 @@ public final class Installability {
         }
         if (manifest.sdkVersion() > device.maxTweakSdkVersion()) {
             out.add(Issue.error("$.sdkVersion", SDK_TOO_NEW,
-                    "Built for tweak SDK " + manifest.sdkVersion() + ", this P:Le supports up to "
-                            + device.maxTweakSdkVersion() + "; update P:Le"));
+                    "Built for tweak SDK " + manifest.sdkVersion() + ", this PLE supports up to "
+                            + device.maxTweakSdkVersion() + "; update PLE"));
         }
         List<String> requires = manifest.requires();
         for (int i = 0; i < requires.size(); i++) {

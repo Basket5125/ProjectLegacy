@@ -100,7 +100,7 @@ public final class HostsInstaller {
         return HostsFile.managedEntries(decode(files.read(target), target));
     }
 
-    /** Backup of the hosts file as it was before P:Le first changed it, or {@code null}. */
+    /** Backup of the hosts file as it was before PLE first changed it, or {@code null}. */
     public File originalBackup() {
         File f = new File(backupDir, "hosts.orig");
         return f.isFile() ? f : null;

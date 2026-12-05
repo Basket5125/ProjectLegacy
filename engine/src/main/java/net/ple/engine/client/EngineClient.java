@@ -50,7 +50,7 @@ public interface EngineClient {
 
     void unsubscribeLog(LogListener listener);
 
-    /** Disables everything and restores hosts, redirect and CA store to the pre-P:Le state. */
+    /** Disables everything and restores hosts, redirect and CA store to the pre-PLE state. */
     void cleanupSystem(Result<String> cb);
 
     /** New device CA: invalidates leaf cache and reinstalls the CA where it was installed. */

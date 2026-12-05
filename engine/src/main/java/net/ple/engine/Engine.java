@@ -1279,7 +1279,7 @@ public final class Engine {
             throw new IllegalStateException("could not tear down " + left + "; see the log");
         }
         return "all tweaks disabled; hosts, redirect and CA store restored"
-                + (restart ? ". Restart the phone so running apps stop trusting the P:Le CA" : "");
+                + (restart ? ". Restart the phone so running apps stop trusting the PLE CA" : "");
     }
 
     private String doRegenerateCa() throws Exception {
@@ -1893,7 +1893,7 @@ public final class Engine {
             disable(tweakId, new Callback() {
                 @Override
                 public void done(boolean ok, String message) {
-                    Notifications.alert(context, "P:Le: tweak disabled",
+                    Notifications.alert(context, "PLE: tweak disabled",
                             tweakId + " kept failing and was turned off");
                 }
             });

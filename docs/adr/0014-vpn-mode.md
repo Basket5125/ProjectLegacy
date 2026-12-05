@@ -6,13 +6,13 @@
 
 ## Context
 
-Without root, P:Le cannot edit `/system/etc/hosts`, iptables or the system CA store. Android 4.0+ offers
+Without root, PLE cannot edit `/system/etc/hosts`, iptables or the system CA store. Android 4.0+ offers
 `VpnService`: an app-owned TUN interface that receives the traffic routed to it. Apps targeting API < 24 (all old
 apps) trust CAs in the user store, which KeyChain can install (the system then requires a screen lock).
 
 ## Decision
 
-1. **Narrow VPN.** The TUN interface `10.111.0.1/32` routes only the P:Le pool `10.112.0.0/16` and the fake DNS
+1. **Narrow VPN.** The TUN interface `10.111.0.1/32` routes only the PLE pool `10.112.0.0/16` and the fake DNS
    server `10.111.0.53`, which is the VPN's only DNS server. Other traffic does not enter the VPN.
 2. **Fake DNS.** For intercepted hosts (exact or wildcard rules) it answers with a pool address in `10.112.0.0/16`.
    Wildcards work here, unlike in the hosts-file mode. Every other query is forwarded unchanged to real DNS servers
@@ -32,12 +32,12 @@ apps) trust CAs in the user store, which KeyChain can install (the system then r
 | Option | Why not |
 |---|---|
 | tun2socks / lwIP over JNI | native builds for armeabi/armeabi-v7a/x86 with an old NDK, a C dependency to maintain; Java is fast enough for one old app's traffic |
-| Full-tunnel VPN (route everything) | all of the phone's traffic would pass through P:Le — against prompt §10 (only declared hosts) and slow on old CPUs |
+| Full-tunnel VPN (route everything) | all of the phone's traffic would pass through PLE — against prompt §10 (only declared hosts) and slow on old CPUs |
 | Proxy settings (Wi-Fi proxy) | many old apps ignore proxies; no DNS control |
 
 ## Consequences
 
-- Only one VPN can be active system-wide. P:Le detects another active VPN and tells the user.
+- Only one VPN can be active system-wide. PLE detects another active VPN and tells the user.
 - On Android 4.0–4.3 the VPN consent dialog and the KeyChain screen-lock requirement are user actions. The UI must
   guide through both.
 - IPv6 is not intercepted. Clients that prefer AAAA fall back to A because the fake DNS returns no AAAA for
@@ -88,7 +88,7 @@ apps) trust CAs in the user store, which KeyChain can install (the system then r
   Settings has "Use VPN mode even with root" (refused while any tweak is enabled). In VPN mode the implicit
   capabilities of a tweak are `vpn` (+ `ca_trust` for HTTPS). Tweaks that explicitly require `root`, `hosts` or
   `iptables_redirect` stay unavailable. Wildcard hosts are accepted only in VPN mode.
-- `ca_trust` in VPN mode checks `AndroidCAStore` for a `user:` entry with the P:Le CA. Apps cannot remove a user
+- `ca_trust` in VPN mode checks `AndroidCAStore` for a `user:` entry with the PLE CA. Apps cannot remove a user
   CA, so teardown leaves it and logs where the user can remove it.
 - The System screen guides the user: 1. Allow VPN (`VpnService.prepare`), 2. Install certificate (KeyChain, screen
   lock required), 3. Turn a tweak on.

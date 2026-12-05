@@ -20,7 +20,7 @@ import net.ple.engine.core.vpn.SocketProtector;
 import net.ple.engine.core.vpn.VpnStack;
 
 /**
- * Non-root interception (ADR-0014). Runs in the {@code :engine} process. The TUN interface routes only the P:Le
+ * Non-root interception (ADR-0014). Runs in the {@code :engine} process. The TUN interface routes only the PLE
  * pool {@code 10.112.0.0/16} and the fake DNS server {@code 10.111.0.53}; the userspace {@link VpnStack} answers
  * DNS and relays TCP to the engine's local server. Started and stopped only through {@link VpnController}.
  */
@@ -98,10 +98,10 @@ public final class PleVpnService extends VpnService {
 
     private void establish() throws IOException {
         if (VpnService.prepare(this) != null) {
-            throw new IllegalStateException("VPN permission not granted (open P:Le, System, Allow VPN)");
+            throw new IllegalStateException("VPN permission not granted (open PLE, System, Allow VPN)");
         }
         Builder b = new Builder()
-                .setSession("P:Le")
+                .setSession("PLE")
                 .setMtu(MTU)
                 .addAddress(ADDRESS, 32)
                 .addRoute(POOL, POOL_PREFIX)
@@ -128,7 +128,7 @@ public final class PleVpnService extends VpnService {
                     }
                 }, Engine.get(this).log());
         stack.start(VpnController.currentConfig());
-        startForeground(Notifications.ONGOING_ID, Notifications.build(this, "P:Le", "VPN mode active", true));
+        startForeground(Notifications.ONGOING_ID, Notifications.build(this, "PLE", "VPN mode active", true));
         running = this;
         Engine.get(this).log().info("vpn", "VPN up: " + ADDRESS + ", routes " + POOL + "/" + POOL_PREFIX + " and "
                 + DNS);

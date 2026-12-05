@@ -85,7 +85,7 @@ public final class SystemCaStore {
         files.write(cacertsBks, newBks, "644");
     }
 
-    /** Restores the original cacerts.bks if P:Le replaced it. Returns false if there was nothing to restore. */
+    /** Restores the original cacerts.bks if PLE replaced it. Returns false if there was nothing to restore. */
     public boolean restoreBks() throws IOException {
         File backup = new File(backupDir, "cacerts.bks.orig");
         if (!backup.isFile()) {

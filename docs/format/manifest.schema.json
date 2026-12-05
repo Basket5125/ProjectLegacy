@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ple.invalid/schema/manifest-v1.json",
-  "title": "P:Le tweak manifest (formatVersion 1)",
-  "description": "Helper schema mirroring docs/format/ple-format-spec.md section 2. Binding rules are the spec and net.ple.format.manifest.ManifestParser; cross-field rules (extends needs depends, self-dependency, duplicate keys, min<=max, default within range, enum default in values, endpoint requires allowed) are not expressible here. Unknown fields are warnings in P:Le, so additionalProperties is not restricted.",
+  "title": "PLE tweak manifest (formatVersion 1)",
+  "description": "Helper schema mirroring docs/format/ple-format-spec.md section 2. Binding rules are the spec and net.ple.format.manifest.ManifestParser; cross-field rules (extends needs depends, self-dependency, duplicate keys, min<=max, default within range, enum default in values, endpoint requires allowed) are not expressible here. Unknown fields are warnings in PLE, so additionalProperties is not restricted.",
   "type": "object",
   "required": ["formatVersion", "id", "name", "version", "author", "sdkVersion", "intercept", "entryPoint"],
   "properties": {

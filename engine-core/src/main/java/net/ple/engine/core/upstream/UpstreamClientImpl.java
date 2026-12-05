@@ -36,7 +36,7 @@ public final class UpstreamClientImpl implements UpstreamClient {
     private final String onlyHost;
 
     /**
-     * @param buildTimeMillis build time of this P:Le version (for the clock plausibility check)
+     * @param buildTimeMillis build time of this PLE version (for the clock plausibility check)
      */
     public UpstreamClientImpl(OkHttpClient client, String tweakId, EngineLog log, DnsResolver.Clock clock,
             long buildTimeMillis) {

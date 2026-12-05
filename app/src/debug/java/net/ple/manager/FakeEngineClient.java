@@ -44,7 +44,7 @@ public final class FakeEngineClient implements EngineClient {
         TWEAKS.get("net.ple.hello-legacy").error = "handler failed 5 times in 60 s";
         Model.TrustedKey builtIn = new Model.TrustedKey();
         builtIn.keyId = "ca6194ccb3c1aada";
-        builtIn.label = "P:Le e2e (debug)";
+        builtIn.label = "PLE e2e (debug)";
         builtIn.builtIn = true;
         KEYS.add(builtIn);
     }
@@ -83,12 +83,12 @@ public final class FakeEngineClient implements EngineClient {
         t.name = name;
         t.version = version;
         t.description = "Sample tweak shown by the debug fake engine.";
-        t.author = "P:Le";
+        t.author = "PLE";
         t.state = state;
         t.requestCount = 17;
         t.signature = "TRUSTED";
         t.signatureKeyId = "ca6194ccb3c1aada";
-        t.signatureLabel = "P:Le e2e (debug)";
+        t.signatureLabel = "PLE e2e (debug)";
         t.intercepts.add("handle api." + id.substring(id.lastIndexOf('.') + 1) + ".invalid [https] [443] [/]");
         t.requires.addAll(requires);
         t.remoteEndpoint = remote;
@@ -335,7 +335,7 @@ public final class FakeEngineClient implements EngineClient {
     @Override
     public void addTrustedKey(String publicKeyFile, String label, Result<String> cb) {
         if (!publicKeyFile.startsWith("ple-pubkey-v1 ")) {
-            fail(cb, "not a P:Le public key file");
+            fail(cb, "not a PLE public key file");
             return;
         }
         Model.TrustedKey k = new Model.TrustedKey();
@@ -405,7 +405,7 @@ public final class FakeEngineClient implements EngineClient {
             lib.id = "net.ple.demo-lib";
             lib.name = "Demo library";
             lib.description = "Shared helpers for demo tweaks.";
-            lib.author = "P:Le";
+            lib.author = "PLE";
             lib.version = "1.0.0";
             lib.repoUrl = REPOS.get(0).url;
             out.add(lib);
@@ -413,7 +413,7 @@ public final class FakeEngineClient implements EngineClient {
             app.id = "net.ple.hello-repo";
             app.name = "Hello from a repository";
             app.description = "Depends on the demo library.";
-            app.author = "P:Le";
+            app.author = "PLE";
             app.version = "1.1.0";
             app.installedVersion = "1.0.0";
             app.updateAvailable = true;
