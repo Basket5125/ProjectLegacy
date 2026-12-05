@@ -250,6 +250,9 @@ if [[ $NOROOT == 1 ]]; then
   # Consent: try appops first (API 21+), else accept the system dialog with input events.
   sh_ appops set "$APP_PKG" ACTIVATE_VPN allow >/dev/null 2>&1 || true
   with_timeout 30 $ADB logcat -c || true
+  # A fresh emulator shows the keyguard; the consent dialog would open behind it. MENU dismisses an insecure lock.
+  sh_ input keyevent 82 >/dev/null 2>&1 || true
+  sleep 1
   sh_ am start -n "$APP_PKG/net.ple.manager.VpnConsentActivity" >/dev/null
   sleep 3
   if ! with_timeout 30 $ADB logcat -d -s PLE_TEST:I | tr -d '\r' | has 'vpn-consent already-granted'; then
