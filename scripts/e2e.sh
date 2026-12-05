@@ -353,7 +353,12 @@ LISTEN443=$(listeners)
 [[ $(sh_ ls /system/etc/security/cacerts 2>/dev/null || true) == "$BASE_CACERTS" ]] || fail "cacerts directory changed"
 [[ $(bks_hash) == "$BASE_BKS" ]] || fail "cacerts.bks content changed"
 if [[ $NOROOT == 1 ]]; then
-  sh_ cat /proc/net/dev | has 'tun' && fail "VPN interface still up after disable"
+  # The system removes the TUN interface asynchronously after the engine closes it.
+  deadline=$((SECONDS + 15))
+  while sh_ cat /proc/net/dev | has 'tun'; do
+    (( SECONDS < deadline )) || fail "VPN interface still up 15 s after disable"
+    sleep 1
+  done
   sh_ "rm $USER_CA"   # harness cleanup of the user-store CA (a real user removes it in Settings)
 fi
 

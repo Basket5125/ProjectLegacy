@@ -69,7 +69,7 @@ public final class PleVpnService extends VpnService {
     }
 
     @Override
-    public int onStartCommand(Intent intent, int flags, int startId) {
+    public synchronized int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : null;
         if (ACTION_STOP.equals(action)) {
             shutdown();
@@ -78,6 +78,9 @@ public final class PleVpnService extends VpnService {
         }
         if (running == null) {
             try {
+                // A second START before the first finished must not build a second interface: the system would
+                // replace tun0 and the first descriptor would leak, keeping the VPN up after stop.
+                shutdown();
                 establish();
             } catch (Exception e) {
                 lastError = describe(e);

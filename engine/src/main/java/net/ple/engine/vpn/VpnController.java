@@ -44,7 +44,7 @@ public final class VpnController {
     }
 
     /** Starts the VPN with the current host map; waits up to 15 s. */
-    public static void start(Context context) throws Exception {
+    public static synchronized void start(Context context) throws Exception {
         if (isRunning()) {
             return;
         }
