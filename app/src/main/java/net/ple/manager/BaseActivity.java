@@ -3,7 +3,9 @@ package net.ple.manager;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -57,7 +59,14 @@ abstract class BaseActivity extends Activity {
         int p = Ui.dp(this, 12);
         content.setPadding(p, p, p, Ui.dp(this, 4));
         scroll.addView(content);
-        screen.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.FILL_PARENT, 0, 1f));
+        // Holo-style drop shadow under the app bar, drawn over the top of the scrolling content.
+        android.widget.FrameLayout body = new android.widget.FrameLayout(this);
+        body.addView(scroll);
+        View barShadow = new View(this);
+        barShadow.setBackgroundDrawable(Ui.shadowDown(0x38));
+        body.addView(barShadow, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.FILL_PARENT, Ui.dp(this, 6)));
+        screen.addView(body, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.FILL_PARENT, 0, 1f));
         if (tab() == 0) {
             setContentView(screen);
         } else {
@@ -125,7 +134,7 @@ abstract class BaseActivity extends Activity {
     private View appBar() {
         LinearLayout bar = Ui.horizontal(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(Ui.TEAL);
+        bar.setBackgroundDrawable(Ui.appBarBackground(this));
         ImageView nav = new ImageView(this);
         nav.setImageDrawable(new Icon(this, tab() != 0 ? Icon.Kind.MENU : Icon.Kind.BACK, 0xFFFFFFFF, 24));
         nav.setScaleType(ImageView.ScaleType.CENTER);
@@ -158,22 +167,33 @@ abstract class BaseActivity extends Activity {
     }
 
     private View drawerPanel() {
+        // Panel = white column + a soft shadow strip on its right edge (Holo-style depth over the scrim).
+        LinearLayout frame = Ui.horizontal(this);
+        frame.setClickable(true); // swallow touches so they never reach the screen below
         LinearLayout panel = Ui.vertical(this);
-        panel.setBackgroundColor(Ui.CARD);
-        panel.setClickable(true); // swallow touches so they never reach the screen below
+        panel.setBackgroundDrawable(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {Ui.CARD, 0xFFF6F8F7}));
+        frame.addView(panel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.FILL_PARENT, 1f));
+        View edge = new View(this);
+        edge.setBackgroundDrawable(Ui.shadowRight(0x40));
+        frame.addView(edge, new LinearLayout.LayoutParams(Ui.dp(this, 6), LinearLayout.LayoutParams.FILL_PARENT));
 
         LinearLayout head = Ui.vertical(this);
-        head.setBackgroundDrawable(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[] {Ui.TEAL, 0xFF2E8E75}));
+        LayerDrawable headBg = new LayerDrawable(new Drawable[] {
+            new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xFF2F9077, Ui.TEAL, 0xFF185C4A}),
+            Ui.line(0x2EFFFFFF, Math.max(1, Ui.dp(this, 1)), true),
+            Ui.line(0xFF0F3D30, Math.max(1, Ui.dp(this, 1)), false)});
+        head.setBackgroundDrawable(headBg);
         int p = Ui.dp(this, 20);
         head.setPadding(p, Ui.dp(this, 28), p, Ui.dp(this, 18));
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_launcher);
         head.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
         TextView name = new TextView(this);
-        name.setText(R.string.app_name);
+        name.setText(R.string.drawer_title);
         name.setTextColor(0xFFFFFFFF);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
+        name.setShadowLayer(2f, 0f, 1f, 0x55000000);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setPadding(0, Ui.dp(this, 10), 0, 0);
         head.addView(name);
@@ -197,8 +217,16 @@ abstract class BaseActivity extends Activity {
             LinearLayout item = Ui.horizontal(this);
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
-            item.setBackgroundDrawable(Ui.pressable(this, selected ? Ui.TEAL_TINT : 0x00000000,
-                    selected ? Ui.TEAL_TINT : Ui.GREY_TINT, 0, 24));
+            if (selected) {
+                // Holo-like selected state: soft teal gradient pill with a hairline border and inner top highlight.
+                LayerDrawable sel = new LayerDrawable(new Drawable[] {
+                    Ui.gradient(this, 0xFFE6F4EF, 0xFFD2EAE1, 0xFFB9D9CD, 24),
+                    Ui.line(0x99FFFFFF, Math.max(1, Ui.dp(this, 1)), true)});
+                sel.setLayerInset(1, Ui.dp(this, 14), Math.max(1, Ui.dp(this, 1)), Ui.dp(this, 14), 0);
+                item.setBackgroundDrawable(sel);
+            } else {
+                item.setBackgroundDrawable(Ui.pressable(this, 0x00000000, Ui.GREY_TINT, 0, 24));
+            }
             ImageView icon = new ImageView(this);
             icon.setImageDrawable(new Icon(this, icons[i], selected ? Ui.TEAL : Ui.TEXT2, 24));
             item.addView(icon);
@@ -230,7 +258,7 @@ abstract class BaseActivity extends Activity {
             items.addView(item, lp);
         }
         panel.addView(items);
-        return panel;
+        return frame;
     }
 
     /** "Root · iptables · 2 tweaks on" in the drawer header; failures just leave the placeholder. */
@@ -252,7 +280,8 @@ abstract class BaseActivity extends Activity {
                         }
                         String root = getString(s.suType != null ? R.string.drawer_root : R.string.drawer_no_root);
                         String redirect = s.redirectMode != null && !"none".equals(s.redirectMode)
-                                ? " · " + s.redirectMode : "";
+                                ? " · " + ("forwarder".equals(s.redirectMode) ? getString(R.string.drawer_forwarder)
+                                        : s.redirectMode) : "";
                         drawerStatus.setText(root + redirect + " · "
                                 + getResources().getQuantityString(R.plurals.drawer_tweaks_on, on, on));
                     }

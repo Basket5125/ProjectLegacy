@@ -54,14 +54,12 @@ public final class BrowseActivity extends BaseActivity {
         content.addView(Ui.header(this, getString(R.string.browse_repos)));
         repoList = Ui.vertical(this);
         content.addView(repoList);
-        LinearLayout repoButtons = Ui.horizontal(this);
-        repoButtons.addView(Ui.button(this, R.string.browse_add_repo, new View.OnClickListener() {
+        LinearLayout repoButtons = Ui.buttonRow(this, Ui.button(this, R.string.browse_add_repo, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 addRepoDialog();
             }
-        }));
-        repoButtons.addView(Ui.button(this, R.string.browse_refresh, new View.OnClickListener() {
+        }), Ui.secondaryButton(this, R.string.browse_refresh, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 Ui.toast(BrowseActivity.this, getString(R.string.browse_refreshing));
