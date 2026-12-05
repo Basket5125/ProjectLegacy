@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- DEBUG BUILDS ONLY: E2E helpers (scripts/e2e.sh --no-root). Not present in release. -->
+<!-- DEBUG BUILDS ONLY: E2E helpers (scripts/e2e.sh, no-root mode). Not present in release. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
         <activity
