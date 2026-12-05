@@ -328,6 +328,11 @@ public final class FakeEngineClient implements EngineClient {
     }
 
     @Override
+    public void setPreferVpn(boolean enabled, Result<String> cb) {
+        reply(cb, "interception mode: " + (enabled ? "vpn" : "root"));
+    }
+
+    @Override
     public void addTrustedKey(String publicKeyFile, String label, Result<String> cb) {
         if (!publicKeyFile.startsWith("ple-pubkey-v1 ")) {
             fail(cb, "not a P:Le public key file");

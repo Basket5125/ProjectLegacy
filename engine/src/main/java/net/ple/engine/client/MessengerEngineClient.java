@@ -216,6 +216,13 @@ public final class MessengerEngineClient implements EngineClient {
     }
 
     @Override
+    public void setPreferVpn(boolean enabled, Result<String> cb) {
+        Bundle b = new Bundle();
+        b.putBoolean(EngineService.KEY_ENABLED, enabled);
+        request(EngineService.MSG_SET_PREFER_VPN, b, cb, TEXT);
+    }
+
+    @Override
     public void addTrustedKey(String publicKeyFile, String label, Result<String> cb) {
         Bundle b = new Bundle();
         b.putString(EngineService.KEY_KEY_FILE, publicKeyFile);
