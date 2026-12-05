@@ -134,33 +134,63 @@ final class Ui {
     }
 
     /** Paints a {@code px}-high line at the top (or bottom) of its bounds and nothing else. */
-    static Drawable line(final int color, final int px, final boolean top) {
-        return new Drawable() {
-            private final Paint paint = new Paint();
+    static Drawable line(int color, int px, boolean top) {
+        return new LineDrawable(color, px, top);
+    }
 
-            @Override
-            public void draw(Canvas canvas) {
-                paint.setColor(color);
-                Rect b = getBounds();
-                int y = top ? b.top : b.bottom - px;
-                canvas.drawRect(b.left, y, b.right, y + px, paint);
-            }
+    /**
+     * 1px highlight/edge line. Has a {@link Drawable.ConstantState}: on Android 5.x a StateListDrawable mutates its
+     * LayerDrawable children, which clones every layer through its constant state (null there = NPE at startup).
+     */
+    static final class LineDrawable extends Drawable {
+        private final int color;
+        private final int px;
+        private final boolean top;
+        private final Paint paint = new Paint();
 
-            @Override
-            public void setAlpha(int alpha) {
-                paint.setAlpha(alpha);
-            }
+        LineDrawable(int color, int px, boolean top) {
+            this.color = color;
+            this.px = px;
+            this.top = top;
+            paint.setColor(color);
+        }
 
-            @Override
-            public void setColorFilter(ColorFilter cf) {
-                paint.setColorFilter(cf);
-            }
+        @Override
+        public void draw(Canvas canvas) {
+            Rect b = getBounds();
+            int y = top ? b.top : b.bottom - px;
+            canvas.drawRect(b.left, y, b.right, y + px, paint);
+        }
 
-            @Override
-            public int getOpacity() {
-                return PixelFormat.TRANSLUCENT;
-            }
-        };
+        @Override
+        public void setAlpha(int alpha) {
+            paint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter cf) {
+            paint.setColorFilter(cf);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+
+        @Override
+        public ConstantState getConstantState() {
+            return new ConstantState() {
+                @Override
+                public Drawable newDrawable() {
+                    return new LineDrawable(color, px, top);
+                }
+
+                @Override
+                public int getChangingConfigurations() {
+                    return 0;
+                }
+            };
+        }
     }
 
     static GradientDrawable rounded(Context c, int fill, int strokeColor, int radiusDp) {
