@@ -138,10 +138,29 @@ public final class Engine {
         this.invoker = new HandlerInvoker(4, HandlerInvoker.DEFAULT_TIMEOUT_MS, log, new TweakFailureListener() {
             @Override
             public void onHandlerFailure(String tweakId, String kind, Throwable error) {
+                // Network failures (no WiFi, DNS, upstream down) are not tweak bugs: counting them made the watchdog
+                // disable genie-news while the phone's WiFi was off. They still produce 502 and a log entry.
+                if (isNetworkFailure(error)) {
+                    log.warn(tweakId, "handler failed on network I/O (not counted by the watchdog): " + error, null);
+                    return;
+                }
                 recordFailure(tweakId, kind);
             }
         });
         // The capability list is built in ensureRestored(): CaTrustCapability keeps its bookkeeping in the state.
+    }
+
+    /** True if the failure was caused by I/O (network, DNS, upstream), anywhere in the cause chain. */
+    static boolean isNetworkFailure(Throwable error) {
+        for (Throwable t = error; t != null; t = t.getCause()) {
+            if (t instanceof java.io.IOException) {
+                return true;
+            }
+            if (t.getCause() == t) {
+                break;
+            }
+        }
+        return false;
     }
 
     public static synchronized Engine get(Context context) {

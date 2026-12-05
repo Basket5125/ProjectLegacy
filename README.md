@@ -6,9 +6,9 @@ request into calls to today's API and answers in the format the old app expects.
 
 P:Le **never modifies or redistributes** app APKs. Tweaks contain only traffic-translation logic.
 
-> Status: **Phase 3 — manager UI** complete. Phase 2 (interception engine) verified end-to-end on emulators
+> Status: **Phase 4 — repositories and updates** complete (install with dependencies, update, cascade uninstall verified on the S4). Phase 3 — manager UI complete. Phase 2 (interception engine) verified end-to-end on emulators
 > (Android 2.3, 4.1, 4.4, 5.1) and a rooted Galaxy S4; Phase 3 verified by hand on the S4 (open a `.ple`, install,
-> enable, old app answered, disable, uninstall — system restored). Next: Phase 4 (repositories and updates).
+> enable, old app answered, disable, uninstall — system restored). Next: Phase 5 (VPN mode without root).
 
 ## Supported systems
 
