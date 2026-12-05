@@ -165,4 +165,26 @@
     <string name="cap_state_active">Active</string>
     <string name="cap_state_setup">Not set up</string>
     <string name="cap_state_unsupported">Unsupported</string>
+    <!-- VPN mode (ADR-0014) -->
+    <string name="sys_mode">Interception: %1$s</string>
+    <string name="sys_vpn">VPN: %1$s</string>
+    <string name="mode_root">Root mode (hosts file, kernel redirect, system certificate)</string>
+    <string name="mode_vpn">VPN mode (no root needed)</string>
+    <string name="mode_none">Not available on this phone (needs root on Android 2.3)</string>
+    <string name="vpn_running">Running</string>
+    <string name="vpn_stopped">Allowed, starts when a tweak is on</string>
+    <string name="vpn_needs_consent">Not allowed yet</string>
+    <string name="vpn_unsupported">Needs Android 4.0 or newer</string>
+    <string name="vpn_setup_title">Set up VPN mode</string>
+    <string name="vpn_setup_intro">Without root, P:Le uses a small VPN that only carries traffic for the apps your tweaks revive. Everything else on the phone keeps its normal connection.</string>
+    <string name="vpn_step1">1. Allow P:Le to create a VPN. Android shows a key icon while it runs. Another VPN app will be disconnected.</string>
+    <string name="vpn_step1_done">1. VPN allowed.</string>
+    <string name="vpn_step2">2. Install the P:Le certificate so old apps trust it. Android asks you to set a screen lock (PIN, pattern or password) if you have none.</string>
+    <string name="vpn_step2_done">2. Certificate installed.</string>
+    <string name="vpn_step3">3. Turn a tweak on. The VPN starts by itself and stops when the last tweak is off.</string>
+    <string name="btn_allow_vpn">Allow VPN</string>
+    <string name="vpn_allowed">VPN allowed</string>
+    <string name="vpn_denied">VPN not allowed</string>
+    <string name="settings_prefer_vpn">Use VPN mode even with root</string>
+    <string name="settings_prefer_vpn_hint">Leaves system files untouched. Turn all tweaks off before switching.</string>
 </resources>

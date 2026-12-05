@@ -70,6 +70,25 @@ public final class SettingsActivity extends BaseActivity {
         devRow.addView(dev);
         content.addView(devRow);
 
+        if (android.os.Build.VERSION.SDK_INT >= 14) {
+            CheckBox vpn = Ui.toggle(this);
+            vpn.setChecked(p.preferVpn);
+            vpn.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(CompoundButton b, boolean checked) {
+                    engine.setPreferVpn(checked, reloading());
+                }
+            });
+            LinearLayout vpnText = Ui.vertical(this);
+            vpnText.addView(Ui.text(this, getString(R.string.settings_prefer_vpn)));
+            vpnText.addView(Ui.secondary(this, getString(R.string.settings_prefer_vpn_hint)));
+            LinearLayout vpnRow = Ui.horizontal(this);
+            vpnRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            vpnRow.addView(vpnText, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            vpnRow.addView(vpn);
+            content.addView(vpnRow);
+        }
+
         content.addView(Ui.header(this, getString(R.string.settings_keys)));
         for (final Model.TrustedKey k : p.trustedKeys) {
             LinearLayout row = Ui.horizontal(this);
