@@ -288,6 +288,9 @@ public class VideoRedirectEndpoint implements Endpoint {
         if (videoId == null) {
             videoId = qs.get("video_id");
         }
+        if (videoId == null) {
+            videoId = qs.get("id"); // /getraw?id= links from feeds of the truehosting GData server
+        }
         // yt2009-style links append suffixes such as "VIDEO_ID/lower" or "VIDEO_ID/mp4".
         if (videoId != null && videoId.length() > 11
                 && InnertubeEndpoint.isValidVideoId(videoId.substring(0, 11))) {

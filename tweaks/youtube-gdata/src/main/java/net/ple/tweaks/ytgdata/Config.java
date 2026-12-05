@@ -22,8 +22,6 @@ final class Config {
         defaults.put("visitor_data", "CgtaUVZYcmNmQXlIUSjtuZ-fBg%3D%3D");
         defaults.put("preferred_itag", "18");
         defaults.put("playback_mode", "360p");
-        defaults.put("invidious_instance", "");
-        defaults.put("invidious_list_url", "http://144.31.189.129/notPipe.json");
         defaults.put("audio_quality", "high");
         defaults.put("ryd_enabled", "false");
         defaults.put("show_captions", "true");

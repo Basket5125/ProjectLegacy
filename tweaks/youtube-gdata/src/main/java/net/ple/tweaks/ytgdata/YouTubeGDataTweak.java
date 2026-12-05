@@ -24,6 +24,11 @@ public final class YouTubeGDataTweak extends AbstractTweak {
 
     static final String GDATA = "gdata.youtube.com";
     static final String WWW = "www.youtube.com";
+    /**
+     * Community GData server several re-hosted 4.x/5.x builds were pointed at (e.g. the 4.1.23 build on the test
+     * phone); answered exactly like gdata.youtube.com.
+     */
+    static final String TRUEHOSTING = "gdatav2.truehosting.net";
 
     /** Proxy route table (ProxyServer.registerRoutes), GData part. Order does not matter: the router picks the most specific. */
     static final Object[][] GDATA_ROUTES = {
@@ -56,6 +61,7 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         {"/timedtext", new CaptionsEndpoint()},
         {"/complete/search", new InnertubeEndpoint("suggestions")},
         {"/get_video", new VideoRedirectEndpoint()},
+        {"/getraw", new VideoRedirectEndpoint()},
         {"/feeds/api/users/default", new StubEndpoint()},
         {"/feeds/api/users/default/*", new StubEndpoint()},
         {"/feeds/api/users/*/favorites", new StubEndpoint()},
@@ -82,6 +88,7 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         Host.settings = ctx.settings();
         Host.cacheDir = Host.findCacheDir();
         register(ctx.router(), GDATA, GDATA_ROUTES);
+        register(ctx.router(), TRUEHOSTING, GDATA_ROUTES);
         register(ctx.router(), WWW, WWW_ROUTES);
         ctx.log().info("youtube-gdata routes registered (cache " + (Host.cacheDir != null ? Host.cacheDir : "memory only")
                 + ")");
