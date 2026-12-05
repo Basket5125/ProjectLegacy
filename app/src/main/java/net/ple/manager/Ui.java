@@ -310,6 +310,9 @@ final class Ui {
         Button b = button(c, label, l);
         b.setTextColor(TEAL);
         b.setBackgroundDrawable(raised(c, CARD, 0xFFEFF4F2, TEAL_TINT, 0xFFB9D6CC, 0xFFFFFFFF, 0xFFC9DFD7));
+        // setBackgroundDrawable() replaced the padding set in button(); restore it.
+        int p = dp(c, 16);
+        b.setPadding(p, dp(c, 11), p, dp(c, 11));
         return b;
     }
 

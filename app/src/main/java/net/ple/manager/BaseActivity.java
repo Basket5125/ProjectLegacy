@@ -216,7 +216,6 @@ abstract class BaseActivity extends Activity {
             final boolean selected = labels[i] == tab();
             LinearLayout item = Ui.horizontal(this);
             item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
             if (selected) {
                 // Holo-like selected state: soft teal gradient pill with a hairline border and inner top highlight.
                 LayerDrawable sel = new LayerDrawable(new Drawable[] {
@@ -227,6 +226,9 @@ abstract class BaseActivity extends Activity {
             } else {
                 item.setBackgroundDrawable(Ui.pressable(this, 0x00000000, Ui.GREY_TINT, 0, 24));
             }
+            // After the background: setBackgroundDrawable() replaces the view's padding with the drawable's (the
+            // selected pill has insets), which shifted the selected item's icon and label left.
+            item.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
             ImageView icon = new ImageView(this);
             icon.setImageDrawable(new Icon(this, icons[i], selected ? Ui.TEAL : Ui.TEXT2, 24));
             item.addView(icon);
