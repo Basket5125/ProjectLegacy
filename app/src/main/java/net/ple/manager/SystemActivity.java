@@ -44,14 +44,16 @@ public final class SystemActivity extends BaseActivity {
             content.addView(Ui.warning(this, getString(R.string.restart_banner)));
         }
         content.addView(Ui.text(this, getString(R.string.sys_android, s.sdkInt)));
-        content.addView(Ui.text(this, getString(R.string.sys_root, s.rootState, s.suType != null ? s.suType : "")));
-        content.addView(Ui.text(this, getString(R.string.sys_hosts, orNone(s.hostsTarget))));
-        content.addView(Ui.text(this, getString(R.string.sys_redirect, orNone(s.redirectMode))));
-        content.addView(Ui.text(this, getString(R.string.sys_ca, orNone(s.caInstalledIn))));
+        content.addView(Ui.text(this, getString(R.string.sys_root, rootText(s))));
+        content.addView(Ui.text(this, getString(R.string.sys_hosts,
+                s.hostsTarget != null ? s.hostsTarget : getString(R.string.sys_off))));
+        content.addView(Ui.text(this, getString(R.string.sys_redirect, redirectText(s.redirectMode))));
+        content.addView(Ui.text(this, getString(R.string.sys_ca, caText(s.caInstalledIn))));
+        content.addView(Ui.text(this, getString(R.string.sys_upstream, upstreamText(s.upstream))));
         if (s.caFingerprintSha256 != null) {
-            content.addView(Ui.mono(this, getString(R.string.sys_ca_fp, s.caFingerprintSha256)));
+            content.addView(Ui.secondary(this, getString(R.string.sys_ca_fp_label)));
+            content.addView(Ui.mono(this, fingerprintBlock(s.caFingerprintSha256)));
         }
-        content.addView(Ui.text(this, getString(R.string.sys_upstream, orNone(s.upstream))));
         Ui.capabilities(content, R.string.section_capabilities, s.capabilities);
 
         content.addView(Ui.header(this, getString(R.string.section_actions)));
@@ -98,8 +100,93 @@ public final class SystemActivity extends BaseActivity {
         }
     }
 
-    private String orNone(String s) {
-        return s != null ? s : getString(R.string.none);
+    /** "Available (SuperSU)", "Not set up yet (Magisk)", "Not found". */
+    private String rootText(Model.SystemInfo s) {
+        if (s.suType == null) {
+            return getString(R.string.sys_root_none);
+        }
+        String flavor = suName(s.suType);
+        return getString("available".equals(s.rootState) ? R.string.sys_root_available : R.string.sys_root_setup, flavor);
+    }
+
+    private static String suName(String type) {
+        String t = type.toUpperCase(java.util.Locale.US);
+        if (t.contains("SUPERSU")) {
+            return "SuperSU";
+        }
+        if (t.contains("MAGISK")) {
+            return "Magisk";
+        }
+        if (t.contains("TEST")) {
+            return "test su";
+        }
+        return "su";
+    }
+
+    private String redirectText(String mode) {
+        if ("iptables".equals(mode)) {
+            return getString(R.string.sys_redirect_iptables);
+        }
+        if ("forwarder".equals(mode)) {
+            return getString(R.string.sys_redirect_forwarder);
+        }
+        return mode == null || "none".equals(mode) ? getString(R.string.sys_off) : mode;
+    }
+
+    private String caText(String where) {
+        if ("system-dir".equals(where)) {
+            return getString(R.string.sys_ca_system_dir);
+        }
+        if ("system-bks".equals(where)) {
+            return getString(R.string.sys_ca_system_bks);
+        }
+        if ("user".equals(where)) {
+            return getString(R.string.sys_ca_user);
+        }
+        return where == null || "none".equals(where) ? getString(R.string.sys_ca_none) : where;
+    }
+
+    /** "conscrypt [TLSv1.2, TLSv1.3]" → "Modern TLS (Conscrypt: TLS 1.2, 1.3)"; platform; unavailable: reason. */
+    private String upstreamText(String upstream) {
+        if (upstream == null) {
+            return getString(R.string.sys_upstream_unknown);
+        }
+        if (upstream.startsWith("conscrypt")) {
+            java.util.List<String> versions = new java.util.ArrayList<String>();
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("TLSv(1\\.[0-9])").matcher(upstream);
+            while (m.find()) {
+                if (!m.group(1).equals("1") && !m.group(1).equals("1.0") && !m.group(1).equals("1.1")) {
+                    versions.add(versions.isEmpty() ? "TLS " + m.group(1) : m.group(1));
+                }
+            }
+            String list = android.text.TextUtils.join(", ", versions);
+            return getString(R.string.sys_upstream_conscrypt, list.length() > 0 ? list : "TLS");
+        }
+        if (upstream.startsWith("platform")) {
+            return getString(R.string.sys_upstream_platform);
+        }
+        if (upstream.startsWith("unavailable")) {
+            String reason = upstream.substring("unavailable".length()).replaceFirst("^[:\\s]+", "");
+            int cut = reason.indexOf(" — ");
+            if (cut > 0) {
+                reason = reason.substring(0, cut);
+            }
+            return getString(R.string.sys_upstream_unavailable, reason);
+        }
+        return upstream;
+    }
+
+    /** SHA-256 fingerprint as four lines of 8 bytes, so it wraps cleanly on narrow screens. */
+    static String fingerprintBlock(String fp) {
+        String[] bytes = fp.replace(" ", "").split(":");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < bytes.length; i++) {
+            if (i > 0) {
+                sb.append(i % 8 == 0 ? "\n" : ":");
+            }
+            sb.append(bytes[i]);
+        }
+        return sb.toString();
     }
 
     private View.OnClickListener confirmed(final int title, final int explanation, final Runnable action) {
