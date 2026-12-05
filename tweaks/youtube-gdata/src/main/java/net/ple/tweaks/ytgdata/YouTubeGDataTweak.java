@@ -1,0 +1,247 @@
+package net.ple.tweaks.ytgdata;
+
+import java.io.UnsupportedEncodingException;
+import java.net.URLDecoder;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import net.ple.sdk.AbstractTweak;
+import net.ple.sdk.Handler;
+import net.ple.sdk.Request;
+import net.ple.sdk.Response;
+import net.ple.sdk.Router;
+import net.ple.sdk.TweakContext;
+
+/**
+ * Revives the old YouTube Android apps (GData v2 API, versions 2.x–5.x) by answering their requests to
+ * gdata.youtube.com (and a few www.youtube.com paths) with data from today's YouTube. The endpoint code is a port of
+ * the viitube proxy (MIT, same author as the user); this class maps the proxy's route table onto the PLE router and
+ * converts requests and responses.
+ */
+public final class YouTubeGDataTweak extends AbstractTweak {
+
+    static final String GDATA = "gdata.youtube.com";
+    static final String WWW = "www.youtube.com";
+
+    /** Proxy route table (ProxyServer.registerRoutes), GData part. Order does not matter: the router picks the most specific. */
+    static final Object[][] GDATA_ROUTES = {
+        {"/youtube/accounts/registerDevice", new RegisterDeviceEndpoint()},
+        {"/feeds/api/standardfeeds/*/most_popular", new MostPopularEndpoint()},
+        {"/feeds/api/standardfeeds/*/most_popular/*", new MostPopularEndpoint()},
+        {"/feeds/api/standardfeeds/*/*", new MostPopularEndpoint()},
+        {"/feeds/api/standardfeeds/*", new MostPopularEndpoint()},
+        {"/feeds/api/charts/live/events/live_now", new LiveEventsEndpoint()},
+        {"/feeds/api/videoCategories", new VideoCategoriesEndpoint()},
+        {"/feeds/api/videos/categories", new VideoCategoriesEndpoint()},
+        {"/feeds/api/channels", new ChannelSearchEndpoint()},
+        {"/feeds/api/channels/*", new ChannelEndpoint("channel")},
+        {"/feeds/api/videos", new InnertubeEndpoint("search")},
+        {"/feeds/api/videos/*/comments", new InnertubeEndpoint("comments")},
+        {"/feeds/api/videos/*/captions", new CaptionsEndpoint("gdata")},
+        {"/feeds/api/videos/*/related", new InnertubeEndpoint("related")},
+        {"/feeds/api/users/*/uploads", new ChannelEndpoint("uploads")},
+        {"/feeds/api/users/*/playlists", new ChannelEndpoint("playlists")},
+        {"/feeds/api/users/*/playlists/*", new PlaylistEndpoint(true)},
+        {"/feeds/api/users/*/activity", new ChannelEndpoint("activity")},
+        {"/feeds/api/users/*/events", new ChannelEndpoint("activity")},
+        {"/feeds/api/events", new ChannelEndpoint("events")},
+        {"/feeds/api/users/*", new ChannelEndpoint("channel")},
+        {"/feeds/api/playlists/*", new PlaylistEndpoint()},
+        {"/video/*", new VideoRedirectEndpoint()},
+        {"/feeds/api/videos/*", new VideoInfoEndpoint()},
+        {"/feeds/player/videos/*", new VideoInfoEndpoint()},
+        {"/api/timedtext", new CaptionsEndpoint()},
+        {"/timedtext", new CaptionsEndpoint()},
+        {"/complete/search", new InnertubeEndpoint("suggestions")},
+        {"/get_video", new VideoRedirectEndpoint()},
+        {"/feeds/api/users/default", new StubEndpoint()},
+        {"/feeds/api/users/default/*", new StubEndpoint()},
+        {"/feeds/api/users/*/favorites", new StubEndpoint()},
+        {"/feeds/api/users/*/icon", new StubEndpoint()},
+    };
+
+    /** Paths on www.youtube.com the old apps call; the rest of that host is passed through. */
+    static final Object[][] WWW_ROUTES = {
+        {"/get_video", new VideoRedirectEndpoint()},
+        {"/channel_fh264_getvideo", new VideoRedirectEndpoint()},
+        {"/get_480", new VideoRedirectEndpoint()},
+        {"/exp_hd", new VideoRedirectEndpoint()},
+        {"/api/timedtext", new CaptionsEndpoint()},
+        {"/timedtext", new CaptionsEndpoint()},
+    };
+
+    private static final String[] METHODS = {"GET", "POST", "PUT", "DELETE"};
+
+    @Override
+    public void onLoad(TweakContext ctx) throws Exception {
+        super.onLoad(ctx);
+        Host.log = ctx.log();
+        Host.upstream = ctx.upstream();
+        Host.settings = ctx.settings();
+        Host.cacheDir = Host.findCacheDir();
+        register(ctx.router(), GDATA, GDATA_ROUTES);
+        register(ctx.router(), WWW, WWW_ROUTES);
+        ctx.log().info("youtube-gdata routes registered (cache " + (Host.cacheDir != null ? Host.cacheDir : "memory only")
+                + ")");
+    }
+
+    private static void register(Router router, String host, Object[][] routes) {
+        for (Object[] r : routes) {
+            String pattern = (String) r[0];
+            Endpoint endpoint = (Endpoint) r[1];
+            String sdkPattern = toSdkPattern(pattern);
+            Handler handler = new EndpointHandler(endpoint, pattern);
+            for (String m : METHODS) {
+                router.route(m, host, sdkPattern, handler);
+            }
+        }
+    }
+
+    /** Proxy "*" segments become SDK {pN} parameters. */
+    static String toSdkPattern(String pattern) {
+        StringBuilder sb = new StringBuilder();
+        int n = 0;
+        for (String seg : pattern.substring(1).split("/")) {
+            sb.append('/');
+            sb.append(seg.equals("*") ? "{p" + (n++) + "}" : seg);
+        }
+        return sb.toString();
+    }
+
+    /** Runs one proxy endpoint for an engine request. */
+    static final class EndpointHandler implements Handler {
+        private final Endpoint endpoint;
+        private final int params;
+
+        EndpointHandler(Endpoint endpoint, String pattern) {
+            this.endpoint = endpoint;
+            int count = 0;
+            for (String seg : pattern.split("/")) {
+                if (seg.equals("*")) {
+                    count++;
+                }
+            }
+            this.params = count;
+        }
+
+        @Override
+        public Response handle(Request request) throws Exception {
+            String[] pathParams = new String[params];
+            for (int i = 0; i < params; i++) {
+                pathParams[i] = request.pathParam("p" + i);
+            }
+            NanoHTTPD.Response r = endpoint.handle(new Session(request), pathParams, Config.get(), Ctx.INSTANCE);
+            return convert(r);
+        }
+    }
+
+    static Response convert(NanoHTTPD.Response r) {
+        if (r == null) {
+            return Response.status(404);
+        }
+        int status = r.status.getRequestStatus();
+        Response out;
+        if (r.data == null || r.length == 0) {
+            out = Response.status(status);
+            if (r.mimeType != null && r.length == 0 && status != 204 && status != 304 && status != 302) {
+                out = Response.bytes(status, r.mimeType, new byte[0]);
+            }
+        } else {
+            out = Response.stream(status, r.mimeType != null ? r.mimeType : "application/octet-stream", r.data,
+                    r.length);
+        }
+        for (String[] h : r.headers) {
+            String name = h[0].toLowerCase(Locale.US);
+            if (name.equals("content-length") || name.equals("connection") || name.equals("transfer-encoding")
+                    || name.equals("keep-alive") || name.equals("content-type")) {
+                continue;
+            }
+            out.header(h[0], h[1]);
+        }
+        return out;
+    }
+
+    /** NanoHTTPD-style view of an engine request. */
+    static final class Session implements NanoHTTPD.IHTTPSession {
+        private final Request request;
+        private Map<String, String> headers;
+        private Map<String, String> parms;
+
+        Session(Request request) {
+            this.request = request;
+        }
+
+        @Override
+        public Map<String, String> getHeaders() {
+            if (headers == null) {
+                Map<String, String> m = new HashMap<String, String>();
+                for (String name : request.headerNames()) {
+                    m.put(name.toLowerCase(Locale.US), request.header(name));
+                }
+                if (!m.containsKey("host")) {
+                    m.put("host", request.host());
+                }
+                headers = m;
+            }
+            return headers;
+        }
+
+        @Override
+        public Map<String, String> getParms() {
+            if (parms == null) {
+                parms = parseQuery(request.rawQuery());
+            }
+            return parms;
+        }
+
+        @Override
+        public NanoHTTPD.Method getMethod() {
+            try {
+                return NanoHTTPD.Method.valueOf(request.method());
+            } catch (IllegalArgumentException e) {
+                return NanoHTTPD.Method.GET;
+            }
+        }
+
+        @Override
+        public String getUri() {
+            return request.path();
+        }
+    }
+
+    /** First value per name, URL-decoded (NanoHTTPD getParms semantics). */
+    static Map<String, String> parseQuery(String raw) {
+        Map<String, String> m = new HashMap<String, String>();
+        if (raw == null || raw.length() == 0) {
+            return m;
+        }
+        List<String> pairs = new ArrayList<String>();
+        for (String p : raw.split("&")) {
+            pairs.add(p);
+        }
+        for (String p : pairs) {
+            if (p.length() == 0) {
+                continue;
+            }
+            int eq = p.indexOf('=');
+            String k = decode(eq < 0 ? p : p.substring(0, eq));
+            String v = eq < 0 ? "" : decode(p.substring(eq + 1));
+            if (!m.containsKey(k)) {
+                m.put(k, v);
+            }
+        }
+        return m;
+    }
+
+    private static String decode(String s) {
+        try {
+            return URLDecoder.decode(s, "UTF-8");
+        } catch (UnsupportedEncodingException e) {
+            return s;
+        } catch (IllegalArgumentException e) {
+            return s;
+        }
+    }
+}

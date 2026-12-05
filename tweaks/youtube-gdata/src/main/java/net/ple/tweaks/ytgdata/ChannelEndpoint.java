@@ -214,7 +214,12 @@ public class ChannelEndpoint implements Endpoint {
         }
 
         private static long views(String text) {
-            return text == null ? 0 : YoutubeiResponses.parseCount(text);
+            if (text == null) return 0;
+            try {
+                return Long.parseLong(InnertubeEndpoint.numericCount(text));
+            } catch (NumberFormatException e) {
+                return 0;
+            }
         }
     }
 

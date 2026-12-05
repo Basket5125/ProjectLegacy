@@ -81,7 +81,8 @@ final class BuildCommand implements Command {
         }
 
         String sdkClasspath = sdkClasspath();
-        compile(sources, sdkClasspath, classes, err);
+        // android.jar too: tweaks may use framework classes the engine exposes to them (android.*, org.json, org.xml).
+        compile(sources, sdkClasspath + java.io.File.pathSeparator + sdk.androidJar(), classes, err);
         Path entry = classes.resolve(manifest.entryPoint().replace('.', '/') + ".class");
         if (!Files.isRegularFile(entry)) {
             throw new CliException(Main.DATA_ERR, "entryPoint " + manifest.entryPoint() + " was not compiled from "
