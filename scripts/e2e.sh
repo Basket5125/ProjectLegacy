@@ -202,7 +202,8 @@ $ADB install -r "$CLIENT_APK" | has Success || fail "install $CLIENT_APK"
 $ADB push "$PLE" "$REMOTE_PLE" >/dev/null
 sh_ "chmod 644 $REMOTE_PLE"
 if [[ $NOROOT == 1 ]]; then
-  (( $(sh_ getprop ro.build.version.sdk) >= 14 )) || fail "--no-root needs API 14+"
+  SDK=$(sh_ getprop ro.build.version.sdk)
+  (( SDK >= 14 )) || fail "--no-root needs API 14+"
 fi
 
 # Baseline for the cleanup check.
@@ -282,8 +283,10 @@ if [[ $NOROOT == 1 ]]; then
   CA_HASH=$(openssl x509 -in "$CA_LOCAL" -noout -subject_hash_old) || fail "openssl subject_hash_old"
   openssl x509 -in "$CA_LOCAL" -outform DER -out "$CA_LOCAL.der"
   $ADB push "$CA_LOCAL.der" /data/local/tmp/ple-ca.der >/dev/null
-  USER_CA=/data/misc/keychain/cacerts-added/$CA_HASH.0
-  sh_ "mkdir -p /data/misc/keychain/cacerts-added && chown system:system /data/misc/keychain /data/misc/keychain/cacerts-added 2>/dev/null; chmod 755 /data/misc/keychain/cacerts-added; cat /data/local/tmp/ple-ca.der > $USER_CA && chown system:system $USER_CA && chmod 644 $USER_CA && rm /data/local/tmp/ple-ca.der"
+  # Android 4.0-4.1 keep user CAs in /data/misc/keychain; 4.2+ (multi-user) in /data/misc/user/<user>/.
+  if (( SDK >= 17 )); then USER_CA_DIR=/data/misc/user/0/cacerts-added; else USER_CA_DIR=/data/misc/keychain/cacerts-added; fi
+  USER_CA=$USER_CA_DIR/$CA_HASH.0
+  sh_ "mkdir -p $USER_CA_DIR && chown system:system $USER_CA_DIR && chmod 755 $USER_CA_DIR; cat /data/local/tmp/ple-ca.der > $USER_CA && chown system:system $USER_CA && chmod 644 $USER_CA && rm /data/local/tmp/ple-ca.der"
   rm -f "$CA_LOCAL" "$CA_LOCAL.der"
   echo "user CA placed at $USER_CA"
 fi
