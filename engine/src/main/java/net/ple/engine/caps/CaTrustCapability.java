@@ -21,7 +21,9 @@ import net.ple.root.SystemCaStore;
  *   <li>root, API 14+: {@code /system/etc/security/cacerts/<subject_hash_old>.N} in Android's own file format;</li>
  *   <li>root, API 9–13: entry added to {@code cacerts.bks} (BKS-V1), checked with the platform's own BKS loader
  *       before the file is replaced; teardown restores the original bytes;</li>
- *   <li>no root, API 14+: NEEDS_SETUP through {@code KeyChain} (manager UI, Phase 3) — not automated here.</li>
+ *   <li>no root, API 14+ (VPN mode, ADR-0014): the user store. The manager UI installs the CA through
+ *       {@code KeyChain}; this capability only checks {@code AndroidCAStore} for a {@code user:} entry with our CA.
+ *       An app cannot remove a user CA, so teardown leaves it and tells the user where to remove it.</li>
  * </ul>
  */
 public final class CaTrustCapability implements Capability {
@@ -36,6 +38,7 @@ public final class CaTrustCapability implements Capability {
     private final File backupDir;
     private final EngineLogImpl log;
     private boolean restartRequired;
+    private volatile boolean userStoreMode;
 
     public CaTrustCapability(RootAccess root, PkiStore pki, EngineState state, File backupDir, EngineLogImpl log) {
         this.root = root;
@@ -50,8 +53,43 @@ public final class CaTrustCapability implements Capability {
         return ID;
     }
 
+    /** VPN mode: trust comes from the user store instead of the system store. */
+    public void setUserStoreMode(boolean on) {
+        userStoreMode = on;
+    }
+
+    /** True if our CA is in the user store ({@code AndroidCAStore} alias {@code user:...}). API 14+. */
+    public boolean isInUserStore() {
+        if (Build.VERSION.SDK_INT < 14) {
+            return false;
+        }
+        try {
+            X509Certificate ca = pki.ca().certificate();
+            KeyStore ks = KeyStore.getInstance("AndroidCAStore");
+            ks.load(null, null);
+            java.util.Enumeration<String> aliases = ks.aliases();
+            while (aliases.hasMoreElements()) {
+                String a = aliases.nextElement();
+                if (a.startsWith("user:") && ca.equals(ks.getCertificate(a))) {
+                    return true;
+                }
+            }
+        } catch (Exception e) {
+            log.warn(ID, "cannot read the user CA store", e);
+        }
+        return false;
+    }
+
     @Override
     public Status check() {
+        if (userStoreMode) {
+            if (Build.VERSION.SDK_INT < 14) {
+                return new Status(Availability.UNSUPPORTED, "Android 2.3 without root cannot trust a new CA");
+            }
+            return isInUserStore() ? new Status(Availability.AVAILABLE, "user store")
+                    : new Status(Availability.NEEDS_SETUP,
+                            "install the P:Le certificate (System screen); Android requires a screen lock");
+        }
         if (root.detect().found) {
             return new Status(Availability.NEEDS_SETUP, "system store via root");
         }
@@ -68,6 +106,13 @@ public final class CaTrustCapability implements Capability {
     @Override
     public void setup() throws Exception {
         X509Certificate ca = pki.ca().certificate();
+        if (userStoreMode) {
+            if (!isInUserStore()) {
+                throw new IllegalStateException("install the P:Le certificate first: P:Le, System, Install certificate");
+            }
+            log.info(ID, "CA " + pki.ca().fingerprintSha256() + " trusted through the user store");
+            return;
+        }
         if (!root.detect().found) {
             throw new IllegalStateException("ca_trust without root needs the KeyChain flow of the manager UI");
         }
@@ -130,6 +175,11 @@ public final class CaTrustCapability implements Capability {
 
     @Override
     public void teardown() throws Exception {
+        if (userStoreMode && state.capabilityData(KEY_FILE) == null && state.capabilityData(KEY_BKS) == null) {
+            log.info(ID, "the user-store CA stays installed (apps cannot remove it): remove it in Android Settings,"
+                    + " Security, Trusted credentials, User");
+            return;
+        }
         SystemCaStore store = store();
         String name = state.capabilityData(KEY_FILE);
         if (name != null) {
@@ -151,6 +201,9 @@ public final class CaTrustCapability implements Capability {
 
     @Override
     public boolean isInPlace() throws Exception {
+        if (userStoreMode) {
+            return isInUserStore();
+        }
         String name = state.capabilityData(KEY_FILE);
         if (name != null) {
             byte[] content = AndroidCaFormat.render(pki.ca().certificate()).getBytes("UTF-8");

@@ -19,6 +19,17 @@
             android:exported="false"
             android:process=":probe" />
 
+        <!-- Non-root interception (ADR-0014): narrow VPN for the P:Le pool and fake DNS. API 14+. -->
+        <service
+            android:name="net.ple.engine.vpn.PleVpnService"
+            android:exported="false"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:process=":engine">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name="net.ple.engine.BootReceiver"
             android:exported="true"

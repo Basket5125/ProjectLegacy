@@ -66,6 +66,9 @@ public interface EngineClient {
 
     void setDeveloperMode(boolean enabled, Result<String> cb);
 
+    /** Use VPN mode even when root is available (ADR-0014); refused while any tweak is enabled. */
+    void setPreferVpn(boolean enabled, Result<String> cb);
+
     /** @param publicKeyFile contents of a {@code .pub} file (format spec §4.1) */
     void addTrustedKey(String publicKeyFile, String label, Result<String> cb);
 

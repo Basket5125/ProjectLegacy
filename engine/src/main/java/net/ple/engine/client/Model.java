@@ -31,6 +31,14 @@ public final class Model {
         public String upstream;
         /** Android 2.3: CA store change needs a soft restart/reboot before apps trust it. */
         public boolean restartRequired;
+        /** Interception mode (ADR-0014): {@code root}, {@code vpn} or {@code none}. */
+        public String mode;
+        /** VPN mode: {@code running}, {@code needs_consent}, {@code stopped} or {@code unsupported}; null in root mode. */
+        public String vpnState;
+        /** VPN mode: last failure/revocation reason, or null. */
+        public String vpnError;
+        /** VPN mode: stack counters for diagnostics. */
+        public String vpnStats;
         /** One line per capability: {@code id state [reason]}. */
         public List<String> capabilities = new ArrayList<String>();
     }
@@ -122,6 +130,8 @@ public final class Model {
     /** Manager settings (prompt §8.6). */
     public static final class Prefs {
         public boolean developerMode;
+        /** Use VPN mode even when root is available (ADR-0014). */
+        public boolean preferVpn;
         public List<TrustedKey> trustedKeys = new ArrayList<TrustedKey>();
     }
 

@@ -28,6 +28,8 @@ import net.ple.engine.caps.Capability;
 import net.ple.engine.caps.HostsCapability;
 import net.ple.engine.caps.RedirectCapability;
 import net.ple.engine.caps.RootCapability;
+import net.ple.engine.caps.VpnCapability;
+import net.ple.engine.vpn.VpnController;
 import net.ple.engine.client.Model;
 import net.ple.engine.client.ModelJson;
 import net.ple.engine.core.dispatch.HandlerInvoker;
@@ -108,6 +110,11 @@ public final class Engine {
     private final HandlerInvoker invoker;
     /** Setup order; teardown runs in reverse. Hosts last: DNS points at us only once everything else is ready. */
     private final List<Capability> capabilities = new ArrayList<Capability>();
+    static final String MODE_ROOT = "root";
+    static final String MODE_VPN = "vpn";
+    static final String MODE_NONE = "none";
+    private static final String KEY_PREFER_VPN = "mode.preferVpn";
+    private volatile String mode = MODE_NONE;
     private final Set<String> activeInProcess = new HashSet<String>();
     private final Map<String, TweakManager.Loaded> loaded = new LinkedHashMap<String, TweakManager.Loaded>();
     private final Map<String, String> addressToHost = new ConcurrentHashMap<String, String>();
@@ -275,6 +282,8 @@ public final class Engine {
                         }
                     }
                     lines.add("upstream=" + upstream.describe().replace(' ', '_'));
+                    lines.add("mode=" + mode + (MODE_VPN.equals(mode) ? " vpn=" + (VpnController.isRunning()
+                            ? "running" : VpnController.hasConsent(context) ? "stopped" : "needs_consent") : ""));
                     for (EngineState.TweakRecord r : state.tweaks()) {
                         lines.add("tweak=" + r.id + " state=" + (loaded.containsKey(r.id) ? "enabled"
                                 : r.enabled ? "error" : "disabled"));
@@ -463,6 +472,7 @@ public final class Engine {
                 ensureRestored();
                 Model.Prefs p = new Model.Prefs();
                 p.developerMode = state.developerMode();
+                p.preferVpn = state.capabilityData(KEY_PREFER_VPN) != null;
                 for (Map.Entry<String, String> e : builtInKeys().entrySet()) {
                     p.trustedKeys.add(trustedKey(e.getKey(), e.getValue(), true));
                 }
@@ -484,6 +494,44 @@ public final class Engine {
                 return "developer mode " + (enabled ? "on" : "off");
             }
         });
+    }
+
+    /** Prefer VPN mode even when root is available (ADR-0014). Allowed only while no tweak is enabled. */
+    public void setPreferVpn(final boolean enabled, final Callback cb) {
+        run("SET_PREFER_VPN", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                if (!loaded.isEmpty()) {
+                    throw new IllegalStateException("disable all tweaks before switching the interception mode");
+                }
+                state.setCapabilityData(KEY_PREFER_VPN, enabled ? "1" : null);
+                state.save();
+                updateMode();
+                return "interception mode: " + mode;
+            }
+        });
+    }
+
+    /** {@code root}, {@code vpn} or {@code none} (ADR-0014). */
+    private String computeMode() {
+        boolean vpnPossible = android.os.Build.VERSION.SDK_INT >= 14;
+        if (vpnPossible && state != null && state.capabilityData(KEY_PREFER_VPN) != null) {
+            return MODE_VPN;
+        }
+        if (rootAccess.detect().found) {
+            return MODE_ROOT;
+        }
+        return vpnPossible ? MODE_VPN : MODE_NONE;
+    }
+
+    private void updateMode() {
+        mode = computeMode();
+        for (Capability c : capabilities) {
+            if (c instanceof CaTrustCapability) {
+                ((CaTrustCapability) c).setUserStoreMode(MODE_VPN.equals(mode));
+            }
+        }
     }
 
     public void addTrustedKey(final String publicKeyFile, final String label, final Callback cb) {
@@ -945,6 +993,19 @@ public final class Engine {
         }
         s.caInstalledIn = state.capabilityData("ca_trust.file") != null ? "system-dir"
                 : state.capabilityData("ca_trust.bks") != null ? "system-bks" : "none";
+        s.mode = mode;
+        if (MODE_VPN.equals(mode)) {
+            s.vpnState = android.os.Build.VERSION.SDK_INT < 14 ? "unsupported"
+                    : VpnController.isRunning() ? "running"
+                    : VpnController.hasConsent(context) ? "stopped" : "needs_consent";
+            s.vpnError = VpnController.lastError();
+            s.vpnStats = VpnController.stats();
+            for (Capability c : capabilities) {
+                if (c instanceof CaTrustCapability && ((CaTrustCapability) c).isInUserStore()) {
+                    s.caInstalledIn = "user";
+                }
+            }
+        }
         s.caFingerprintSha256 = colons(pki.fingerprintIfPresent());
         s.upstream = upstream.describe();
         return s;
@@ -1390,6 +1451,9 @@ public final class Engine {
         capabilities.add(new RedirectCapability(rootAccess, context.getApplicationInfo().sourceDir, TLS_PORT,
                 HTTP_PORT, log));
         capabilities.add(new HostsCapability(rootAccess, backups, log));
+        capabilities.add(new VpnCapability(context, log));
+        updateMode();
+        log.info(SRC, "interception mode: " + mode);
         restored = true;
         for (EngineState.TweakRecord r : state.tweaks()) {
             if (!r.enabled) {
@@ -1470,7 +1534,6 @@ public final class Engine {
                     caps.put(c.id(), CapabilityStatus.unsupported(s.reason != null ? s.reason : "unsupported"));
             }
         }
-        caps.put("vpn", CapabilityStatus.unsupported("VPN mode arrives in Phase 5"));
         caps.put("xposed", CapabilityStatus.unsupported("Xposed bridge arrives in Phase 6"));
         return new DeviceProfile(android.os.Build.VERSION.SDK_INT, Sdk.VERSION, caps);
     }
@@ -1481,6 +1544,15 @@ public final class Engine {
             @Override
             public List<Issue> rejectReasons(Manifest manifest) {
                 List<Issue> issues = new ArrayList<Issue>(Installability.check(manifest, device));
+                if (!MODE_VPN.equals(mode)) {
+                    for (InterceptRule r : manifest.intercept()) {
+                        if (r.isWildcard()) {
+                            issues.add(Issue.error("$.intercept", Installability.WILDCARD_NEEDS_VPN,
+                                    "wildcard host " + r.host() + " works only in VPN mode"));
+                            break;
+                        }
+                    }
+                }
                 for (String cap : implicitCapabilities(manifest)) {
                     CapabilityStatus s = device.capability(cap);
                     if (!s.isUsable()) {
@@ -1653,10 +1725,17 @@ public final class Engine {
         }
     }
 
-    /** Capabilities a manifest needs in root mode: declared {@code requires} plus the interception plumbing. */
-    static Set<String> implicitCapabilities(Manifest m) {
+    /** Interception plumbing a manifest needs in the current mode (declared {@code requires} come on top). */
+    Set<String> implicitCapabilities(Manifest m) {
+        return implicitCapabilities(m, MODE_VPN.equals(mode));
+    }
+
+    /** Capabilities a manifest needs: root mode uses root + redirect + hosts, VPN mode uses vpn (ADR-0014). */
+    static Set<String> implicitCapabilities(Manifest m, boolean vpnMode) {
         Set<String> caps = new LinkedHashSet<String>();
-        if (!m.intercept().isEmpty()) {
+        if (!m.intercept().isEmpty() && vpnMode) {
+            caps.add(VpnCapability.ID);
+        } else if (!m.intercept().isEmpty()) {
             caps.add(RootCapability.ID);
             caps.add(RedirectCapability.ID);
             caps.add(HostsCapability.ID);
@@ -1681,7 +1760,7 @@ public final class Engine {
             needed.addAll(implicitCapabilities(t.manifest));
             needed.addAll(t.manifest.requires());
             for (InterceptRule r : t.manifest.intercept()) {
-                if (!r.isWildcard()) {
+                if (!r.isWildcard() || MODE_VPN.equals(mode)) {
                     hosts.put(r.host(), state.addressFor(r.host()));
                     if (r.mode() == InterceptRule.Mode.PASSTHROUGH) {
                         passthrough.add(r.host());

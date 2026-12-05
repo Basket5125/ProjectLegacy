@@ -78,3 +78,25 @@ apps) trust CAs in the user store, which KeyChain can install (the system then r
   - an unknown destination is reset;
   - the loopback mirror mapping.
 - **Not yet verified on a device.**
+
+## Addendum (2026-12-05, Android side and E2E)
+
+- `PleVpnService` (process `:engine`) builds the interface described above, starts `UserspaceVpnStack` and runs as a
+  foreground service. `VpnController` maps each host's engine address `127.80.a.b` to pool address `10.112.a.b`,
+  so one allocation serves both modes.
+- Mode selection: root mode if a `su` binary is found, otherwise VPN mode on API 14+, otherwise unsupported.
+  Settings has "Use VPN mode even with root" (refused while any tweak is enabled). In VPN mode the implicit
+  capabilities of a tweak are `vpn` (+ `ca_trust` for HTTPS). Tweaks that explicitly require `root`, `hosts` or
+  `iptables_redirect` stay unavailable. Wildcard hosts are accepted only in VPN mode.
+- `ca_trust` in VPN mode checks `AndroidCAStore` for a `user:` entry with the P:Le CA. Apps cannot remove a user
+  CA, so teardown leaves it and logs where the user can remove it.
+- The System screen guides the user: 1. Allow VPN (`VpnService.prepare`), 2. Install certificate (KeyChain, screen
+  lock required), 3. Turn a tweak on.
+- E2E `scripts/e2e.sh <avd> --no-root`: the engine is switched to VPN mode, the consent dialog is accepted through a
+  debug-only activity plus uiautomator taps (after dismissing the emulator keyguard), and the CA is copied into the
+  user store directly as a stand-in for the KeyChain screen. The user store is `/data/misc/keychain/cacerts-added`
+  up to API 20 and `/data/misc/user/0/cacerts-added` from API 21.
+- Results: API 16 and API 22 emulators pass (both old clients get HTTP 200, the VPN interface is gone after
+  disable). API 19 emulator: `establish()` fails with `interface fwmark rule add tun0 … Failed to add fwmark rule`.
+  Android 4.4 routes VPN traffic with fwmark rules that the emulator kernel lacks; this is an emulator limit, and
+  real 4.4 devices are to be verified on hardware.

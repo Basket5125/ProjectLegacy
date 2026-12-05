@@ -43,11 +43,23 @@ public final class SystemActivity extends BaseActivity {
         if (s.restartRequired) {
             content.addView(Ui.warning(this, getString(R.string.restart_banner)));
         }
+        boolean vpnMode = "vpn".equals(s.mode);
+        if (vpnMode && Build.VERSION.SDK_INT >= 14 && (!"running".equals(s.vpnState) || !"user".equals(s.caInstalledIn))) {
+            vpnSetup(s);
+        }
         content.addView(Ui.text(this, getString(R.string.sys_android, s.sdkInt)));
+        content.addView(Ui.text(this, getString(R.string.sys_mode, modeText(s))));
         content.addView(Ui.text(this, getString(R.string.sys_root, rootText(s))));
-        content.addView(Ui.text(this, getString(R.string.sys_hosts,
-                s.hostsTarget != null ? s.hostsTarget : getString(R.string.sys_off))));
-        content.addView(Ui.text(this, getString(R.string.sys_redirect, redirectText(s.redirectMode))));
+        if (vpnMode) {
+            content.addView(Ui.text(this, getString(R.string.sys_vpn, vpnText(s))));
+            if (s.vpnError != null) {
+                content.addView(Ui.secondary(this, s.vpnError));
+            }
+        } else {
+            content.addView(Ui.text(this, getString(R.string.sys_hosts,
+                    s.hostsTarget != null ? s.hostsTarget : getString(R.string.sys_off))));
+            content.addView(Ui.text(this, getString(R.string.sys_redirect, redirectText(s.redirectMode))));
+        }
         content.addView(Ui.text(this, getString(R.string.sys_ca, caText(s.caInstalledIn))));
         content.addView(Ui.text(this, getString(R.string.sys_upstream, upstreamText(s.upstream))));
         if (s.caFingerprintSha256 != null) {
@@ -97,6 +109,81 @@ public final class SystemActivity extends BaseActivity {
                             installViaKeyChain();
                         }
                     })));
+        }
+    }
+
+    private static final int REQ_VPN = 41;
+
+    /** Guided setup of the non-root mode (ADR-0014): allow the VPN, then install the certificate. */
+    private void vpnSetup(Model.SystemInfo s) {
+        content.addView(Ui.header(this, getString(R.string.vpn_setup_title)));
+        content.addView(Ui.text(this, getString(R.string.vpn_setup_intro)));
+        boolean consent = !"needs_consent".equals(s.vpnState);
+        content.addView(Ui.text(this, getString(consent ? R.string.vpn_step1_done : R.string.vpn_step1)));
+        if (!consent) {
+            content.addView(Ui.button(this, R.string.btn_allow_vpn, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    VpnConsent.request(SystemActivity.this, REQ_VPN);
+                }
+            }));
+        }
+        boolean ca = "user".equals(s.caInstalledIn);
+        content.addView(Ui.text(this, getString(ca ? R.string.vpn_step2_done : R.string.vpn_step2)));
+        if (!ca) {
+            content.addView(Ui.button(this, R.string.btn_keychain, confirmed(R.string.btn_keychain,
+                    R.string.keychain_explain, new Runnable() {
+                        @Override
+                        public void run() {
+                            installViaKeyChain();
+                        }
+                    })));
+        }
+        content.addView(Ui.secondary(this, getString(R.string.vpn_step3)));
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_VPN) {
+            Ui.toast(this, getString(resultCode == RESULT_OK ? R.string.vpn_allowed : R.string.vpn_denied));
+            reload();
+        }
+    }
+
+    private String modeText(Model.SystemInfo s) {
+        if ("root".equals(s.mode)) {
+            return getString(R.string.mode_root);
+        }
+        if ("vpn".equals(s.mode)) {
+            return getString(R.string.mode_vpn);
+        }
+        return getString(R.string.mode_none);
+    }
+
+    private String vpnText(Model.SystemInfo s) {
+        if ("running".equals(s.vpnState)) {
+            return getString(R.string.vpn_running);
+        }
+        if ("needs_consent".equals(s.vpnState)) {
+            return getString(R.string.vpn_needs_consent);
+        }
+        if ("unsupported".equals(s.vpnState)) {
+            return getString(R.string.vpn_unsupported);
+        }
+        return getString(R.string.vpn_stopped);
+    }
+
+    /** VpnService exists from API 14; isolated so older devices never load it. */
+    @android.annotation.TargetApi(14)
+    private static final class VpnConsent {
+        static void request(android.app.Activity a, int requestCode) {
+            Intent i = android.net.VpnService.prepare(a);
+            if (i == null) {
+                Ui.toast(a, a.getString(R.string.vpn_allowed));
+                return;
+            }
+            a.startActivityForResult(i, requestCode);
         }
     }
 
