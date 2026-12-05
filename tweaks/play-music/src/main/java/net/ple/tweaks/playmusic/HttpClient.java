@@ -57,6 +57,12 @@ final class HttpClient {
         }
     }
 
+    /** Timeouts are the engine upstream client's (connect 15 s, read 30 s); the arguments are kept for the port. */
+    static String postJson(String url, String json, String userAgent, Map<String, String> headers,
+            int connectTimeout, int readTimeout) throws IOException {
+        return postJson(url, json, userAgent, headers);
+    }
+
     static String getUrl(String url, String userAgent) throws IOException {
         UpstreamResponse r = client().execute(UpstreamRequest.get(url).header("User-Agent", userAgent));
         try {

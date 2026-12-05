@@ -14,7 +14,7 @@ import java.util.Map;
  * <p>This first cut logs every request and returns the little the app needs to keep going, so
  * the real request shapes can be read off the device before each one is filled in.
  */
-public class GpmEndpoint implements Endpoint {
+final class GpmEndpoint {
 
     private static final String TAG = "Gpm";
 
@@ -85,7 +85,7 @@ public class GpmEndpoint implements Endpoint {
         }
     }
 
-    @Override
+
     public Nano.Response handle(Nano.IHTTPSession session, String[] pathParams,
                                      Config config, Context context) throws Exception {
         if (!config.getBool("gpm_enabled", false)) {
