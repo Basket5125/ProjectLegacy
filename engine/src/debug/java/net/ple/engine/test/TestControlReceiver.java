@@ -64,6 +64,8 @@ public final class TestControlReceiver extends BroadcastReceiver {
             engine.uninstall(id, true, cb);
         } else if (action.equals("CLIENT_CHECK")) {
             clientCheck(context, intent.getStringExtra("path"));
+        } else if (action.equals("EXPORT_CA")) {
+            engine.exportCaCertificate(cb);
         } else if (action.equals("SET_PREFER_VPN")) {
             engine.setPreferVpn(intent.getBooleanExtra("enabled", true), cb);
         } else if (action.equals("STATUS")) {

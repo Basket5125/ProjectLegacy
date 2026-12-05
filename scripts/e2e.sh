@@ -7,6 +7,10 @@
 #     An emulator already running that AVD on the port is reused (no reboot); otherwise it is cold-booted.
 #     Emulators keep running after the run (fast reruns); --stop shuts it down. scripts/e2e-all.sh runs all four.
 #   scripts/e2e.sh --device <serial> [--ple file.ple]                real rooted device (no su swap)
+#   scripts/e2e.sh <avd> --no-root                                    VPN mode (ADR-0014), API 14+ emulators
+#     --no-root: no test su; the engine is switched to VPN mode (SET_PREFER_VPN), the VPN consent dialog is accepted
+#     with input events (debug-only VpnConsentActivity), and the P:Le CA is placed in the USER store directly
+#     (/data/misc/keychain/cacerts-added, via adb root) — a harness shortcut for the KeyChain screen a user would see.
 #
 # Needs: debug APKs built (./gradlew :app:assembleDebug :testapps:oldclient:assembleDebug), ANDROID_HOME, JDK 17.
 # Without --ple the script builds and signs tweaks/hello-legacy with testing/keys/e2e.key (trusted in debug only).
@@ -42,7 +46,7 @@ CLIENT_APK=testapps/oldclient/build/outputs/apk/debug/oldclient-debug.apk
 TEST_SU=testing/su/bin/su-x86
 STEP_TIMEOUT=${STEP_TIMEOUT:-120}
 
-AVD=""; SERIAL=""; PORT=5560; PLE=""; STOP=0
+AVD=""; SERIAL=""; PORT=5560; PLE=""; STOP=0; NOROOT=0
 while [[ $# -gt 0 ]]; do
   case $1 in
     --device) SERIAL=${2:?}; shift 2 ;;
@@ -50,6 +54,7 @@ while [[ $# -gt 0 ]]; do
     --ple) PLE=${2:?}; shift 2 ;;
     --keep) shift ;;   # default since the parallel runner; kept for compatibility
     --stop) STOP=1; shift ;;
+    --no-root) NOROOT=1; shift ;;
     -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     -*) echo "unknown option $1" >&2; exit 64 ;;
     *) AVD=$1; shift ;;
@@ -118,7 +123,13 @@ if [[ -n $AVD ]]; then
     sleep 3
   done
   [[ $(sh_ getprop ro.kernel.qemu) == 1 ]] || fail "$SERIAL is not an emulator; refusing to replace su"
-
+fi
+if [[ -n $AVD && $NOROOT == 1 ]]; then
+  step "no-root mode: adb root for the harness only"
+  if [[ $(sh_ id) != *"uid=0"* ]]; then
+    $ADB root >/dev/null; sleep 3; $ADB wait-for-device
+  fi
+elif [[ -n $AVD ]]; then
   step "root + test su (emulator only)"
   if [[ $(sh_ id) != *"uid=0"* ]]; then
     $ADB root >/dev/null; sleep 3; $ADB wait-for-device
@@ -190,6 +201,9 @@ $ADB install -r "$APP_APK" | has Success || fail "install $APP_APK"
 $ADB install -r "$CLIENT_APK" | has Success || fail "install $CLIENT_APK"
 $ADB push "$PLE" "$REMOTE_PLE" >/dev/null
 sh_ "chmod 644 $REMOTE_PLE"
+if [[ $NOROOT == 1 ]]; then
+  (( $(sh_ getprop ro.build.version.sdk) >= 14 )) || fail "--no-root needs API 14+"
+fi
 
 # Baseline for the cleanup check.
 BASE_HOSTS=$(sh_ cat /system/etc/hosts)
@@ -228,6 +242,51 @@ installed and does it implement the contract in this script's header?) — am sa
   done
   fail "$action: no PLE_TEST result within ${STEP_TIMEOUT}s"
 }
+
+if [[ $NOROOT == 1 ]]; then
+  step "VPN mode setup (consent + user CA)"
+  control SET_PREFER_VPN --ez enabled true
+  # Consent: try appops first (API 21+), else accept the system dialog with input events.
+  sh_ appops set "$APP_PKG" ACTIVATE_VPN allow >/dev/null 2>&1 || true
+  with_timeout 30 $ADB logcat -c || true
+  sh_ am start -n "$APP_PKG/net.ple.manager.VpnConsentActivity" >/dev/null
+  sleep 3
+  if ! with_timeout 30 $ADB logcat -d -s PLE_TEST:I | tr -d '\r' | has 'vpn-consent already-granted'; then
+    # 4.x dialog: optional "I trust this application" checkbox, then OK. uiautomator finds the widgets by text.
+    for attempt in 1 2 3; do
+      sh_ uiautomator dump /data/local/tmp/ple-ui.xml >/dev/null 2>&1 || true
+      UI=$(sh_ cat /data/local/tmp/ple-ui.xml 2>/dev/null || true)
+      tap_text() {  # taps the centre of the first node whose text matches $1
+        local b
+        b=$(echo "$UI" | tr '>' '\n' | grep -i "text=\"$1\"" | head -1 | grep -o 'bounds="[^"]*"' | grep -o '[0-9]*' | tr '\n' ' ')
+        [[ -n $b ]] || return 1
+        set -- $b
+        sh_ input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )) >/dev/null
+      }
+      tap_text "I trust this application." || tap_text "I trust this application" || true
+      sleep 1
+      sh_ uiautomator dump /data/local/tmp/ple-ui.xml >/dev/null 2>&1 || true
+      UI=$(sh_ cat /data/local/tmp/ple-ui.xml 2>/dev/null || true)
+      tap_text "OK" || tap_text "Ok" || true
+      sleep 2
+      with_timeout 30 $ADB logcat -d -s PLE_TEST:I | tr -d '\r' | has 'vpn-consent granted' && break
+    done
+  fi
+  with_timeout 30 $ADB logcat -d -s PLE_TEST:I | tr -d '\r' | grep -E 'vpn-consent (granted|already-granted)' >/dev/null \
+    || fail "VPN consent not granted"
+  # User CA: export the public CA, name it like Android does (subject_hash_old), place it in the user store.
+  CA_LINE=$(control EXPORT_CA)
+  CA_REMOTE=$(echo "$CA_LINE" | sed 's/.*message=//')
+  CA_LOCAL=$(mktemp "${TMPDIR:-/tmp}/ple-ca.XXXXXX")
+  $ADB pull "$CA_REMOTE" "$CA_LOCAL" >/dev/null || fail "cannot pull exported CA $CA_REMOTE"
+  CA_HASH=$(openssl x509 -in "$CA_LOCAL" -noout -subject_hash_old) || fail "openssl subject_hash_old"
+  openssl x509 -in "$CA_LOCAL" -outform DER -out "$CA_LOCAL.der"
+  $ADB push "$CA_LOCAL.der" /data/local/tmp/ple-ca.der >/dev/null
+  USER_CA=/data/misc/keychain/cacerts-added/$CA_HASH.0
+  sh_ "mkdir -p /data/misc/keychain/cacerts-added && chown system:system /data/misc/keychain /data/misc/keychain/cacerts-added 2>/dev/null; chmod 755 /data/misc/keychain/cacerts-added; cat /data/local/tmp/ple-ca.der > $USER_CA && chown system:system $USER_CA && chmod 644 $USER_CA && rm /data/local/tmp/ple-ca.der"
+  rm -f "$CA_LOCAL" "$CA_LOCAL.der"
+  echo "user CA placed at $USER_CA"
+fi
 
 step "install + enable $TWEAK_ID"
 control INSTALL_FILE --es path "$REMOTE_PLE"
@@ -287,6 +346,10 @@ LISTEN443=$(listeners)
 [[ -z $LISTEN443 ]] || fail "something still listens on 443/80 (forwarder left running?): $LISTEN443"
 [[ $(sh_ ls /system/etc/security/cacerts 2>/dev/null || true) == "$BASE_CACERTS" ]] || fail "cacerts directory changed"
 [[ $(bks_hash) == "$BASE_BKS" ]] || fail "cacerts.bks content changed"
+if [[ $NOROOT == 1 ]]; then
+  sh_ cat /proc/net/dev | has 'tun' && fail "VPN interface still up after disable"
+  sh_ "rm $USER_CA"   # harness cleanup of the user-store CA (a real user removes it in Settings)
+fi
 
 control UNINSTALL --es id "$TWEAK_ID"
 sh_ "rm $REMOTE_PLE"

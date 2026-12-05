@@ -14,6 +14,7 @@
                 <action android:name="net.ple.engine.test.UNINSTALL" />
                 <action android:name="net.ple.engine.test.STATUS" />
                 <action android:name="net.ple.engine.test.SET_PREFER_VPN" />
+                <action android:name="net.ple.engine.test.EXPORT_CA" />
                 <action android:name="net.ple.engine.test.UPSTREAM_GET" />
                 <action android:name="net.ple.engine.test.CLIENT_CHECK" />
                 <action android:name="net.ple.engine.test.REPO_ADD" />
