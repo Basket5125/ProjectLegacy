@@ -19,19 +19,34 @@ public final class Clients {
     }
 
     public static EngineClient engine(Context context) {
-        for (String name : IMPLEMENTATIONS) {
-            Class<?> type;
-            try {
-                type = Class.forName(name);
-            } catch (ClassNotFoundException e) {
-                continue;
+        // Debug screenshots: `adb shell touch /data/local/tmp/ple-ui-fake` makes debug builds show sample data.
+        // Release builds don't contain FakeEngineClient, so this changes nothing there.
+        if (new java.io.File("/data/local/tmp/ple-ui-fake").exists()) {
+            EngineClient fake = create(IMPLEMENTATIONS[1], context);
+            if (fake != null) {
+                return fake;
             }
-            try {
-                return (EngineClient) type.getConstructor(Context.class).newInstance(context.getApplicationContext());
-            } catch (Exception e) {
-                throw new IllegalStateException("Cannot create " + name, e);
+        }
+        for (String name : IMPLEMENTATIONS) {
+            EngineClient c = create(name, context);
+            if (c != null) {
+                return c;
             }
         }
         throw new IllegalStateException("No EngineClient implementation available");
+    }
+
+    private static EngineClient create(String name, Context context) {
+        Class<?> type;
+        try {
+            type = Class.forName(name);
+        } catch (ClassNotFoundException e) {
+            return null;
+        }
+        try {
+            return (EngineClient) type.getConstructor(Context.class).newInstance(context.getApplicationContext());
+        } catch (Exception e) {
+            throw new IllegalStateException("Cannot create " + name, e);
+        }
     }
 }

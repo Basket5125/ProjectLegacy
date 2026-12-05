@@ -54,6 +54,7 @@ public final class SystemActivity extends BaseActivity {
         content.addView(Ui.text(this, getString(R.string.sys_upstream, orNone(s.upstream))));
         Ui.list(content, R.string.nav_system, s.capabilities);
 
+        content.addView(Ui.header(this, getString(R.string.section_actions)));
         content.addView(Ui.button(this, R.string.btn_repair, confirmed(R.string.btn_repair, R.string.repair_explain,
                 new Runnable() {
                     @Override
@@ -61,21 +62,21 @@ public final class SystemActivity extends BaseActivity {
                         engine.repair(reloading());
                     }
                 })));
-        content.addView(Ui.button(this, R.string.btn_cleanup, confirmed(R.string.btn_cleanup, R.string.cleanup_explain,
-                new Runnable() {
+        content.addView(Ui.destructive(Ui.button(this, R.string.btn_cleanup, confirmed(R.string.btn_cleanup,
+                R.string.cleanup_explain, new Runnable() {
                     @Override
                     public void run() {
                         engine.cleanupSystem(reloading());
                     }
-                })));
-        content.addView(Ui.button(this, R.string.btn_regen_ca, confirmed(R.string.btn_regen_ca, R.string.regen_explain,
-                new Runnable() {
+                }))));
+        content.addView(Ui.destructive(Ui.button(this, R.string.btn_regen_ca, confirmed(R.string.btn_regen_ca,
+                R.string.regen_explain, new Runnable() {
                     @Override
                     public void run() {
                         engine.regenerateCa(reloading());
                     }
-                })));
-        content.addView(Ui.button(this, R.string.btn_export_ca, new View.OnClickListener() {
+                }))));
+        content.addView(Ui.secondaryButton(this, R.string.btn_export_ca, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 engine.exportCaCertificate(result(new Ok<String>() {

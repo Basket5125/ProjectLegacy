@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="@android:style/Theme.Holo.Light" />
+    <!-- API 11–13: Holo widgets and dialogs; the app bar is ours (Theme.Holo.Light.NoActionBar is API 13+). -->
+    <style name="AppTheme" parent="@android:style/Theme.Holo.Light">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/ple_bg</item>
+    </style>
 </resources>

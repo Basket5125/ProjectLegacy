@@ -10,6 +10,7 @@ import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import java.io.IOException;
 import java.io.InputStream;
 import net.ple.engine.client.Model;
@@ -43,8 +44,7 @@ public final class SettingsActivity extends BaseActivity {
 
     private void show(Model.Prefs p) {
         content.removeAllViews();
-        CheckBox dev = new CheckBox(this);
-        dev.setText(R.string.settings_dev_mode);
+        CheckBox dev = Ui.toggle(this);
         dev.setChecked(p.developerMode);
         dev.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
@@ -63,7 +63,12 @@ public final class SettingsActivity extends BaseActivity {
                         });
             }
         });
-        content.addView(dev);
+        TextView devLabel = Ui.text(this, getString(R.string.settings_dev_mode));
+        LinearLayout devRow = Ui.horizontal(this);
+        devRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        devRow.addView(devLabel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        devRow.addView(dev);
+        content.addView(devRow);
 
         content.addView(Ui.header(this, getString(R.string.settings_keys)));
         for (final Model.TrustedKey k : p.trustedKeys) {

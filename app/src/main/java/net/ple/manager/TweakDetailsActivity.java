@@ -127,7 +127,8 @@ public final class TweakDetailsActivity extends BaseActivity {
             }
         }));
 
-        content.addView(Ui.button(this, R.string.uninstall, new View.OnClickListener() {
+        content.addView(Ui.header(this, getString(R.string.section_actions)));
+        content.addView(Ui.destructive(Ui.button(this, R.string.uninstall, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 uninstall(t, new Runnable() {
@@ -137,7 +138,7 @@ public final class TweakDetailsActivity extends BaseActivity {
                     }
                 });
             }
-        }));
+        })));
     }
 
     static String signature(BaseActivity a, Model.TweakInfo t) {
@@ -175,7 +176,7 @@ public final class TweakDetailsActivity extends BaseActivity {
     private View input(final Model.SettingValue s) {
         String current = s.value != null ? s.value : s.defaultValue;
         if ("bool".equals(s.type)) {
-            final CheckBox box = new CheckBox(this);
+            final CheckBox box = Ui.toggle(this);
             box.setChecked("true".equals(current));
             fields.put(s.key, new Field() {
                 @Override
