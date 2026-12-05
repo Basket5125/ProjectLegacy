@@ -18,3 +18,4 @@ An accepted decision is not edited in substance — it is superseded by a new AD
 | [0011](0011-engine-architecture.md) | Engine architecture and module split | accepted |
 | [0012](0012-root-e2e-on-emulators.md) | Root-mode E2E on emulators: test su, debug hooks | accepted |
 | [0013](0013-redirect-without-nat.md) | Redirection without NAT: root forwarder | accepted |
+| [0014](0014-vpn-mode.md) | VPN mode without root | accepted |
