@@ -15,3 +15,6 @@
 # generic signatures. Both processes run the same APK, but keep names and signatures explicit.
 -keepattributes Signature
 -keep class net.ple.engine.client.Model$* { public <fields>; public <init>(); }
+
+# VPN stack is created by name (VpnStacks, ADR-0014): keep its public constructor.
+-keep class net.ple.engine.core.vpn.UserspaceVpnStack { public <init>(java.io.InputStream, java.io.OutputStream, net.ple.engine.core.vpn.SocketProtector, net.ple.engine.core.spi.EngineLog); }
