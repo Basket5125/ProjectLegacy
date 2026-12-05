@@ -81,7 +81,13 @@ public final class TweakDetailsActivity extends BaseActivity {
         setTitle(t.name);
         content.removeAllViews();
         content.addView(Ui.header(this, t.name + "  " + t.version));
-        content.addView(Ui.text(this, t.id + " · " + (t.author != null ? t.author : "?") + " · " + t.state + (t.error != null ? ": " + t.error : "")));
+        content.addView(Ui.secondary(this, t.id + " · " + (t.author != null ? t.author : "?")));
+        content.addView(Ui.row(this, Ui.stateChip(this, t.state)));
+        if (t.error != null) {
+            TextView err = Ui.secondary(this, t.error);
+            err.setTextColor(Ui.RED);
+            content.addView(err);
+        }
         String max = t.maxSdk == Integer.MAX_VALUE ? getString(R.string.android_range_open) : String.valueOf(t.maxSdk);
         content.addView(Ui.text(this, getString(R.string.android_range, t.minSdk, max)));
         if (t.remoteEndpoint != null) {

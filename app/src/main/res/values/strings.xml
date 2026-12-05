@@ -140,4 +140,8 @@
     <string name="requests_count">%d requests</string>
     <string name="section_actions">Actions</string>
     <string name="tweak_card_meta">%1$s · %2$s</string>
+    <string name="section_capabilities">System features</string>
+    <string name="cap_state_active">Active</string>
+    <string name="cap_state_setup">Not set up</string>
+    <string name="cap_state_unsupported">Unsupported</string>
 </resources>

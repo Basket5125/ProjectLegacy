@@ -66,7 +66,10 @@ abstract class BaseActivity extends Activity {
             drawer.addView(drawerPanel());
             setContentView(drawer);
         }
-        barTitle.setText(tab() != 0 ? getString(tab()) : getTitle());
+        if (tab() != 0) {
+            setTitle(tab()); // the manifest label is the app name; the bar shows the screen name
+        }
+        barTitle.setText(getTitle());
     }
 
     @Override

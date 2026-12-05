@@ -115,7 +115,8 @@ public final class MainActivity extends BaseActivity {
         icon.setBackgroundDrawable(Ui.rounded(this, Ui.TEAL_TINT, 0, 48));
         int pad = Ui.dp(this, 16);
         icon.setPadding(pad, pad, pad, pad);
-        box.addView(icon);
+        box.addView(icon, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
         TextView title = Ui.title(this, getString(R.string.empty_title));
         title.setGravity(Gravity.CENTER_HORIZONTAL);
         title.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 4));

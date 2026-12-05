@@ -231,6 +231,41 @@ final class Ui {
         return r;
     }
 
+    /**
+     * Capability lines from the engine ({@code "id STATE [reason]"}) as rows: name, optional reason, state chip.
+     */
+    static void capabilities(LinearLayout parent, int header, List<String> items) {
+        Context c = parent.getContext();
+        parent.addView(header(c, c.getString(header)));
+        if (items == null || items.isEmpty()) {
+            parent.addView(secondary(c, c.getString(R.string.none)));
+            return;
+        }
+        for (String line : items) {
+            String[] parts = line.split(" ", 3);
+            String state = parts.length > 1 ? parts[1] : "";
+            TextView chip;
+            if ("ACTIVE".equals(state) || "AVAILABLE".equals(state)) {
+                chip = chip(c, c.getString(R.string.cap_state_active), GREEN, GREEN_TINT);
+            } else if ("UNSUPPORTED".equals(state)) {
+                chip = chip(c, c.getString(R.string.cap_state_unsupported), RED, RED_TINT);
+            } else {
+                chip = chip(c, c.getString(R.string.cap_state_setup), TEXT2, GREY_TINT);
+            }
+            LinearLayout row = horizontal(c);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout labels = vertical(c);
+            labels.addView(text(c, parts[0].replace('_', ' ')));
+            if (parts.length > 2) {
+                labels.addView(secondary(c, parts[2]));
+            }
+            row.addView(labels, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(chip);
+            row.setPadding(0, dp(c, 2), 0, dp(c, 2));
+            parent.addView(row);
+        }
+    }
+
     /** Adds a header followed by one line per item, or "none". */
     static void list(LinearLayout parent, int header, List<String> items) {
         Context c = parent.getContext();

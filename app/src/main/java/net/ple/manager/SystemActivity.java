@@ -52,7 +52,7 @@ public final class SystemActivity extends BaseActivity {
             content.addView(Ui.mono(this, getString(R.string.sys_ca_fp, s.caFingerprintSha256)));
         }
         content.addView(Ui.text(this, getString(R.string.sys_upstream, orNone(s.upstream))));
-        Ui.list(content, R.string.nav_system, s.capabilities);
+        Ui.capabilities(content, R.string.section_capabilities, s.capabilities);
 
         content.addView(Ui.header(this, getString(R.string.section_actions)));
         content.addView(Ui.button(this, R.string.btn_repair, confirmed(R.string.btn_repair, R.string.repair_explain,

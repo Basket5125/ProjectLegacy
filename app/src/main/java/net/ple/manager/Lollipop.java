@@ -11,6 +11,8 @@ final class Lollipop {
     }
 
     static void statusBar(Activity a, int color) {
+        // Holo (non-Material) themes don't draw system bar backgrounds unless asked to.
+        a.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         a.getWindow().setStatusBarColor(color);
     }
 }
