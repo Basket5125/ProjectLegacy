@@ -121,4 +121,27 @@
     <string name="browse_install_title">Install %1$s</string>
     <string name="browse_installing">Downloading and verifying…</string>
     <string name="browse_repo_label">Name (optional)</string>
+
+    <!-- Redesign: drawer, chips, empty state -->
+    <string name="state_enabled">On</string>
+    <string name="state_disabled">Off</string>
+    <string name="state_error">Error</string>
+    <string name="drawer_status_loading">Connecting to the engine…</string>
+    <string name="drawer_root">Root</string>
+    <string name="drawer_no_root">No root</string>
+    <plurals name="drawer_tweaks_on">
+        <item quantity="one">%d tweak on</item>
+        <item quantity="other">%d tweaks on</item>
+    </plurals>
+    <string name="cd_menu">Open menu</string>
+    <string name="cd_back">Back</string>
+    <string name="empty_title">No tweaks yet</string>
+    <string name="empty_text">Tweaks bring old apps back to life. Install one from a .ple file or browse a repository.</string>
+    <string name="requests_count">%d requests</string>
+    <string name="section_actions">Actions</string>
+    <string name="tweak_card_meta">%1$s · %2$s</string>
+    <string name="section_capabilities">System features</string>
+    <string name="cap_state_active">Active</string>
+    <string name="cap_state_setup">Not set up</string>
+    <string name="cap_state_unsupported">Unsupported</string>
 </resources>

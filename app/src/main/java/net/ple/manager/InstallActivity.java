@@ -107,7 +107,7 @@ public final class InstallActivity extends BaseActivity {
             }
             Ui.list(content, R.string.section_intercepts, t.intercepts);
         }
-        Ui.list(content, R.string.section_requires, p.capabilities);
+        Ui.capabilities(content, R.string.section_requires, p.capabilities);
         if (!p.warnings.isEmpty()) {
             Ui.list(content, R.string.section_warnings, p.warnings);
         }

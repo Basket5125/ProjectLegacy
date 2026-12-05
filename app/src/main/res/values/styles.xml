@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- API 9–10: platform default light theme (no AppCompat, see ADR-0001). -->
-    <style name="AppTheme" parent="@android:style/Theme.Light" />
+    <!-- API 9–10: no system title bar; the app draws its own app bar and drawer (no AppCompat, ADR-0001). -->
+    <style name="AppTheme" parent="@android:style/Theme.Light.NoTitleBar">
+        <item name="android:windowBackground">@color/ple_bg</item>
+    </style>
+
+    <color name="ple_bg">#FFF2F4F3</color>
 </resources>

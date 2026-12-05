@@ -119,4 +119,29 @@
     <string name="browse_install_title">Instalacja: %1$s</string>
     <string name="browse_installing">Pobieram i sprawdzam…</string>
     <string name="browse_repo_label">Nazwa (opcjonalnie)</string>
+
+    <!-- Redesign: drawer, chips, empty state -->
+    <string name="state_enabled">Włączony</string>
+    <string name="state_disabled">Wyłączony</string>
+    <string name="state_error">Błąd</string>
+    <string name="drawer_status_loading">Łączę z silnikiem…</string>
+    <string name="drawer_root">Root</string>
+    <string name="drawer_no_root">Bez roota</string>
+    <plurals name="drawer_tweaks_on">
+        <item quantity="one">%d tweak włączony</item>
+        <item quantity="few">%d tweaki włączone</item>
+        <item quantity="many">%d tweaków włączonych</item>
+        <item quantity="other">%d tweaka włączone</item>
+    </plurals>
+    <string name="cd_menu">Otwórz menu</string>
+    <string name="cd_back">Wstecz</string>
+    <string name="empty_title">Nie masz jeszcze tweaków</string>
+    <string name="empty_text">Tweaki przywracają do życia stare aplikacje. Zainstaluj tweak z pliku .ple albo przejrzyj repozytorium.</string>
+    <string name="requests_count">zapytań: %d</string>
+    <string name="section_actions">Działania</string>
+    <string name="tweak_card_meta">%1$s · %2$s</string>
+    <string name="section_capabilities">Funkcje systemu</string>
+    <string name="cap_state_active">Aktywne</string>
+    <string name="cap_state_setup">Nieustawione</string>
+    <string name="cap_state_unsupported">Niedostępne</string>
 </resources>

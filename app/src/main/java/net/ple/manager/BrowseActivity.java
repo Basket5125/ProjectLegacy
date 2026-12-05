@@ -117,7 +117,7 @@ public final class BrowseActivity extends BaseActivity {
                         repoList.addView(Ui.warning(BrowseActivity.this,
                                 getString(R.string.browse_repo_error, r.lastError)));
                     }
-                    repoList.addView(Ui.button(BrowseActivity.this, R.string.browse_remove_repo,
+                    repoList.addView(Ui.secondaryButton(BrowseActivity.this, R.string.browse_remove_repo,
                             new View.OnClickListener() {
                                 @Override
                                 public void onClick(View v) {
