@@ -13,7 +13,8 @@ import net.ple.engine.core.spi.EngineLog;
 /**
  * One TCP connection from an app to a pool address, terminated in userspace (ADR-0014). We are the server side:
  * SYN → SYN-ACK, in-order data only (out-of-order segments are dropped and re-ACKed), retransmission of our own
- * segments (RTO with exponential backoff, go-back-N on timeout and on three duplicate ACKs), receive-window
+ * segments (RTO with exponential backoff, fast retransmit on three duplicate ACKs, NewReno-style recovery that
+ * resends the next hole immediately on each partial ACK), receive-window
  * backpressure towards the app, FIN in both directions (half-close supported), RST on errors, idle timeout.
  *
  * <p>The payload is relayed to the engine's local server over a loopback {@link Socket}: one thread writes app data
@@ -79,6 +80,8 @@ final class TcpFlow {
     private int retries;
     private int dupAcks;
     private long lastProbe;
+    private boolean inRecovery;
+    private long recover;
 
     private final LinkedList<byte[]> inQueue = new LinkedList<byte[]>();
     private int inQueued;
@@ -194,12 +197,19 @@ final class TcpFlow {
             if (finQueued && Packets.seqLe(Packets.seqAdd(finSeq, 1), a)) {
                 finAcked = true;
             }
+            if (inRecovery) {
+                if (Packets.seqLt(a, recover) && !unacked.isEmpty()) {
+                    transmit(unacked.getFirst()); // partial ACK: the next segment was lost too
+                } else {
+                    inRecovery = false;
+                }
+            }
             sndWnd = window;
             notifyAll();
         } else if (a == sndUna) {
             sndWnd = window;
             if (pureAck && !unacked.isEmpty() && ++dupAcks == 3) {
-                retransmitAll(); // fast retransmit (the app drops everything after the lost segment)
+                startRecovery(); // fast retransmit
             }
             notifyAll();
         }
@@ -230,7 +240,7 @@ final class TcpFlow {
                     abort(true);
                     return;
                 }
-                retransmitAll();
+                startRecovery();
                 rto = Math.min(rto * 2, RTO_MAX_MS);
             }
         } else if (state == State.ESTABLISHED && sndWnd == 0 && now - lastProbe >= rto) {
@@ -241,10 +251,11 @@ final class TcpFlow {
         }
     }
 
-    private void retransmitAll() {
-        for (Seg s : unacked) {
-            transmit(s);
-        }
+    /** Resends the first unacknowledged segment and remembers how far recovery must go. */
+    private void startRecovery() {
+        inRecovery = true;
+        recover = sndNxt;
+        transmit(unacked.getFirst());
     }
 
     // ---- engine side ----------------------------------------------------------------------------------------

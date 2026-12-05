@@ -42,3 +42,39 @@ apps) trust CAs in the user store, which KeyChain can install (the system then r
   guide through both.
 - IPv6 is not intercepted. Clients that prefer AAAA fall back to A because the fake DNS returns no AAAA for
   intercepted hosts.
+
+## Addendum (2026-12-05, implementation of the userspace stack)
+
+- **Implementation:** `net.ple.engine.core.vpn.UserspaceVpnStack` (pure Java, API 9) with `Packets` (IPv4/UDP/TCP
+  codec and checksums), `DnsResponder` (single-question queries, A answers with TTL 60) and `TcpFlow` (one
+  connection). Threads: one TUN reader, one 100 ms timer (retransmissions, idle timeout, lingering), a DNS
+  forwarding pool (1–4 threads, queue 64), and two threads per TCP flow (engine writer and reader). Limits: 256
+  concurrent flows; idle timeout 5 min; up to 10 retransmissions with RTO 250 ms → 8 s (exponential backoff).
+- **TCP behaviour:** MSS 1360, window 65,535 without scaling. Out-of-order segments are dropped and re-ACKed.
+  Retransmission sends the first unacknowledged segment on RTO and on three duplicate ACKs, then the next hole
+  immediately on each partial ACK (NewReno-style). Window updates are sent when the receive buffer reopens, and
+  zero-window probes are sent when the app's window is closed. Half-close is supported in both directions. RST is
+  sent for unknown connections and on errors. After a full close the flow lingers 5 s to re-ACK a retransmitted FIN.
+- **DNS:** intercepted names (exact, or the longest matching wildcard suffix with at least one label before it) get
+  an A answer with the pool address. AAAA and other types for intercepted names get NOERROR with an empty answer.
+  Everything else is forwarded unchanged to `VpnConfig.upstreamDns` over a fresh protected UDP socket per query
+  (2 s timeout per server, reply matched by source and id); failure is answered with SERVFAIL.
+- **Host identification for clients without SNI (decision):** the engine listens on the per-host loopback
+  addresses `127.80.a.b` exactly as in root mode. The Android side assigns each intercepted host the pool address
+  `10.112.a.b` with the **same last two octets** as its engine address. `UserspaceVpnStack` relays a connection to
+  `10.112.a.b:443/80` to `127.80.a.b` on the engine's TLS/HTTP port, so the engine's `HostAddressMap` (local
+  address → host) works unchanged and no new SPI is needed. If the mirror address is unreachable, the configured
+  `VpnConfig.tlsTarget`/`httpTarget` is used. `setLoopbackMirror(false)` disables the mirror; this is meant for
+  desktop JVM tests, where only `127.0.0.1` exists on `lo0`. `hostFor(pool)` returns the host (wildcards as
+  `*.suffix`) for status and logs.
+- **Verified on the JVM** (`engine-core` tests, an in-memory TUN and a userspace test client):
+  - packet codec vectors and checksums;
+  - fake DNS answers, AAAA handling and wildcards;
+  - forwarding over a protected socket, and SERVFAIL when the upstream is silent;
+  - 1 MB echo both ways with a clean FIN close (about 0.05 s);
+  - 128 KB with every 7th packet lost in both directions (about 10 s);
+  - an app RST closes the engine side;
+  - 20 concurrent flows;
+  - an unknown destination is reset;
+  - the loopback mirror mapping.
+- **Not yet verified on a device.**
