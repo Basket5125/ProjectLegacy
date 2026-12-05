@@ -249,7 +249,10 @@ public final class RepoManager {
     private byte[] get(String url, long max, boolean notFoundIsNull) throws IOException {
         OkHttpClient client;
         try {
-            client = upstream.client();
+            // Repository traffic is GET only, so retrying on a dead pooled connection is safe. Needed for HTTP/1.0
+            // servers (e.g. python -m http.server) that close after each response without "Connection: close":
+            // OkHttp 3.12 pools those connections and the next request fails with "unexpected end of stream".
+            client = upstream.client().newBuilder().retryOnConnectionFailure(true).build();
         } catch (IOException e) {
             throw e;
         } catch (Exception e) {
