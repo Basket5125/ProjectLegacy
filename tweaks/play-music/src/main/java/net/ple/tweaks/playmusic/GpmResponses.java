@@ -20,6 +20,10 @@ final class GpmResponses {
     static String forMethod(String method, Nano.IHTTPSession session, String query,
                             String body, Config config, Context context) {
         if ("config".equals(method)) return config();
+        // PLE: the unmodified app asks for the account's offers when it is linked; a paid All Access
+        // ("nautilus") status makes it search and stream from the cloud. The patched app the proxy
+        // served had this flag patched in instead.
+        if ("offers".equals(method)) return offers();
         if ("query".equals(method)) return search(session, config, context);
         if ("tabs".equals(method)) return exploreTabs(config, context);
         if ("genres".equals(method)) return genres();
@@ -38,6 +42,11 @@ final class GpmResponses {
                 + "," + entry("isNautilusAvailable", "true")
                 + "," + entry("defaultCountryCode", "PL")
                 + "]}}";
+    }
+
+    /** OffersResponseJson: accountStatus 4 = NAUTILUS_PAID, with the music locker available. */
+    static String offers() {
+        return "{\"accountStatus\":4,\"lockerAvail\":true,\"couponStatus\":1,\"offers\":[]}";
     }
 
     private static String entry(String key, String value) {
