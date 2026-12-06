@@ -88,10 +88,7 @@ final class GpmEndpoint {
 
     public Nano.Response handle(Nano.IHTTPSession session, String[] pathParams,
                                      Config config, Context context) throws Exception {
-        if (!config.getBool("gpm_enabled", false)) {
-            return Nano.newFixedLengthResponse(Nano.Response.Status.NOT_FOUND,
-                    "text/plain", "play music support is off");
-        }
+        // The proxy's "Play Music API" switch is the tweak's enabled state under PLE, so there is no extra check.
         DiskCache.init(context);
         String uri = session.getUri();
         String query = session.getQueryParameterString();
