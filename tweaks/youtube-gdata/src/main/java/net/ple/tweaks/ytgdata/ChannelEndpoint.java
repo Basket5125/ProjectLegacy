@@ -102,8 +102,12 @@ public class ChannelEndpoint implements Endpoint {
         if (user == null || isChannelId(user)) return user;
         String known = ChannelNames.idFor(user);
         if (known != null) return known;
-        String handle = user.startsWith("@") ? user : "@" + user;
-        try {
+        String[] names = ChannelNames.candidates(user);
+        String plain = names[names.length - 1];
+        String handle = plain.startsWith("@") ? plain : "@" + plain;
+        // A display name with spaces or punctuation cannot be a handle; resolve_url would
+        // answer with something else (or nothing), so only the search below is asked.
+        if (handle.matches("@[\\p{L}\\p{N}_.\\-\u00B7]{1,100}")) try {
             JSONObject payload = InnertubeEndpoint.context(config)
                     .put("url", "https://www.youtube.com/" + java.net.URLEncoder.encode(handle, "UTF-8"));
             JSONObject resolved = InnertubeEndpoint.request("navigation/resolve_url", payload, config);
@@ -111,6 +115,17 @@ public class ChannelEndpoint implements Endpoint {
             if (isChannelId(browseId)) return browseId;
         } catch (Exception e) {
             Log.w("ChannelEndpoint", "Could not resolve channel " + user, e);
+        }
+        // Not a handle: a display name the tweak wrote into media:credit and has since forgotten
+        // (or the app sent it back changed). The channel search finds it by its exact title.
+        for (String name : names) {
+            try {
+                String found = ChannelSearchEndpoint.findByName(name, config);
+                if (isChannelId(found)) return found;
+            } catch (Exception e) {
+                Log.w("ChannelEndpoint", "Channel search for " + name + " failed: " + e);
+                break;
+            }
         }
         return user;
     }

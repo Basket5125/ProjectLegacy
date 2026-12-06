@@ -74,6 +74,26 @@ public class ChannelSearchEndpoint implements Endpoint {
         return atom(feed);
     }
 
+    /**
+     * The id of the channel whose title is {@code name} (ignoring case), from YouTube's channel search; empty when
+     * none of the first results has that title. Last resort for a display name the app sends back in a
+     * /feeds/api/users/NAME link after the tweak forgot it (see {@link ChannelNames}).
+     */
+    static String findByName(String name, Config config) throws Exception {
+        JSONObject payload = InnertubeEndpoint.context(config).put("query", name)
+                .put("params", CHANNEL_FILTER_PARAMS);
+        List<JSONObject> channels = collectChannels(InnertubeEndpoint.request("search", payload, config), 20);
+        for (JSONObject channel : channels) {
+            String title = text(channel.optJSONObject("title")).trim();
+            if (title.equalsIgnoreCase(name.trim())) {
+                String id = channelId(channel);
+                ChannelNames.credit(title, id);
+                return id;
+            }
+        }
+        return "";
+    }
+
     private static NanoHTTPD.Response atom(String body) {
         return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.OK,
                 "application/atom+xml; charset=utf-8", body);
@@ -105,6 +125,7 @@ public class ChannelSearchEndpoint implements Endpoint {
         if (id.isEmpty()) return;
         String name = text(channel.optJSONObject("title"));
         if (name.isEmpty()) name = id;
+        else ChannelNames.credit(name, id);
         String description = text(channel.optJSONObject("descriptionSnippet"));
         if (description.isEmpty()) description = text(channel.optJSONObject("description"));
         Counts counts = new Counts(channel);
