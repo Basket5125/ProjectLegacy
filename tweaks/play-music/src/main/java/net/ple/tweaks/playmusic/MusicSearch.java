@@ -91,6 +91,11 @@ final class MusicSearch {
                 .put("context", context(config))
                 .put("query", query)
                 .put("params", FILTER_SONG));
+        return parseSearch(response);
+    }
+
+    /** Songs of a YouTube Music search answer (package-private for fixture tests). */
+    static List<Track> parseSearch(JSONObject response) {
         List<Track> tracks = new ArrayList<Track>();
         for (JSONObject item : collectListItems(response)) {
             Track track = toTrack(item);
