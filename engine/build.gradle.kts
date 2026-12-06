@@ -25,6 +25,8 @@ android {
     testOptions {
         // Pure-Java classes (e.g. the IPC JSON codec) are tested on the JVM; tests must not touch android.* APIs.
         unitTests.all { it.useJUnitPlatform() }
+        // EngineLogImpl mirrors entries to android.util.Log; on the JVM those stubs return defaults instead of throwing.
+        unitTests.isReturnDefaultValues = true
     }
 }
 
