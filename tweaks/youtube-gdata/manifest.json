@@ -34,6 +34,17 @@
       "mode": "handle"
     },
     {
+      "host": "www.google.com",
+      "schemes": [
+        "http",
+        "https"
+      ],
+      "paths": [
+        "/youtube/accounts/"
+      ],
+      "mode": "handle"
+    },
+    {
       "host": "www.youtube.com",
       "schemes": [
         "http",

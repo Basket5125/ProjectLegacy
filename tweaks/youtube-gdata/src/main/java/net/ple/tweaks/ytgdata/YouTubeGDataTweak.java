@@ -90,6 +90,11 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         register(ctx.router(), GDATA, GDATA_ROUTES);
         register(ctx.router(), TRUEHOSTING, GDATA_ROUTES);
         register(ctx.router(), WWW, WWW_ROUTES);
+        // Unmodified 4.x builds register the device at www.google.com before anything else; without an answer the app
+        // does not start. Other www.google.com paths are forwarded to Google by the engine.
+        register(ctx.router(), "www.google.com", new Object[][] {
+            {"/youtube/accounts/registerDevice", new RegisterDeviceEndpoint()},
+        });
         ctx.log().info("youtube-gdata routes registered (cache " + (Host.cacheDir != null ? Host.cacheDir : "memory only")
                 + ")");
     }

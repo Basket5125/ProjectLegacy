@@ -1755,19 +1755,21 @@ public final class Engine {
     private void applySystem() throws Exception {
         Set<String> needed = new HashSet<String>();
         Map<String, String> hosts = new LinkedHashMap<String, String>();
-        Set<String> passthrough = new HashSet<String>();
+        List<List<InterceptRule>> interceptedRules = new ArrayList<List<InterceptRule>>();
         for (TweakManager.Loaded t : loaded.values()) {
             needed.addAll(implicitCapabilities(t.manifest));
             needed.addAll(t.manifest.requires());
+            List<InterceptRule> rules = new ArrayList<InterceptRule>();
             for (InterceptRule r : t.manifest.intercept()) {
                 if (!r.isWildcard() || MODE_VPN.equals(mode)) {
                     hosts.put(r.host(), state.addressFor(r.host()));
-                    if (r.mode() == InterceptRule.Mode.PASSTHROUGH) {
-                        passthrough.add(r.host());
-                    }
+                    rules.add(r);
                 }
             }
+            interceptedRules.add(rules);
         }
+        // Unmatched paths of a host go to the real server unless a handle rule claims the whole host (ADR-0009).
+        Set<String> passthrough = net.ple.engine.core.route.PassthroughPolicy.passthroughHosts(interceptedRules);
         for (Capability c : capabilities) {
             if (needed.contains(c.id()) && !activeInProcess.contains(c.id())) {
                 log.info(SRC, "setting up capability " + c.id());
@@ -1848,7 +1850,10 @@ public final class Engine {
         log.info(SRC, "server listening on " + hosts.values() + " + 127.0.0.1, ports " + TLS_PORT + "/" + HTTP_PORT);
     }
 
-    /** Passthrough for hosts declared {@code mode: passthrough}; 404 + log for unmatched requests on handled hosts. */
+    /**
+     * Passthrough for unmatched requests on hosts no tweak claims whole (explicit passthrough rules, or handle rules
+     * with narrower path prefixes — see PassthroughPolicy); 404 + log on hosts a handle rule owns from "/".
+     */
     private UnmatchedHandler unmatched() {
         final UnmatchedHandler notFound = RequestDispatcher.notFound(log);
         return new UnmatchedHandler() {
