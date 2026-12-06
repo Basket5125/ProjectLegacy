@@ -1,0 +1,120 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.youtube-gdata",
+  "name": "YouTube (GData) Revival",
+  "version": "0.1.2",
+  "author": {
+    "name": "PLE"
+  },
+  "description": "Brings back the old YouTube apps (2.x-5.x) that use the GData v2 API (gdata.youtube.com, or the gdatav2.truehosting.net server some re-hosted builds point to): popular feeds, search, channels, playlists, related videos, comments, captions and playback, from today's YouTube (InnerTube) with Invidious instances as a stream fallback, like the viitube proxy it is ported from. Signing in is not supported.",
+  "sdkVersion": 1,
+  "android": {
+    "minSdk": 9
+  },
+  "targets": [
+    {
+      "package": "com.google.android.youtube"
+    }
+  ],
+  "intercept": [
+    {
+      "host": "gdata.youtube.com",
+      "schemes": [
+        "http",
+        "https"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "gdatav2.truehosting.net",
+      "schemes": [
+        "http",
+        "https"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "www.google.com",
+      "schemes": [
+        "http",
+        "https"
+      ],
+      "paths": [
+        "/youtube/accounts/"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "www.youtube.com",
+      "schemes": [
+        "http",
+        "https"
+      ],
+      "paths": [
+        "/get_video",
+        "/channel_fh264_getvideo",
+        "/get_480",
+        "/exp_hd",
+        "/api/timedtext",
+        "/timedtext"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "www.youtube.com",
+      "schemes": [
+        "http",
+        "https"
+      ],
+      "paths": [
+        "/"
+      ],
+      "mode": "passthrough"
+    }
+  ],
+  "entryPoint": "net.ple.tweaks.ytgdata.YouTubeGDataTweak",
+  "requires": [
+    "ca_trust"
+  ],
+  "settings": [
+    {
+      "key": "hl",
+      "type": "string",
+      "label": "Language (hl)",
+      "default": "en",
+      "maxLength": 16
+    },
+    {
+      "key": "gl",
+      "type": "string",
+      "label": "Region (gl)",
+      "default": "PL",
+      "maxLength": 8
+    },
+    {
+      "key": "playback_mode",
+      "type": "enum",
+      "label": "Playback format",
+      "values": [
+        "360p",
+        "select",
+        "mux1080"
+      ],
+      "default": "360p",
+      "description": "360p = progressive MP4 (plays everywhere); select / mux1080 = higher quality muxed by the tweak (slower on old phones)"
+    },
+    {
+      "key": "youtube_api_key",
+      "type": "secret",
+      "label": "YouTube Data API v3 key (optional)",
+      "description": "Improves popular feeds and upload metadata"
+    },
+    {
+      "key": "invidious_instance",
+      "type": "string",
+      "label": "Invidious instance (optional)",
+      "maxLength": 256,
+      "description": "Tried first for stream links, e.g. https://inv.example.org; otherwise the public instance list is used"
+    }
+  ]
+}

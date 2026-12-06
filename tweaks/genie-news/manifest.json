@@ -2,24 +2,65 @@
   "formatVersion": 1,
   "id": "net.ple.genie-news",
   "name": "Google News & Weather (Genie) Revival",
-  "version": "0.1.0",
-  "author": { "name": "PLE" },
-  "description": "Brings the old Google News & Weather widget app (1.3.x) back: answers its MASF requests to www.google.com/m/appreq with current Google News RSS headlines and Open-Meteo weather. All other www.google.com traffic is passed through unchanged.",
+  "version": "0.1.1",
+  "author": {
+    "name": "PLE"
+  },
+  "description": "Brings the old Google News & Weather widget app (1.3.x) back: answers its MASF requests to www.google.com/m/appreq with current Google News RSS headlines and Open-Meteo weather. Other www.google.com paths are forwarded to Google unchanged (engine default for path-limited rules).",
   "sdkVersion": 1,
-  "android": { "minSdk": 9 },
+  "android": {
+    "minSdk": 9
+  },
   "targets": [
-    { "package": "com.google.android.apps.genie.geniewidget" }
+    {
+      "package": "com.google.android.apps.genie.geniewidget"
+    }
   ],
   "intercept": [
-    { "host": "www.google.com", "schemes": ["http", "https"], "paths": ["/m/appreq", "/m/gne/"], "mode": "handle" },
-    { "host": "www.google.com", "schemes": ["http", "https"], "paths": ["/"], "mode": "passthrough" }
+    {
+      "host": "www.google.com",
+      "schemes": [
+        "http",
+        "https"
+      ],
+      "paths": [
+        "/m/appreq",
+        "/m/gne/"
+      ],
+      "mode": "handle"
+    }
   ],
   "entryPoint": "net.ple.tweaks.genie.GenieNewsTweak",
-  "requires": ["ca_trust"],
+  "requires": [
+    "ca_trust"
+  ],
   "settings": [
-    { "key": "edition", "type": "enum", "label": "News edition", "values": ["auto", "pl-PL", "en-US", "en-GB", "de-DE"], "default": "auto",
-      "description": "auto = the app's language and country (falls back to pl-PL)" },
-    { "key": "useDeviceLocation", "type": "bool", "label": "Weather for the phone's location", "default": true },
-    { "key": "weatherCity", "type": "string", "label": "Weather city (when location is off or unknown)", "default": "Warszawa", "maxLength": 64 }
+    {
+      "key": "edition",
+      "type": "enum",
+      "label": "News edition",
+      "values": [
+        "auto",
+        "pl-PL",
+        "en-US",
+        "en-GB",
+        "de-DE"
+      ],
+      "default": "auto",
+      "description": "auto = the app's language and country (falls back to pl-PL)"
+    },
+    {
+      "key": "useDeviceLocation",
+      "type": "bool",
+      "label": "Weather for the phone's location",
+      "default": true
+    },
+    {
+      "key": "weatherCity",
+      "type": "string",
+      "label": "Weather city (when location is off or unknown)",
+      "default": "Warszawa",
+      "maxLength": 64
+    }
   ]
 }

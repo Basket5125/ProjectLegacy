@@ -48,3 +48,16 @@ A conflict is reported with: both packages, both entries (`$.intercept[i]`), the
 - `paths` in the manifest is a declaration for conflict purposes; Phase 2 MUST reject registering a route outside
   the declared `host`/`paths` (otherwise the declaration would be an empty promise).
 - The resolver checks interception conflicts for the **target** set of enabled packages of the plan.
+
+## Addendum (2026-12-06): unmatched paths on shared hosts
+
+Interception takes over a whole host name (hosts file or fake DNS), so a host must keep working for every path no
+tweak handles. The engine therefore forwards unmatched requests to the real server (passthrough) on every
+intercepted host, unless a `handle` rule covers the host's root path `"/"` (the tweak owns the whole host; unmatched
+requests get 404 and a log entry). Explicit `mode: passthrough` rules keep working as before.
+
+Consequence: several tweaks can share one host with disjoint `handle` path prefixes and no passthrough rule of their
+own — e.g. genie-news (`www.google.com` `/m/appreq`, `/m/gne/`) and youtube-gdata (`www.google.com`
+`/youtube/accounts/`). Before this change genie-news declared a `passthrough` rule for `"/"`, which overlapped any
+other tweak's `handle` rule on that host and made the two uninstallable together. genie-news 0.1.1 drops that rule.
+Implemented in `net.ple.engine.core.route.PassthroughPolicy` (tested in `PassthroughPolicyTest`).
