@@ -30,6 +30,12 @@ public final class YouTubeGDataTweak extends AbstractTweak {
      */
     static final String TRUEHOSTING = "gdatav2.truehosting.net";
 
+    /** Host header without a trailing {@code :port}. */
+    static String stripPort(String host) {
+        int colon = host.lastIndexOf(':');
+        return colon > 0 && host.indexOf(']') < colon ? host.substring(0, colon) : host;
+    }
+
     /** Proxy route table (ProxyServer.registerRoutes), GData part. Order does not matter: the router picks the most specific. */
     static final Object[][] GDATA_ROUTES = {
         {"/youtube/accounts/registerDevice", new RegisterDeviceEndpoint()},
@@ -97,6 +103,17 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         });
         ctx.log().info("youtube-gdata routes registered (cache " + (Host.cacheDir != null ? Host.cacheDir : "memory only")
                 + ")");
+    }
+
+    @Override
+    public void onEnable() throws Exception {
+        UpdateCheckBypass.apply(context(), true);
+    }
+
+    @Override
+    public void onDisable() throws Exception {
+        // ADR-0015 §4: undo root changes when the tweak is turned off.
+        UpdateCheckBypass.apply(context(), false);
     }
 
     private static void register(Router router, String host, Object[][] routes) {
@@ -197,8 +214,12 @@ public final class YouTubeGDataTweak extends AbstractTweak {
                 for (String name : request.headerNames()) {
                     m.put(name.toLowerCase(Locale.US), request.header(name));
                 }
-                if (!m.containsKey("host")) {
-                    m.put("host", request.host());
+                // Every link the ported code writes into a feed uses the request's Host as its base. Always answer as
+                // gdata.youtube.com, so links point at the real GData host the tweak intercepts — never at the
+                // re-hosting server some patched builds used (gdatav2.truehosting.net) or at a loopback address.
+                String host = m.get("host");
+                if (host == null || !GDATA.equalsIgnoreCase(stripPort(host))) {
+                    m.put("host", GDATA);
                 }
                 headers = m;
             }
