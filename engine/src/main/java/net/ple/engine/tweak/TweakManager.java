@@ -48,8 +48,11 @@ public final class TweakManager {
         public final Tweak tweak;
         public final List<Route> routes;
         public final Set<String> extendsIds;
+        /** Optional features active for this load (ADR-0015). */
+        public final FeatureGate features;
 
-        Loaded(Manifest manifest, Tweak tweak, List<Route> routes, Set<String> extendsIds) {
+        Loaded(Manifest manifest, Tweak tweak, List<Route> routes, Set<String> extendsIds, FeatureGate features) {
+            this.features = features;
             this.manifest = manifest;
             this.tweak = tweak;
             this.routes = routes;
@@ -164,6 +167,16 @@ public final class TweakManager {
 
     /** Loads the tweak's dex, calls onLoad and onEnable, and collects its routes. */
     public Loaded load(Manifest m) throws Exception {
+        return load(m, FeatureGate.NONE);
+    }
+
+    /** Per-feature user toggles of a tweak ("false" = turned off; absent = on). */
+    public StringMapFile featureToggles(String id) throws IOException {
+        return new StringMapFile(new File(dataDir(id), "features.json"));
+    }
+
+    /** As {@link #load(Manifest)}, with the optional features the engine decided to enable. */
+    public Loaded load(Manifest m, FeatureGate features) throws Exception {
         File code = new File(packageDir(m.id()), "code.jar");
         // The optimized-dex directory is keyed by the code's hash: reinstalling (even the same version) while the old
         // dex is still mapped must never rewrite that file in place — doing so killed the engine with SIGBUS.
@@ -189,7 +202,7 @@ public final class TweakManager {
         TweakRouter router = new TweakRouter(m.id(), m.intercept());
         TweakContextImpl ctx = new TweakContextImpl(m, router, new StringMapFile(new File(data, "settings.json")),
                 new StringMapFile(new File(data, "secrets.json")), new StringMapFile(new File(data, "storage.json")),
-                upstream, log);
+                upstream, log, features);
         tweak.onLoad(ctx);
         tweak.onEnable();
         Set<String> extendsIds = new HashSet<String>();
@@ -200,7 +213,7 @@ public final class TweakManager {
         }
         List<Route> routes = router.routes();
         log.info(m.id(), "loaded " + m + " with " + routes.size() + " route(s)");
-        return new Loaded(m, tweak, routes, Collections.unmodifiableSet(extendsIds));
+        return new Loaded(m, tweak, routes, Collections.unmodifiableSet(extendsIds), features);
     }
 
     /** onDisable + onUnload; failures are logged, never thrown (disable must always succeed). */

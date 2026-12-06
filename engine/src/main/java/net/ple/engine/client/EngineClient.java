@@ -75,6 +75,9 @@ public interface EngineClient {
      */
     void requestRoot(Result<String> cb);
 
+    /** Turns an optional feature of an installed tweak on or off (ADR-0015); a running tweak is reloaded. */
+    void setFeatureEnabled(String tweakId, String featureId, boolean enabled, Result<String> cb);
+
     /** @param publicKeyFile contents of a {@code .pub} file (format spec §4.1) */
     void addTrustedKey(String publicKeyFile, String label, Result<String> cb);
 

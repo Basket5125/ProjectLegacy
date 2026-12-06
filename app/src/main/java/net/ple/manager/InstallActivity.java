@@ -108,6 +108,10 @@ public final class InstallActivity extends BaseActivity {
             Ui.list(content, R.string.section_intercepts, t.intercepts);
         }
         Ui.capabilities(content, R.string.section_requires, p.capabilities);
+        if (p.tweak != null && !p.tweak.features.isEmpty()) {
+            // Optional features never block installation; unavailable ones are explained (ADR-0015).
+            FeatureViews.add(this, content, p.tweak.features, null);
+        }
         if (!p.warnings.isEmpty()) {
             Ui.list(content, R.string.section_warnings, p.warnings);
         }

@@ -69,6 +69,25 @@ public final class Model {
         public int minSdk;
         /** {@link Integer#MAX_VALUE} if unbounded. */
         public int maxSdk;
+        /** Optional features with their state on this phone. */
+        public List<FeatureInfo> features = new ArrayList<FeatureInfo>();
+    }
+
+    /** Optional feature of a tweak (format spec §8, ADR-0015). */
+    public static final class FeatureInfo {
+        public String id;
+        public String label;
+        public String description;
+        /** Capability ids it needs, e.g. {@code root}. */
+        public List<String> requires = new ArrayList<String>();
+        /** True if every required capability is usable on this phone. */
+        public boolean available;
+        /** True if available and the user has not turned it off. */
+        public boolean enabled;
+        /** Why it is unavailable, or null. */
+        public String reason;
+        /** Plain-language note for users without the required capability (e.g. no root); may be empty. */
+        public String withoutNote;
     }
 
     /** Target app of a tweak and whether this phone has it. */

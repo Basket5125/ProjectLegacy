@@ -110,6 +110,19 @@ public final class TweakDetailsActivity extends BaseActivity {
         Ui.list(content, R.string.section_intercepts, t.intercepts);
         content.addView(Ui.header(this, getString(R.string.section_signature)));
         content.addView(Ui.text(this, signature(this, t)));
+        if (!t.features.isEmpty()) {
+            FeatureViews.add(this, content, t.features, new FeatureViews.Toggle() {
+                @Override
+                public void onToggle(Model.FeatureInfo f, boolean enabled) {
+                    engine.setFeatureEnabled(id, f.id, enabled, result(new Ok<String>() {
+                        @Override
+                        public void run(String message) {
+                            Ui.toast(TweakDetailsActivity.this, message);
+                        }
+                    }));
+                }
+            });
+        }
 
         final View settingsAnchor = Ui.header(this, getString(R.string.section_settings));
         content.addView(settingsAnchor);
