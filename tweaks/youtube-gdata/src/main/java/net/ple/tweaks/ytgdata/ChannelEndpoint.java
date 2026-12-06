@@ -100,6 +100,8 @@ public class ChannelEndpoint implements Endpoint {
     /** Resolves a legacy username or @handle to a UC channel id; returns the input when unknown. */
     static String resolveChannelId(String user, Config config) {
         if (user == null || isChannelId(user)) return user;
+        String known = ChannelNames.idFor(user);
+        if (known != null) return known;
         String handle = user.startsWith("@") ? user : "@" + user;
         try {
             JSONObject payload = InnertubeEndpoint.context(config)

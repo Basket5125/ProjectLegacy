@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.youtube-gdata",
   "name": "YouTube (GData) Revival",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "author": {
     "name": "PLE"
   },
@@ -73,6 +73,15 @@
     }
   ],
   "entryPoint": "net.ple.tweaks.ytgdata.YouTubeGDataTweak",
+  "features": [
+    {
+      "id": "bypass-update-check",
+      "label": "Skip the 'new version available' screen",
+      "description": "Sets YouTube's minimum app version in Google Play services to 0 (Gservices overrides), so YouTube 4.4 and newer open instead of asking for an update. Turning the tweak off removes the overrides.",
+      "requires": ["root"],
+      "withoutNote": "Without root, YouTube 4.4 and newer shows 'A new version is available' and won't open. YouTube 2.x works normally."
+    }
+  ],
   "requires": [
     "ca_trust"
   ],

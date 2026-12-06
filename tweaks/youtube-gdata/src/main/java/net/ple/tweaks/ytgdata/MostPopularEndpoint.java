@@ -269,7 +269,8 @@ public class MostPopularEndpoint implements Endpoint {
                             .append("' type='video/3gpp' medium='video' expression='full' duration='")
                             .append(seconds).append("' yt:format='3'/>\n");
             sb.append("      <media:credit role='uploader' yt:display='")
-                    .append(escapeXml(channel)).append("' name='").append(escapeXml(channelId)).append("'>").append(escapeXml(channelId))
+                    .append(escapeXml(channel)).append("' name='").append(escapeXml(channelId)).append("'>")
+                    .append(escapeXml(ChannelNames.credit(channel, channelId)))
                     .append("</media:credit>\n");
             sb.append("      <media:description type='plain'>").append(escapeXml(desc))
                     .append("</media:description>\n");
