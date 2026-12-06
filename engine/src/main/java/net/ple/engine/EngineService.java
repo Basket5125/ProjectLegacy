@@ -87,6 +87,7 @@ public final class EngineService extends Service {
     public static final int MSG_UPDATE = 30;
     public static final int MSG_UPDATE_ALL = 31;
     public static final int MSG_SET_PREFER_VPN = 32;
+    public static final int MSG_REQUEST_ROOT = 33;
     public static final int MSG_LOG_ENTRY = 100;
 
     public static final String KEY_ID = "id";
@@ -257,6 +258,9 @@ public final class EngineService extends Service {
                     break;
                 case MSG_SET_PREFER_VPN:
                     engine.setPreferVpn(data.getBoolean(KEY_ENABLED, false), cb);
+                    break;
+                case MSG_REQUEST_ROOT:
+                    engine.requestRoot(cb);
                     break;
                 case MSG_ADD_TRUSTED_KEY:
                     engine.addTrustedKey(data.getString(KEY_KEY_FILE), data.getString(KEY_LABEL), cb);

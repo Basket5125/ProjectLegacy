@@ -35,6 +35,7 @@
         <activity android:name=".TweakDetailsActivity" />
         <activity android:name=".SystemActivity" />
         <activity android:name=".LogsActivity" />
+        <activity android:name=".SetupActivity" android:label="@string/setup_title" />
         <activity android:name=".SettingsActivity" />
         <activity
             android:name=".BrowseActivity"

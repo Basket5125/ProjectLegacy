@@ -20,6 +20,8 @@ public final class MainActivity extends BaseActivity {
 
     private static final String TAG = "PLe";
     private static final int PICK_PLE = 1;
+    /** Set by the setup wizard's "Install a tweak from file": open the file picker right away. */
+    static final String EXTRA_PICK_FILE = "net.ple.manager.PICK_FILE";
 
     @Override
     protected int tab() {
@@ -31,6 +33,15 @@ public final class MainActivity extends BaseActivity {
         super.onCreate(savedInstanceState);
         // Smoke tests (scripts/emu-smoke.sh) wait for this exact marker.
         Log.i(TAG, "PLE_SMOKE_OK sdk=" + Build.VERSION.SDK_INT);
+        if (!SetupActivity.isDone(this)) {
+            // First launch: the wizard guides the user until PLE works, then comes back here.
+            startActivity(new Intent(this, SetupActivity.class));
+            finish();
+            return;
+        }
+        if (savedInstanceState == null && getIntent().getBooleanExtra(EXTRA_PICK_FILE, false)) {
+            pickFile().onClick(null);
+        }
     }
 
     @Override
