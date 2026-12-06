@@ -513,6 +513,29 @@ public final class Engine {
         });
     }
 
+    /**
+     * Opens the root shell and runs {@code id}: on SuperSU/Magisk this shows the grant dialog. Used by the setup
+     * wizard so the user grants root before the first tweak is enabled. Does not change any system file.
+     */
+    public void requestRoot(final Callback cb) {
+        run("REQUEST_ROOT", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                net.ple.root.SuDetector.Result su = rootAccess.detect();
+                if (!su.found) {
+                    throw new IllegalStateException("no su binary found: this phone is not rooted");
+                }
+                net.ple.root.CommandResult r = rootAccess.shell().run("id", 60000);
+                if (!r.isSuccess() || !r.stdoutText().contains("uid=0")) {
+                    throw new IllegalStateException("root was not granted (" + r.stdoutText().trim() + ")");
+                }
+                updateMode();
+                return "root granted (" + su.flavor + ")";
+            }
+        });
+    }
+
     /** {@code root}, {@code vpn} or {@code none} (ADR-0014). */
     private String computeMode() {
         boolean vpnPossible = android.os.Build.VERSION.SDK_INT >= 14;

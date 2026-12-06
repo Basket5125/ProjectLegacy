@@ -76,7 +76,7 @@ public final class SettingsActivity extends BaseActivity {
             vpn.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
                 @Override
                 public void onCheckedChanged(CompoundButton b, boolean checked) {
-                    engine.setPreferVpn(checked, reloading());
+                    switchMode(checked);
                 }
             });
             LinearLayout vpnText = Ui.vertical(this);
@@ -88,6 +88,13 @@ public final class SettingsActivity extends BaseActivity {
             vpnRow.addView(vpn);
             content.addView(vpnRow);
         }
+
+        content.addView(Ui.secondaryButton(this, R.string.settings_run_setup, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(SettingsActivity.this, SetupActivity.class));
+            }
+        }));
 
         content.addView(Ui.header(this, getString(R.string.settings_keys)));
         for (final Model.TrustedKey k : p.trustedKeys) {
@@ -118,6 +125,76 @@ public final class SettingsActivity extends BaseActivity {
                 startActivityForResult(Intent.createChooser(pick, getString(R.string.key_add)), PICK_KEY);
             }
         }));
+    }
+
+    /**
+     * The engine refuses to change the interception mode while tweaks are on (their hosts, redirect and certificate
+     * belong to the current mode). Say so, list them, and offer to turn them off first instead of failing silently.
+     */
+    private void switchMode(final boolean preferVpn) {
+        engine.listTweaks(result(new Ok<java.util.List<Model.TweakInfo>>() {
+            @Override
+            public void run(java.util.List<Model.TweakInfo> tweaks) {
+                final java.util.List<Model.TweakInfo> on = new java.util.ArrayList<Model.TweakInfo>();
+                StringBuilder names = new StringBuilder();
+                for (Model.TweakInfo t : tweaks) {
+                    if ("enabled".equals(t.state)) {
+                        on.add(t);
+                        names.append("\n• ").append(t.name != null ? t.name : t.id);
+                    }
+                }
+                if (on.isEmpty()) {
+                    engine.setPreferVpn(preferVpn, modeResult());
+                    return;
+                }
+                reload(); // put the switch back until the user decides
+                new AlertDialog.Builder(SettingsActivity.this)
+                        .setTitle(R.string.mode_switch_title)
+                        .setMessage(getString(R.string.mode_switch_blocked, names.toString()))
+                        .setPositiveButton(R.string.mode_switch_disable_and_switch, new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int which) {
+                                disableThenSwitch(on, 0, preferVpn);
+                            }
+                        })
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show();
+            }
+        }));
+    }
+
+    private void disableThenSwitch(final java.util.List<Model.TweakInfo> on, final int i, final boolean preferVpn) {
+        if (i >= on.size()) {
+            engine.setPreferVpn(preferVpn, modeResult());
+            return;
+        }
+        engine.disable(on.get(i).id, true, result(new Ok<String>() {
+            @Override
+            public void run(String m) {
+                disableThenSwitch(on, i + 1, preferVpn);
+            }
+        }));
+    }
+
+    /** Like {@link #reloading()}, but also resets the switch when the engine refuses. */
+    private net.ple.engine.client.EngineClient.Result<String> modeResult() {
+        return new net.ple.engine.client.EngineClient.Result<String>() {
+            @Override
+            public void ok(String m) {
+                if (!isFinishing()) {
+                    Ui.toast(SettingsActivity.this, m);
+                    reload();
+                }
+            }
+
+            @Override
+            public void error(String message) {
+                if (!isFinishing()) {
+                    reload();
+                    Ui.error(SettingsActivity.this, message);
+                }
+            }
+        };
     }
 
     private net.ple.engine.client.EngineClient.Result<String> reloading() {

@@ -69,6 +69,12 @@ public interface EngineClient {
     /** Use VPN mode even when root is available (ADR-0014); refused while any tweak is enabled. */
     void setPreferVpn(boolean enabled, Result<String> cb);
 
+    /**
+     * Opens the root shell once so the su manager (SuperSU/Magisk) asks the user to grant root (setup wizard).
+     * Succeeds with a short description when root was granted; errors when no su exists or the user denied it.
+     */
+    void requestRoot(Result<String> cb);
+
     /** @param publicKeyFile contents of a {@code .pub} file (format spec §4.1) */
     void addTrustedKey(String publicKeyFile, String label, Result<String> cb);
 

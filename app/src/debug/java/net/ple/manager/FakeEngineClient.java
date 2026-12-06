@@ -328,6 +328,11 @@ public final class FakeEngineClient implements EngineClient {
     }
 
     @Override
+    public void requestRoot(Result<String> cb) {
+        reply(cb, "root granted (SUPERSU)");
+    }
+
+    @Override
     public void setPreferVpn(boolean enabled, Result<String> cb) {
         reply(cb, "interception mode: " + (enabled ? "vpn" : "root"));
     }

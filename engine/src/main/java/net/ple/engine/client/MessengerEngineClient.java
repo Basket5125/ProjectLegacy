@@ -223,6 +223,11 @@ public final class MessengerEngineClient implements EngineClient {
     }
 
     @Override
+    public void requestRoot(Result<String> cb) {
+        request(EngineService.MSG_REQUEST_ROOT, new Bundle(), cb, TEXT);
+    }
+
+    @Override
     public void addTrustedKey(String publicKeyFile, String label, Result<String> cb) {
         Bundle b = new Bundle();
         b.putString(EngineService.KEY_KEY_FILE, publicKeyFile);

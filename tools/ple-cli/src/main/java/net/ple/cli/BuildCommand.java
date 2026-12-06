@@ -81,7 +81,7 @@ final class BuildCommand implements Command {
         }
 
         String sdkClasspath = sdkClasspath();
-        // android.jar too: tweaks may use framework classes the engine exposes to them (android.*, org.json, org.xml).
+        // android.jar too: tweaks may use framework classes the engine exposes to them (android.*, org.json, ...).
         compile(sources, sdkClasspath + java.io.File.pathSeparator + sdk.androidJar(), classes, err);
         Path entry = classes.resolve(manifest.entryPoint().replace('.', '/') + ".class");
         if (!Files.isRegularFile(entry)) {
