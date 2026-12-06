@@ -249,6 +249,7 @@ Conformance vectors: `format/src/test/resources/manifests/{valid,invalid}/` — 
 | `endpoint-not-allowed` | ERROR | `defaultEndpoint` set with `allowed: false` |
 | `missing-pins` | ERROR | `defaultEndpoint` without any pin |
 | `invalid-pin` | ERROR | the pin is not of the form `sha256/` + 44 base64 characters encoding exactly 32 bytes |
+| `invalid-feature-id` | ERROR | a `features[].id` does not match `[a-z0-9]+(-[a-z0-9]+)*` or is longer than 64 characters (§8); unknown capabilities in `features[].requires` are `unknown-capability` errors |
 
 Installability codes (5.2, `net.ple.format.install.Installability`): `android-too-old`, `android-too-new`,
 `sdk-too-new`, `capability-unsupported`, `wildcard-needs-vpn` — always ERROR.

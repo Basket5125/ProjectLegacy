@@ -228,6 +228,15 @@ public final class MessengerEngineClient implements EngineClient {
     }
 
     @Override
+    public void setFeatureEnabled(String tweakId, String featureId, boolean enabled, Result<String> cb) {
+        Bundle b = new Bundle();
+        b.putString(EngineService.KEY_ID, tweakId);
+        b.putString(EngineService.KEY_FEATURE, featureId);
+        b.putBoolean(EngineService.KEY_ENABLED, enabled);
+        request(EngineService.MSG_SET_FEATURE, b, cb, TEXT);
+    }
+
+    @Override
     public void addTrustedKey(String publicKeyFile, String label, Result<String> cb) {
         Bundle b = new Bundle();
         b.putString(EngineService.KEY_KEY_FILE, publicKeyFile);

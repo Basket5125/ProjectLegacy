@@ -6,6 +6,7 @@ import java.util.List;
 import net.ple.format.Issue;
 import net.ple.format.json.JsonPath;
 import net.ple.format.manifest.AndroidRange;
+import net.ple.format.manifest.Feature;
 import net.ple.format.manifest.InterceptRule;
 import net.ple.format.manifest.Manifest;
 
@@ -69,6 +70,43 @@ public final class Installability {
                                     + "' needs VPN mode with DNS interception, which this device lacks"));
                 }
             }
+        }
+        return Collections.unmodifiableList(out);
+    }
+
+    /** Availability of one optional feature on a device (format spec §8): never blocks installation. */
+    public static final class FeatureAvailability {
+        public final Feature feature;
+        public final boolean available;
+        /** Why it is unavailable (first missing capability), or {@code null} if available. */
+        public final String reason;
+
+        FeatureAvailability(Feature feature, boolean available, String reason) {
+            this.feature = feature;
+            this.available = available;
+            this.reason = reason;
+        }
+    }
+
+    /**
+     * For every optional feature: whether all its required capabilities are usable on this device. Missing
+     * capabilities disable the feature, they never make the tweak uninstallable (ADR-0015).
+     */
+    public static List<FeatureAvailability> features(Manifest manifest, DeviceProfile device) {
+        if (manifest == null || device == null) {
+            throw new IllegalArgumentException("manifest and device must not be null");
+        }
+        List<FeatureAvailability> out = new ArrayList<FeatureAvailability>();
+        for (Feature f : manifest.features()) {
+            String reason = null;
+            for (String cap : f.requires()) {
+                CapabilityStatus status = device.capability(cap);
+                if (!status.isUsable()) {
+                    reason = "needs '" + cap + "': " + status.reason();
+                    break;
+                }
+            }
+            out.add(new FeatureAvailability(f, reason == null, reason));
         }
         return Collections.unmodifiableList(out);
     }

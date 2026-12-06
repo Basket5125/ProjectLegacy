@@ -67,6 +67,9 @@ public final class ManifestCodes {
     public static final String MISSING_PINS = "missing-pins";
     public static final String INVALID_PIN = "invalid-pin";
 
+    // features (spec §8)
+    public static final String INVALID_FEATURE_ID = "invalid-feature-id";
+
     private ManifestCodes() {
     }
 }

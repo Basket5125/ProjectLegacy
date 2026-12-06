@@ -30,12 +30,25 @@ public final class Manifest {
     private final List<String> optional;
     private final List<Setting> settings;
     private final RemoteConfig remote;
+    private final List<Feature> features;
 
-    /** Use the manifest parser; this constructor performs only null checks, not validation. */
+    /** Use the manifest parser; this constructor performs only null checks, not validation. No features. */
     public Manifest(int formatVersion, String id, String name, Version version, Author author, String description,
             int sdkVersion, AndroidRange android, List<Target> targets, List<InterceptRule> intercept,
             String entryPoint, List<Dependency> depends, List<Conflict> conflicts, List<String> provides,
             List<String> requires, List<String> optional, List<Setting> settings, RemoteConfig remote) {
+        this(formatVersion, id, name, version, author, description, sdkVersion, android, targets, intercept,
+                entryPoint, depends, conflicts, provides, requires, optional, settings, remote,
+                java.util.Collections.<Feature>emptyList());
+    }
+
+    /** As above, with optional features (format spec §8). */
+    public Manifest(int formatVersion, String id, String name, Version version, Author author, String description,
+            int sdkVersion, AndroidRange android, List<Target> targets, List<InterceptRule> intercept,
+            String entryPoint, List<Dependency> depends, List<Conflict> conflicts, List<String> provides,
+            List<String> requires, List<String> optional, List<Setting> settings, RemoteConfig remote,
+            List<Feature> features) {
+        this.features = Lists.copy(features);
         this.formatVersion = formatVersion;
         this.id = Lists.require(id, "id");
         this.name = Lists.require(name, "name");
@@ -130,6 +143,21 @@ public final class Manifest {
 
     public RemoteConfig remote() {
         return remote;
+    }
+
+    /** Optional features (format spec §8). */
+    public List<Feature> features() {
+        return features;
+    }
+
+    /** Feature by id, or {@code null}. */
+    public Feature feature(String featureId) {
+        for (Feature f : features) {
+            if (f.id().equals(featureId)) {
+                return f;
+            }
+        }
+        return null;
     }
 
     /** {@code id@version}. */

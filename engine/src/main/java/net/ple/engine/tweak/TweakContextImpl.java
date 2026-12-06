@@ -31,9 +31,11 @@ final class TweakContextImpl implements TweakContext {
     private final UpstreamStack upstream;
     private final EngineLogImpl log;
     private UpstreamClient upstreamClient;
+    private final FeatureGate features;
 
     TweakContextImpl(Manifest manifest, TweakRouter router, StringMapFile userSettings, StringMapFile secrets,
-            StringMapFile storage, UpstreamStack upstream, EngineLogImpl log) {
+            StringMapFile storage, UpstreamStack upstream, EngineLogImpl log, FeatureGate features) {
+        this.features = features;
         this.manifest = manifest;
         this.router = router;
         this.settings = new SettingsImpl(manifest, userSettings, secrets);
@@ -51,6 +53,16 @@ final class TweakContextImpl implements TweakContext {
     @Override
     public Router router() {
         return router;
+    }
+
+    @Override
+    public boolean isFeatureEnabled(String featureId) {
+        return features.isEnabled(featureId);
+    }
+
+    @Override
+    public net.ple.sdk.RootAccess root(String featureId) {
+        return features.root(manifest, featureId, log);
     }
 
     @Override

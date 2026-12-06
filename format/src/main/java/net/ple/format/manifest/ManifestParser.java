@@ -42,7 +42,7 @@ public final class ManifestParser {
 
     private static final Set<String> TOP_FIELDS = fields("formatVersion", "id", "name", "version", "author",
             "description", "sdkVersion", "android", "targets", "intercept", "entryPoint", "depends", "conflicts",
-            "provides", "requires", "optional", "settings", "remote");
+            "provides", "requires", "optional", "settings", "remote", "features");
     private static final Set<String> AUTHOR_FIELDS = fields("name", "contact");
     private static final Set<String> ANDROID_FIELDS = fields("minSdk", "maxSdk");
     private static final Set<String> TARGET_FIELDS = fields("package", "versionCodes");
@@ -52,6 +52,7 @@ public final class ManifestParser {
     private static final Set<String> SETTING_FIELDS = fields("key", "type", "label", "required", "description",
             "default", "maxLength", "min", "max", "values");
     private static final Set<String> REMOTE_FIELDS = fields("allowed", "defaultEndpoint", "pins");
+    private static final Set<String> FEATURE_FIELDS = fields("id", "label", "description", "requires", "withoutNote");
 
     private final List<Issue> issues = new ArrayList<Issue>();
 
@@ -142,6 +143,7 @@ public final class ManifestParser {
         List<String> optional = capabilities(o, "optional", false, new HashSet<String>(requires));
         List<Setting> settings = settings(o);
         RemoteConfig remote = remote(o);
+        List<Feature> features = features(o);
         checkExtends(o, id, depends);
 
         if (hasErrors() || formatVersion == null || id == null || name == null || version == null || author == null
@@ -150,7 +152,7 @@ public final class ManifestParser {
         }
         return new Manifest(formatVersion.intValue(), id, name, version, author, description,
                 sdkVersion.intValue(), android, targets, intercept, entryPoint, depends, conflicts, provides,
-                requires, optional, settings, remote);
+                requires, optional, settings, remote, features);
     }
 
     private Version version(JsonNode.Obj o) {
@@ -615,6 +617,57 @@ public final class ManifestParser {
                 }
             } else {
                 out.add(v);
+            }
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------ features (spec §8)
+
+    private List<Feature> features(JsonNode.Obj o) {
+        List<JsonNode> items = array(o, "$", "features", false, false);
+        List<Feature> out = new ArrayList<Feature>();
+        Set<String> ids = new HashSet<String>();
+        for (int i = 0; i < items.size(); i++) {
+            String path = JsonPath.index("$.features", i);
+            JsonNode.Obj f = asObject(items.get(i), path);
+            if (f == null) {
+                continue;
+            }
+            unknownFields(f, path, FEATURE_FIELDS);
+            int before = errorCount();
+            String fid = string(f, path, "id", true);
+            if (fid != null && (fid.length() > 64 || !fid.matches("[a-z0-9]+(-[a-z0-9]+)*"))) {
+                issues.add(Issue.error(path + ".id", ManifestCodes.INVALID_FEATURE_ID,
+                        "Feature id must match [a-z0-9]+(-[a-z0-9]+)* (max 64), was '" + fid + "'"));
+            } else if (fid != null && !ids.add(fid)) {
+                duplicate(path + ".id", fid);
+            }
+            String label = text(f, path, "label", true, 1, 64, false);
+            String description = text(f, path, "description", false, 0, 500, true);
+            String withoutNote = text(f, path, "withoutNote", false, 0, 500, true);
+            List<String> requires = new ArrayList<String>();
+            if (f.get("requires") != null) {
+                List<String> values = stringList(f, path, "requires", false);
+                Set<String> seen = new HashSet<String>();
+                for (int j = 0; values != null && j < values.size(); j++) {
+                    String v = values.get(j);
+                    String vp = JsonPath.index(path + ".requires", j);
+                    if (v == null) {
+                        continue;
+                    }
+                    if (!seen.add(v)) {
+                        duplicate(vp, v);
+                    } else if (!KNOWN_CAPABILITIES.contains(v)) {
+                        issues.add(Issue.error(vp, ManifestCodes.UNKNOWN_CAPABILITY,
+                                "Unknown capability '" + v + "'; known: " + KNOWN_CAPABILITIES));
+                    } else {
+                        requires.add(v);
+                    }
+                }
+            }
+            if (errorCount() == before && fid != null && label != null) {
+                out.add(new Feature(fid, label, description, requires, withoutNote));
             }
         }
         return out;

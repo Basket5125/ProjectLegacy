@@ -39,6 +39,7 @@ public final class FakeEngineClient implements EngineClient {
         t.installedVersionCode = 412;
         t.versionMatches = true;
         p.targets.add(t);
+        p.features.add(sampleRootFeature(false));
         add(p);
         add(tweak("net.ple.hello-legacy", "Hello Legacy", "1.0.0", "error", Arrays.asList("ca_trust"), null));
         TWEAKS.get("net.ple.hello-legacy").error = "handler failed 5 times in 60 s";
@@ -165,7 +166,23 @@ public final class FakeEngineClient implements EngineClient {
             p.issues.add("ERROR untrusted-signature enable developer mode to install");
         }
         p.plan.add("INSTALL net.example.from-file 0.1.0");
+        p.tweak.features.add(sampleRootFeature(false));
         reply(cb, p);
+    }
+
+    /** Sample optional root feature (ADR-0015) for screenshots. */
+    private static Model.FeatureInfo sampleRootFeature(boolean rooted) {
+        Model.FeatureInfo f = new Model.FeatureInfo();
+        f.id = "bypass-update-check";
+        f.label = "Skip the 'new version available' screen";
+        f.description = "Sets YouTube's minimum app version in Google Play services so YouTube 4.4+ opens.";
+        f.requires.add("root");
+        f.available = rooted;
+        f.enabled = rooted;
+        f.reason = rooted ? null : "needs 'root': device is not rooted";
+        f.withoutNote = "YouTube 4.4 and newer shows 'A new version is available' and does not open. "
+                + "YouTube 2.x works normally.";
+        return f;
     }
 
     @Override
@@ -330,6 +347,11 @@ public final class FakeEngineClient implements EngineClient {
     @Override
     public void requestRoot(Result<String> cb) {
         reply(cb, "root granted (SUPERSU)");
+    }
+
+    @Override
+    public void setFeatureEnabled(String tweakId, String featureId, boolean enabled, Result<String> cb) {
+        reply(cb, featureId + (enabled ? " turned on" : " turned off"));
     }
 
     @Override

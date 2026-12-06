@@ -100,4 +100,18 @@ class InstallabilityTest {
                 "capability-unsupported $.requires[0]", "wildcard-needs-vpn $.intercept[0].host"),
                 codes(Installability.check(m, device(10, 1))));
     }
+
+    @Test
+    void rootFeatureNeverBlocksInstallAndIsDisabledWithoutRoot() {
+        Manifest m = manifest("\"features\":[{\"id\":\"bypass\",\"label\":\"Bypass\",\"requires\":[\"root\"],"
+                + "\"withoutNote\":\"Without root X\"},{\"id\":\"plain\",\"label\":\"Plain\"}],",
+                "[{\"host\":\"a.example.com\"}]");
+        assertEquals(List.of(), Installability.check(m, device(19, 2)));
+        List<Installability.FeatureAvailability> f = Installability.features(m, device(19, 2));
+        assertEquals(2, f.size());
+        assertEquals(false, f.get(0).available);
+        assertEquals(true, f.get(0).reason.contains("root"));
+        assertEquals(true, f.get(1).available);
+        assertEquals(true, Installability.features(m, device(19, 2, "root")).get(0).available);
+    }
 }

@@ -50,6 +50,7 @@ import net.ple.engine.root.RootAccess;
 import net.ple.engine.state.EngineState;
 import net.ple.engine.state.JsonFiles;
 import net.ple.engine.state.StringMapFile;
+import net.ple.engine.tweak.FeatureGate;
 import net.ple.engine.tweak.TweakManager;
 import net.ple.format.FormatException;
 import net.ple.format.Issue;
@@ -509,6 +510,79 @@ public final class Engine {
                 state.save();
                 updateMode();
                 return "interception mode: " + mode;
+            }
+        });
+    }
+
+    /**
+     * Turns an optional feature of a tweak on or off (ADR-0015). The toggle is persisted; a running tweak is reloaded
+     * so it can apply or undo the feature in onEnable/onDisable.
+     */
+    public void setFeatureEnabled(final String id, final String featureId, final boolean enabled, final Callback cb) {
+        run("SET_FEATURE", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                Manifest m = requireManifest(id);
+                net.ple.format.manifest.Feature f = m.feature(featureId);
+                if (f == null) {
+                    throw new IllegalArgumentException(id + " has no feature '" + featureId + "'");
+                }
+                tweaks.featureToggles(id).put(featureId, enabled ? null : "false");
+                if (loaded.containsKey(id)) {
+                    stop(id);
+                    start(m);
+                    applySystem();
+                }
+                boolean active = featureGate(m).isEnabled(featureId);
+                return f.label() + (enabled ? (active ? " turned on" : " turned on, but unavailable on this phone")
+                        : " turned off");
+            }
+        });
+    }
+
+    /** Features of a tweak with their availability and the user's toggle. */
+    private List<Model.FeatureInfo> featureInfos(Manifest m) {
+        List<Model.FeatureInfo> out = new ArrayList<Model.FeatureInfo>();
+        if (m.features().isEmpty()) {
+            return out;
+        }
+        StringMapFile toggles = null;
+        try {
+            toggles = state.tweak(m.id()) != null ? tweaks.featureToggles(m.id()) : null;
+        } catch (IOException e) {
+            log.warn(SRC, "cannot read feature toggles of " + m.id(), e);
+        }
+        for (Installability.FeatureAvailability a : Installability.features(m, deviceProfile())) {
+            Model.FeatureInfo fi = new Model.FeatureInfo();
+            fi.id = a.feature.id();
+            fi.label = a.feature.label();
+            fi.description = a.feature.description();
+            fi.requires.addAll(a.feature.requires());
+            fi.available = a.available;
+            fi.reason = a.reason;
+            fi.withoutNote = a.feature.withoutNote();
+            fi.enabled = a.available && (toggles == null || !"false".equals(toggles.get(fi.id)));
+            out.add(fi);
+        }
+        return out;
+    }
+
+    /** Which features run for this load, with scoped root access for root features (ADR-0015). */
+    private FeatureGate featureGate(Manifest m) {
+        Set<String> on = new HashSet<String>();
+        for (Model.FeatureInfo fi : featureInfos(m)) {
+            if (fi.enabled) {
+                on.add(fi.id);
+            }
+        }
+        if (on.isEmpty()) {
+            return FeatureGate.NONE;
+        }
+        return new FeatureGate(on, new FeatureGate.ShellSupplier() {
+            @Override
+            public net.ple.root.RootShell shell() throws net.ple.root.RootShellException {
+                return rootAccess.shell();
             }
         });
     }
@@ -1072,6 +1146,7 @@ public final class Engine {
         t.remoteEndpoint = m.remote().allowed() ? m.remote().defaultEndpoint() : null;
         t.minSdk = m.android().minSdk();
         t.maxSdk = m.android().maxSdk();
+        t.features.addAll(featureInfos(m));
         return t;
     }
 
@@ -1714,7 +1789,7 @@ public final class Engine {
         if (loaded.containsKey(m.id())) {
             return;
         }
-        TweakManager.Loaded t = tweaks.load(m);
+        TweakManager.Loaded t = tweaks.load(m, featureGate(m));
         loaded.put(m.id(), t);
         routes.publish(m.id(), t.extendsIds, counted(m.id(), t.routes));
     }
@@ -1782,6 +1857,8 @@ public final class Engine {
         for (TweakManager.Loaded t : loaded.values()) {
             needed.addAll(implicitCapabilities(t.manifest));
             needed.addAll(t.manifest.requires());
+            // Capabilities of optional features only when the feature is on (ADR-0015).
+            needed.addAll(t.features.requiredCapabilities(t.manifest));
             List<InterceptRule> rules = new ArrayList<InterceptRule>();
             for (InterceptRule r : t.manifest.intercept()) {
                 if (!r.isWildcard() || MODE_VPN.equals(mode)) {

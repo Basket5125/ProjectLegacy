@@ -58,6 +58,12 @@
     <string name="section_issues">Problems</string>
     <string name="section_plan">What will happen</string>
     <string name="section_warnings">Warnings</string>
+    <string name="section_root_features">Features requiring root</string>
+    <string name="section_optional_features">Optional features</string>
+    <string name="feature_without_root">Without root: %1$s</string>
+    <string name="feature_unavailable">Not available on this phone: %1$s</string>
+    <string name="feature_will_be_on">Will be on</string>
+    <string name="feature_will_be_off">Off on this phone</string>
     <string name="installed_ok">Installed</string>
     <string name="sig_trusted">Signed by a trusted key: %1$s (%2$s)</string>
     <string name="sig_unknown">Signed by an unknown key %1$s — allowed only in developer mode</string>
