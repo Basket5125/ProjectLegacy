@@ -108,12 +108,14 @@ public final class YouTubeGDataTweak extends AbstractTweak {
     @Override
     public void onEnable() throws Exception {
         UpdateCheckBypass.apply(context(), true);
+        PlusServiceBlock.apply(context(), true);
     }
 
     @Override
     public void onDisable() throws Exception {
         // ADR-0015 §4: undo root changes when the tweak is turned off.
         UpdateCheckBypass.apply(context(), false);
+        PlusServiceBlock.apply(context(), false);
     }
 
     private static void register(Router router, String host, Object[][] routes) {
