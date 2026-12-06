@@ -32,8 +32,11 @@ account and is not used by the tweak.
   served with exact `Content-Length` and `Range` support.
 - **Content type:** the original app accepts only the stream types listed in Gservices `music_supported_audio`
   (default `mpeg,mp3`), so the MP4 is served as `audio/mpeg`; the platform player detects the real container.
+- **Seeking:** past what it has downloaded, the app asks `mplay?...&start=<ms>` and writes the answer into
+  its file at a proportional offset. The tweak answers with a complete classic MP4 of the same in-memory audio
+  that starts at that time (cut on ~chunk boundaries), so playback continues there without a new download.
 - **Covers:** served from `http://android.clients.google.com/music/ple-art/<videoId>` (the app fetches art
-  with POST).
+  with POST): the square YouTube Music art (`=w544-h544-l90-rj`, JPEG), else the video thumbnail.
 
 All network requests use the engine's upstream client (`ctx.upstream()`: Conscrypt TLS on old phones, own DNS).
 
@@ -52,6 +55,12 @@ All network requests use the engine's upstream client (`ctx.upstream()`: Conscry
   minute without a PO token.
 - Account linking: if PLE was not intercepting when the account was first linked, the app keeps a stale state;
   re-select the account in the app's settings (Settings → Google account) with the tweak enabled.
+
+- **Side effect on other apps:** `www.googleapis.com` is shared by many Google apps. With the tweak enabled,
+  their traffic to that host goes through PLE's passthrough; clients that insist on TLS 1.3 fail the local
+  handshake (`protocol_version` seen on the S4 from a Google Play services component).
+- Some Invidious instances answer a range request with an empty body ("Short media range"); the app retries
+  and another instance is used.
 
 ## Build
 
