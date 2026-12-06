@@ -163,6 +163,9 @@ final class GpmStream {
                 Mp4Mux.Plan plan;
                 try {
                     plan = Mp4Mux.prepareAudioClassic(streams.format, "mem:" + songId);
+                    synchronized (FORMATS) {
+                        FORMATS.put(songId, streams.format);
+                    }
                 } catch (Exception e) {
                     Mp4Mux.dropBuffer(songId);
                     throw e;
@@ -204,6 +207,11 @@ final class GpmStream {
         cancelWarmExcept(songId);
         try {
             Mp4Mux.Plan plan = build(songId, config);
+            long startMs = parseLong(nullToEmpty(session.getParms().get("start")));
+            if (startMs > 0) {
+                plan = buildFrom(songId, startMs);
+                Log.i("Gpm", "seek " + songId + " to " + startMs + " ms: " + plan.length / 1024 + " KB");
+            }
             return serve(session, plan);
         } catch (Exception e) {
             Log.w("Gpm", "stream " + songId + " failed", e);
@@ -273,6 +281,40 @@ final class GpmStream {
         Object[] whole = HttpClient.getBytes(url, UA);
         if (whole == null) throw new java.io.IOException("audio download refused: " + url);
         return (byte[]) whole[0];
+    }
+
+    /** The audio format each built song came from, so a seek can re-cut the same in-memory download. */
+    private static final Map<String, org.json.JSONObject> FORMATS = new java.util.HashMap<String, org.json.JSONObject>();
+
+    /** One seek answer kept: the app re-requests the same start while it buffers. */
+    private static final Map<String, Mp4Mux.Plan> SEEK_PLANS = new LinkedHashMap<String, Mp4Mux.Plan>(4, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Mp4Mux.Plan> eldest) {
+            return size() > 2;
+        }
+    };
+
+    /** A classic MP4 of an already built song that starts at {@code startMs} (PLE, see Mp4Mux). */
+    private static Mp4Mux.Plan buildFrom(String songId, long startMs) throws Exception {
+        String key = songId + "@" + startMs;
+        synchronized (SEEK_PLANS) {
+            Mp4Mux.Plan ready = SEEK_PLANS.get(key);
+            if (ready != null) return ready;
+        }
+        org.json.JSONObject format;
+        synchronized (FORMATS) {
+            format = FORMATS.get(songId);
+        }
+        if (format == null) throw new java.io.IOException("no format for " + songId);
+        Mp4Mux.Plan plan = Mp4Mux.prepareAudioClassicFrom(format, "mem:" + songId, startMs / 1000.0);
+        synchronized (SEEK_PLANS) {
+            SEEK_PLANS.put(key, plan);
+        }
+        return plan;
+    }
+
+    private static String nullToEmpty(String s) {
+        return s == null ? "" : s;
     }
 
     private static long parseLong(String s) {

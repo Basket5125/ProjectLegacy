@@ -447,12 +447,52 @@ final class Mp4Mux {
     }
 
     static Plan prepareAudioClassic(JSONObject audioFormat, String audioUrl) throws IOException {
-        return prepareClassicAudio(loadSource(audioFormat, audioUrl, 1));
+        return prepareClassicAudio(loadSource(audioFormat, audioUrl, 1), 0);
     }
 
-    private static Plan prepareClassicAudio(Source audio) throws IOException {
+    /**
+     * PLE: the same classic MP4, but starting at {@code startSeconds} (rounded down to a chunk of about
+     * {@link #CHUNK_SECONDS}). Play Music answers a seek past what it has downloaded with
+     * {@code mplay?...&start=<ms>} and writes the answer into its file at a proportional offset, so the answer
+     * has to be a complete MP4 of its own that begins at that time.
+     */
+    static Plan prepareAudioClassicFrom(JSONObject audioFormat, String audioUrl, double startSeconds)
+            throws IOException {
+        return prepareClassicAudio(loadSource(audioFormat, audioUrl, 1), startSeconds);
+    }
+
+    /** Drops the chunks that start before {@code startSeconds}; the rest is a valid sample table. */
+    private static Samples trimFrom(Samples s, double startSeconds) {
+        int firstChunk = 0;
+        while (firstChunk < s.chunks.size() - 1 && s.chunks.get(firstChunk + 1).start <= startSeconds) {
+            firstChunk++;
+        }
+        if (firstChunk == 0) return s;
+        int firstSample = 0;
+        for (int c = 0; c < firstChunk; c++) firstSample += s.chunkSampleCounts.values[c];
+        Samples t = new Samples();
+        for (int i = firstSample; i < s.sizes.size; i++) {
+            t.sizes.add(s.sizes.values[i]);
+            t.durations.add(s.durations.values[i]);
+            if (s.hasCompositionOffsets) t.offsets.add(s.offsets.values[i]);
+            t.mediaDuration += s.durations.values[i] & 0xffffffffL;
+        }
+        for (int i = 0; i < s.syncSamples.size; i++) {
+            int sample = s.syncSamples.values[i] - firstSample;
+            if (sample >= 1) t.syncSamples.add(sample);
+        }
+        t.hasCompositionOffsets = s.hasCompositionOffsets;
+        for (int c = firstChunk; c < s.chunks.size(); c++) {
+            t.chunks.add(s.chunks.get(c));
+            t.chunkSampleCounts.add(s.chunkSampleCounts.values[c]);
+        }
+        return t;
+    }
+
+    private static Plan prepareClassicAudio(Source audio, double startSeconds) throws IOException {
         List<Future<byte[]>> audioHeaders = requestHeaders(audio);
         Samples audioSamples = readSamples(audio, audioHeaders, false);
+        if (startSeconds > 0) audioSamples = trimFrom(audioSamples, startSeconds);
 
         Plan plan = new Plan();
         plan.classic = true;

@@ -95,7 +95,8 @@ final class GpmEndpoint {
         String body = readBody(session);
         Log.i(TAG, session.getMethod() + " " + uri
                 + (query == null || query.isEmpty() ? "" : "?" + query)
-                + (body.isEmpty() ? "" : " body=" + (body.length() > 300 ? body.substring(0, 300) + "..." : body)));
+                + (body.isEmpty() ? "" : " body=" + (body.length() > 300 ? body.substring(0, 300) + "..." : body))
+                + (session.getHeaders().get("range") == null ? "" : " range=" + session.getHeaders().get("range")));
 
         if (uri.startsWith(ART_PATH)) return art(uri.substring(ART_PATH.length()));
         String method = lastSegment(uri);
@@ -117,9 +118,11 @@ final class GpmEndpoint {
         if (q >= 0) videoId = videoId.substring(0, q);
         Object[] art = InnertubeEndpoint.isValidVideoId(videoId) ? loadArt(videoId) : null;
         if (art == null) {
+            Log.i(TAG, "art " + videoId + ": none");
             return Nano.newFixedLengthResponse(Nano.Response.Status.NOT_FOUND,
                     "text/plain", "no art");
         }
+        Log.i(TAG, "art " + videoId + ": " + ((byte[]) art[0]).length + " B " + art[1]);
         return artResponse((byte[]) art[0], (String) art[1]);
     }
 
