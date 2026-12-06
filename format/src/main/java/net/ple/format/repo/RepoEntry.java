@@ -78,6 +78,17 @@ public final class RepoEntry {
                 return false;
             }
         }
+        // Optional features (spec §8): the install screen shows them from the index, so ids and requirements must match.
+        if (m.features().size() != pkg.features().size()) {
+            return false;
+        }
+        for (int i = 0; i < m.features().size(); i++) {
+            net.ple.format.manifest.Feature a = m.features().get(i);
+            net.ple.format.manifest.Feature b = pkg.features().get(i);
+            if (!a.id().equals(b.id()) || !a.requires().equals(b.requires())) {
+                return false;
+            }
+        }
         return true;
     }
 }

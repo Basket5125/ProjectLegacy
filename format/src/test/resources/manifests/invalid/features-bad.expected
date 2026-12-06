@@ -1,0 +1,5 @@
+ERROR duplicate-value $.features[2].id
+ERROR invalid-feature-id $.features[0].id
+ERROR missing-field $.features[3].label
+ERROR unknown-capability $.features[1].requires[1]
+WARNING unknown-field $.features[2].colour

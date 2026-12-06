@@ -116,6 +116,23 @@
       "type": "array",
       "items": { "$ref": "#/$defs/setting" }
     },
+    "features": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 64 },
+          "label": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "description": { "type": "string", "maxLength": 500 },
+          "requires": {
+            "type": "array", "uniqueItems": true,
+            "items": { "enum": ["root", "hosts", "iptables_redirect", "ca_trust", "vpn", "xposed"] }
+          },
+          "withoutNote": { "type": "string", "maxLength": 500 }
+        }
+      }
+    },
     "remote": {
       "type": "object",
       "properties": {
