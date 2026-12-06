@@ -47,7 +47,15 @@ final class UpdateCheckBypass {
 
     static void apply(TweakContext ctx, boolean enable) {
         Logger log = ctx.log();
-        if (!ctx.isFeatureEnabled(FEATURE)) {
+        boolean enabled;
+        try {
+            enabled = ctx.isFeatureEnabled(FEATURE);
+        } catch (LinkageError e) {
+            // Engine built before optional features existed (ADR-0015): the rest of the tweak still works.
+            log.warn("this PLE version has no optional features; '" + FEATURE + "' is unavailable — update PLE");
+            return;
+        }
+        if (!enabled) {
             if (enable) {
                 log.info("'" + FEATURE + "' is off (no root or turned off): YouTube 4.4+ may show 'A new version is"
                         + " available'");
