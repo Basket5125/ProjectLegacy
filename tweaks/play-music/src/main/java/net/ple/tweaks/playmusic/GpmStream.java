@@ -262,13 +262,11 @@ final class GpmStream {
      */
     private static byte[] download(String url, long length) throws java.io.IOException {
         if (length > 0) {
-            // googlevideo serves bounded ranges best; 1 MiB pieces like YouTube's own clients.
-            byte[] all = new byte[(int) length];
-            long chunk = 1L << 20;
-            for (long from = 0; from < length; from += chunk) {
-                long to = Math.min(length, from + chunk) - 1;
-                byte[] part = HttpClient.getRange(url, from, to, UA);
-                System.arraycopy(part, 0, all, (int) from, part.length);
+            // One ranged request for the whole file, as the proxy did (instances answer that best).
+            byte[] all = HttpClient.getRange(url, 0, length - 1, UA);
+            // An MP4 starts with an 'ftyp' box; anything else is an error page from the instance.
+            if (all.length < 8 || all[4] != 'f' || all[5] != 't' || all[6] != 'y' || all[7] != 'p') {
+                throw new java.io.IOException("audio from " + url + " is not an MP4");
             }
             return all;
         }
