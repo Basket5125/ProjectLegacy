@@ -70,6 +70,9 @@ final class GpmStream {
     private static volatile String warming = "";
     private static volatile java.util.concurrent.Future<?> warmTask;
 
+    /** Content type of served audio; see {@link #serve(Nano.IHTTPSession, Mp4Mux.Plan)}. */
+    static final String STREAM_TYPE = "audio/mpeg";
+
     private GpmStream() { }
 
     /**
@@ -234,9 +237,12 @@ final class GpmStream {
         long length = end - start + 1;
         java.io.InputStream body = session.getMethod() == Nano.Method.HEAD
                 ? new java.io.ByteArrayInputStream(new byte[0]) : Mp4Mux.open(plan, start);
+        // PLE: the unmodified app only accepts the types in Gservices "music_supported_audio" (default
+        // "mpeg,mp3"; the proxy's patched build allowed audio/mp4). The player sniffs the container, so
+        // the MP4 is labelled audio/mpeg.
         Nano.Response response = Nano.newFixedLengthResponse(
                 partial ? Nano.Response.Status.PARTIAL_CONTENT : Nano.Response.Status.OK,
-                "audio/mp4", body, length);
+                STREAM_TYPE, body, length);
         response.addHeader("Accept-Ranges", "bytes");
         if (partial) {
             response.addHeader("Content-Range", "bytes " + start + "-" + end + "/" + plan.length);
