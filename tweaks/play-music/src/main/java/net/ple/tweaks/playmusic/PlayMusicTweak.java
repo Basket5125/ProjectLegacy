@@ -50,7 +50,9 @@ public final class PlayMusicTweak extends AbstractTweak {
         }
         ctx.router().route("GET", STREAM_HOST, "/music/mplay", handler);
         ctx.router().route("GET", STREAM_HOST, "/music/fplay", handler);
+        // The app's image loader fetches art with POST.
         ctx.router().route("GET", STREAM_HOST, GpmEndpoint.ART_PATH + "{id}", handler);
+        ctx.router().route("POST", STREAM_HOST, GpmEndpoint.ART_PATH + "{id}", handler);
         ctx.log().info("play-music routes registered on " + API_HOST + "/sj/v1 and " + STREAM_HOST + "/music");
     }
 
