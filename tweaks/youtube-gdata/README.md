@@ -32,6 +32,22 @@ proxy.
 | `youtube_api_key` | optional YouTube Data API v3 key (secret) |
 | `invidious_instance` | optional Invidious instance tried first for streams |
 
+## Device registration
+
+`/youtube/accounts/registerDevice` answers `DeviceId=…` / `DeviceKey=…` like the proxy. The app decrypts `DeviceKey`
+with its own developer secret (AES/ECB) and keeps 20 bytes as its signing key. 2.x builds use PKCS5 padding and reject
+the proxy's fixed key (`BadPaddingException`), so for developer keys read from the apps (2.3.x, 4.x, Android Player
+API) the tweak encrypts a fresh 20-byte key with that app's secret; unknown keys get the proxy's constant.
+
+## "A new version is available" (Google Play) screen
+
+YouTube 4.4.x and 5.x compare their version with `youtube:min_app_version` (and `youtube:main:min_app_version`) from
+**Gservices** — settings Google pushes to the phone through Play services check-in (on the test S4: `101756000` /
+`115199999`). The app reads them locally and makes no network request, so no traffic tweak (nor the proxy) can answer
+it. Workarounds need a device-side change, e.g. a root capability writing `youtube:min_app_version=0` into the
+`overrides` table of `/data/data/com.google.android.gsf/databases/gservices.db`; not done by this tweak. YouTube 2.x
+and the re-hosted 4.1.23 build do not have this check.
+
 ## Limits
 
 - Signing in, subscriptions, ratings and favourites are not supported (account endpoints answer "not supported" or
