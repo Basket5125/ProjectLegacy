@@ -12,7 +12,7 @@ val api9Signature = "net.sf.androidscents.signature:android-api-level-9:" +
     catalog.findVersion("android-api9-signature").get().requiredVersion + "@signature"
 
 /** Pure-Java modules that run on the device: bytecode for Java 8, API checked against Android 9 (ADR-0003). */
-val deviceJavaModules = setOf(":sdk", ":format", ":pki", ":engine-core", ":tweaks:hello-legacy", ":tweaks:genie-news", ":tweaks:demo-lib", ":tweaks:hello-repo")
+val deviceJavaModules = setOf(":sdk", ":format", ":pki", ":engine-core", ":tweaks:hello-legacy", ":tweaks:genie-news", ":tweaks:play-music", ":tweaks:demo-lib", ":tweaks:hello-repo")
 
 subprojects {
     plugins.withId("java") {
