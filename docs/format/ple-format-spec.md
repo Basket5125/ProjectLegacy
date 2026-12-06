@@ -474,3 +474,24 @@ manifest are reported with the manifest codes (2.13) at `$.packages[i].manifest.
 
 Implementation: `net.ple.format.repo` (`RepoIndex.parse/write/resolveUrl`, `RepoEntry.matchesPackage`,
 `RepoSignature.sign/verify`).
+
+---
+
+## 8. Optional features (`features`)
+
+```json
+"features": [
+  { "id": "bypass-update-check",
+    "label": "Skip the 'new version available' screen",
+    "description": "Sets YouTube's minimum app version in Google Play services so YouTube 4.4+ opens.",
+    "requires": ["root"],
+    "withoutNote": "Without root, YouTube 4.4 and newer shows 'A new version is available' and does not open. YouTube 2.x works normally." }
+]
+```
+
+- `id`: `[a-z0-9]+(-[a-z0-9]+)*`, unique in the manifest. `label` 1–64 chars, `description` ≤ 500, `withoutNote` ≤ 500
+  (plain-language text shown when the feature cannot run on this phone).
+- `requires`: capability ids (2.9). Unlike top-level `requires`, a feature's requirements never block installation:
+  if any is unavailable the feature is installed **disabled** and the install screen shows `withoutNote`.
+- A feature that requires `root` may use `TweakContext.root(featureId)`; the install screen lists these features under
+  "Features requiring root" so the user sees what the tweak will run as root (ADR-0015).

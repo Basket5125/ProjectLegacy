@@ -23,4 +23,16 @@ public interface TweakContext {
 
     /** {@code Build.VERSION.SDK_INT} of the device (ADR-0010: branch on it if behaviour differs). */
     int deviceSdkInt();
+
+    /**
+     * Whether an optional manifest feature ({@code features[].id}) is active: all capabilities it requires are
+     * available on this phone and the user has not turned it off (ADR-0015). Unknown ids return {@code false}.
+     */
+    boolean isFeatureEnabled(String featureId);
+
+    /**
+     * Root shell for a feature that declares {@code "requires": ["root"]}, or {@code null} if that feature is not
+     * enabled (no root, user turned it off, or the feature does not require root).
+     */
+    RootAccess root(String featureId);
 }
