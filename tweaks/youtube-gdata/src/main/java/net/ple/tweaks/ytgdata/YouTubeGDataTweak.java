@@ -144,7 +144,12 @@ public final class YouTubeGDataTweak extends AbstractTweak {
             for (int i = 0; i < params; i++) {
                 pathParams[i] = request.pathParam("p" + i);
             }
+            long started = System.currentTimeMillis();
             NanoHTTPD.Response r = endpoint.handle(new Session(request), pathParams, Config.get(), Ctx.INSTANCE);
+            // One line per request (no headers, no query values beyond the path): what the old app asked for.
+            Log.i("req", request.method() + " " + request.host() + request.path() + " -> "
+                    + (r == null ? 404 : r.status.getRequestStatus()) + " " + (System.currentTimeMillis() - started)
+                    + "ms");
             return convert(r);
         }
     }
