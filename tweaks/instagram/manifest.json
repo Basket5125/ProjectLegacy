@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "id": "net.ple.instagram",
   "name": "Instagram Revival",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": {
     "name": "PLE"
   },
-  "description": "Brings the old Instagram app (6.11.1, 2014) back. Its API on i.instagram.com still exists, but today's server wants today's app headers, an encrypted password and a token instead of cookies, and it sends post types (albums, reels) the old app crashes on. The tweak forwards the app's calls to Instagram's own server with today's headers, shows the first photo of an album, leaves out ads and other new units, and answers features it does not carry (Direct, activity, uploads) with empty lists. If sign-in with the password is blocked (two-factor, 'confirm it's you'), paste your browser's sessionid cookie in the settings.",
+  "description": "Brings the old Instagram app (6.11.1, 2014) back. Its API on i.instagram.com still exists, but today's server wants today's app headers and a token instead of cookies, and it sends post types (albums, reels) the old app crashes on. The tweak forwards the app's calls to Instagram's own server with today's headers, shows the first photo of an album, leaves out ads and other new units, and answers features it does not carry (Direct, activity, uploads) with empty lists. Signing in: Instagram now refuses password sign-in from old app versions, so paste your browser's sessionid cookie in the tweak settings and sign in in the old app with your user name and any password.",
   "sdkVersion": 1,
   "android": {
     "minSdk": 9

@@ -151,6 +151,13 @@ final class Translate {
         }
         String type = in.optString("error_type", "");
         String msg = in.optString("message", "");
+        if (type.equals("needs_upgrade")) {
+            // Since 2025 accounts/login/ answers this for every app version: today's app signs in through a
+            // Bloks screen flow instead. The session cookie is the way in.
+            return fail("Instagram no longer accepts password sign-in from this old app. In PLE, open the "
+                    + "Instagram Revival tweak settings and paste your session cookie (session_cookie), then sign in "
+                    + "here with your user name and any password.");
+        }
         if (in.optBoolean("two_factor_required", false) || type.startsWith("two_factor")) {
             return fail("This account uses two-factor authentication, which this old app cannot do. "
                     + "Paste your session cookie in the PLE tweak settings (session_cookie) and sign in again.");

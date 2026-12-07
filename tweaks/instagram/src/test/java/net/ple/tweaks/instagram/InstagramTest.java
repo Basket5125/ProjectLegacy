@@ -136,6 +136,8 @@ public class InstagramTest {
                 + "\"status\":\"fail\",\"error_type\":\"bad_password\"}", 400));
         assertEquals("The password you entered is incorrect.", bad.getString("message"));
         assertTrue(Translate.login("<html>", 429).contains("unexpected"));
+        assertTrue(Translate.login("{\"message\":\"Your version of Instagram is out of date.\",\"status\":\"fail\","
+                + "\"error_type\":\"needs_upgrade\"}", 400).contains("session_cookie"));
     }
 
     @Test

@@ -202,7 +202,9 @@ public final class InstagramTweak extends AbstractTweak {
         Up r = call(ctx, null, "POST", "accounts/login/", Form.signed(j));
         String answer = Translate.login(r.text, r.status);
         boolean ok = answer.startsWith("{\"status\":\"ok\"") || answer.contains("\"status\":\"ok\"");
-        ctx.log().info("login: forwarded -> " + r.status + (ok ? " ok" : " refused"));
+        JSONObject err = ok ? null : r.json();
+        ctx.log().info("login: forwarded -> " + r.status + (ok ? " ok" : " refused, error_type "
+                + (err != null ? err.optString("error_type", "-") : "-")));
         Response res = Response.json(ok ? 200 : 400, answer);
         return ok && r.session != null ? withCookies(res, r.session) : res;
     }
