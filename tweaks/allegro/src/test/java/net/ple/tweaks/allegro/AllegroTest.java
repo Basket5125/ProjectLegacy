@@ -166,6 +166,8 @@ class AllegroTest {
         assertNull(Translate.imageSource(""));
         assertEquals("https://example.com/x.jpg", Translate.imageUrl("https://example.com/x.jpg", "s128", IMG));
         assertTrue(Translate.isOfferId("12345678901"));
-        assertFalse(Translate.isOfferId("12a"));
+        assertTrue(Translate.isOfferId("10afe648-e69e-4212-bbb4-03854220b71f"));
+        assertFalse(Translate.isOfferId("12x"));
+        assertFalse(Translate.isOfferId("../x"));
     }
 }

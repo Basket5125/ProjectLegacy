@@ -495,11 +495,13 @@ final class Translate {
 
     /** Old offer id from {@code /v1/allegro/offers/{id}...}: digits only. */
     static boolean isOfferId(String s) {
-        if (s == null || s.length() == 0 || s.length() > 20) {
+        // Offer numbers (public API) or UUIDs (edge listing items, e.g. 10afe648-e69e-4212-bbb4-03854220b71f).
+        if (s == null || s.length() == 0 || s.length() > 40) {
             return false;
         }
         for (int i = 0; i < s.length(); i++) {
-            if (s.charAt(i) < '0' || s.charAt(i) > '9') {
+            char c = s.charAt(i);
+            if (!(c >= '0' && c <= '9') && !(c >= 'a' && c <= 'f') && !(c >= 'A' && c <= 'F') && c != '-') {
                 return false;
             }
         }
