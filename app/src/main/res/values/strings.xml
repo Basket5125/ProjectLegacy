@@ -247,4 +247,60 @@
     <string name="mode_switch_title">Switch interception mode</string>
     <string name="mode_switch_blocked">PLE can\'t switch between root mode and VPN mode while tweaks are on, because their changes belong to the current mode. These tweaks are on:%1$s\n\nTurn them off and switch now? You can turn them on again afterwards.</string>
     <string name="mode_switch_disable_and_switch">Turn off and switch</string>
+
+    <!-- Install wizard -->
+    <string name="install_step_what">What this tweak does</string>
+    <string name="install_step_changes">What it changes on your phone</string>
+    <string name="install_step_features">Optional features</string>
+    <string name="install_step_install">Install</string>
+    <string name="install_details">Details</string>
+    <string name="install_version_by">Version %1$s · by %2$s</string>
+    <string name="install_unknown_author">an unknown author</string>
+    <string name="install_no_description">The author did not describe this tweak.</string>
+    <string name="install_pub_trusted">From a trusted publisher: %1$s</string>
+    <string name="install_pub_unknown">From a publisher PLE does not know. Install it only if you trust where you got it.</string>
+    <string name="install_pub_unsigned">Not signed, so PLE cannot check who made it. Install it only if you made it yourself.</string>
+    <string name="install_works_with">Works with</string>
+    <string name="install_no_targets">No specific app.</string>
+    <string name="install_target_ok">Installed on this phone</string>
+    <string name="install_target_version">Installed, but this version of the app may not work with the tweak</string>
+    <string name="install_target_missing">Not installed. The tweak does nothing until you install this app.</string>
+    <string name="install_intercepts_intro">When the app talks to these servers, PLE answers instead (on this phone, nothing is sent elsewhere):</string>
+    <string name="install_no_intercepts">It does not catch any app\'s connections.</string>
+    <string name="install_needs">What PLE needs for it</string>
+    <string name="install_needs_nothing">Nothing special.</string>
+    <string name="install_cap_ready">Ready</string>
+    <string name="install_cap_setup">Not set up yet; PLE guides you when you turn the tweak on</string>
+    <string name="install_cap_impossible">Not possible on this phone</string>
+    <string name="install_features_intro">These extras are optional. The tweak works without them.</string>
+    <string name="install_ready">%1$s %2$s is ready to install. You can turn it on after installing.</string>
+    <string name="install_blocked">%1$s %2$s cannot be installed:</string>
+    <string name="install_also">PLE will also install what it needs:</string>
+    <string name="install_todo_signature">What to do: get this tweak from a repository in Browse, or, if you made it yourself, turn on Developer mode in Settings and open the file again.</string>
+    <string name="install_todo_generic">What to do: download the file again, or check that the tweak is made for this version of PLE and of Android. If it still fails, ask the tweak\'s author.</string>
+    <string name="install_failed_title">Could not install</string>
+    <string name="install_failed_text">PLE could not install the tweak. Nothing on your phone was changed.\n\nReason: %1$s\n\nWhat to do: try again; if it keeps failing, restart PLE or download the file again.</string>
+    <string name="install_open_title">Cannot open the file</string>
+    <string name="install_open_text">PLE could not read this file.</string>
+    <string name="install_open_todo">What to do: check that the download finished, then open the file again. If you opened it from another app, save it to the phone first and open it from a file manager.</string>
+    <string name="install_bad_title">Not a working tweak</string>
+    <string name="install_bad_text">This file is not a PLE tweak, or it is damaged.</string>
+    <string name="install_bad_todo">What to do: download the file again. .ple files come from tweak authors or from Browse.</string>
+
+    <!-- Tweak log screen -->
+    <string name="log_open">Logs</string>
+    <string name="log_title">Log: %1$s</string>
+    <string name="log_entries">Entries</string>
+    <string name="log_refresh">Refresh</string>
+    <string name="log_clear">Clear</string>
+    <string name="log_copy">Copy</string>
+    <string name="log_share">Share</string>
+    <string name="log_copied">Log copied</string>
+    <string name="log_empty">No entries yet.</string>
+    <string-array name="log_levels">
+        <item>All levels</item>
+        <item>Info and above</item>
+        <item>Warnings and errors</item>
+        <item>Errors only</item>
+    </string-array>
 </resources>

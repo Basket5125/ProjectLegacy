@@ -3,9 +3,6 @@ package net.ple.manager;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.LayerDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -52,20 +49,20 @@ abstract class BaseActivity extends Activity {
         }
         LinearLayout screen = Ui.vertical(this);
         screen.setBackgroundColor(Ui.BG);
-        screen.addView(appBar(), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.FILL_PARENT, Ui.dp(this, 56)));
+        screen.addView(appBar(), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.FILL_PARENT, Ui.dp(this, 48)));
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         content = new CardColumn(this);
-        int p = Ui.dp(this, 12);
-        content.setPadding(p, p, p, Ui.dp(this, 4));
+        int p = Ui.dp(this, 16);
+        content.setPadding(p, Ui.dp(this, 4), p, Ui.dp(this, 12));
         scroll.addView(content);
         // Holo-style drop shadow under the app bar, drawn over the top of the scrolling content.
         android.widget.FrameLayout body = new android.widget.FrameLayout(this);
         body.addView(scroll);
         View barShadow = new View(this);
-        barShadow.setBackgroundDrawable(Ui.shadowDown(0x38));
+        barShadow.setBackgroundDrawable(Ui.shadowDown(0x22));
         body.addView(barShadow, new android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.FILL_PARENT, Ui.dp(this, 6)));
+                android.widget.FrameLayout.LayoutParams.FILL_PARENT, Ui.dp(this, 3)));
         screen.addView(body, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.FILL_PARENT, 0, 1f));
         if (tab() == 0) {
             setContentView(screen);
@@ -138,7 +135,7 @@ abstract class BaseActivity extends Activity {
         ImageView nav = new ImageView(this);
         nav.setImageDrawable(new Icon(this, tab() != 0 ? Icon.Kind.MENU : Icon.Kind.BACK, 0xFFFFFFFF, 24));
         nav.setScaleType(ImageView.ScaleType.CENTER);
-        nav.setBackgroundDrawable(Ui.pressable(this, 0x00000000, 0x33FFFFFF, 0, 24));
+        nav.setBackgroundDrawable(Ui.pressable(this, 0x00000000, 0x33FFFFFF, 0, 2));
         nav.setContentDescription(getString(tab() != 0 ? R.string.cd_menu : R.string.cd_back));
         nav.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -152,16 +149,14 @@ abstract class BaseActivity extends Activity {
         });
         int size = Ui.dp(this, 48);
         LinearLayout.LayoutParams navLp = new LinearLayout.LayoutParams(size, size);
-        navLp.leftMargin = Ui.dp(this, 4);
         bar.addView(nav, navLp);
         barTitle = new TextView(this);
         barTitle.setTextColor(0xFFFFFFFF);
-        barTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-        barTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        barTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         barTitle.setSingleLine(true);
         barTitle.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        titleLp.leftMargin = Ui.dp(this, 12);
+        titleLp.leftMargin = Ui.dp(this, 4);
         bar.addView(barTitle, titleLp);
         return bar;
     }
@@ -171,35 +166,28 @@ abstract class BaseActivity extends Activity {
         LinearLayout frame = Ui.horizontal(this);
         frame.setClickable(true); // swallow touches so they never reach the screen below
         LinearLayout panel = Ui.vertical(this);
-        panel.setBackgroundDrawable(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {Ui.CARD, 0xFFF6F8F7}));
+        panel.setBackgroundColor(Ui.CARD);
         frame.addView(panel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.FILL_PARENT, 1f));
         View edge = new View(this);
-        edge.setBackgroundDrawable(Ui.shadowRight(0x40));
-        frame.addView(edge, new LinearLayout.LayoutParams(Ui.dp(this, 6), LinearLayout.LayoutParams.FILL_PARENT));
+        edge.setBackgroundDrawable(Ui.shadowRight(0x30));
+        frame.addView(edge, new LinearLayout.LayoutParams(Ui.dp(this, 3), LinearLayout.LayoutParams.FILL_PARENT));
 
         LinearLayout head = Ui.vertical(this);
-        LayerDrawable headBg = new LayerDrawable(new Drawable[] {
-            new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xFF2F9077, Ui.TEAL, 0xFF185C4A}),
-            Ui.line(0x2EFFFFFF, Math.max(1, Ui.dp(this, 1)), true),
-            Ui.line(0xFF0F3D30, Math.max(1, Ui.dp(this, 1)), false)});
-        head.setBackgroundDrawable(headBg);
-        int p = Ui.dp(this, 20);
-        head.setPadding(p, Ui.dp(this, 28), p, Ui.dp(this, 18));
+        head.setBackgroundDrawable(Ui.appBarBackground(this));
+        int p = Ui.dp(this, 16);
+        head.setPadding(p, Ui.dp(this, 16), p, Ui.dp(this, 12));
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.ic_launcher);
-        head.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 48)));
+        head.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
         TextView name = new TextView(this);
         name.setText(R.string.drawer_title);
         name.setTextColor(0xFFFFFFFF);
-        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21);
-        name.setShadowLayer(2f, 0f, 1f, 0x55000000);
-        name.setTypeface(Typeface.DEFAULT_BOLD);
-        name.setPadding(0, Ui.dp(this, 10), 0, 0);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        name.setPadding(0, Ui.dp(this, 8), 0, 0);
         head.addView(name);
         drawerStatus = new TextView(this);
         drawerStatus.setTextColor(0xDDFFFFFF);
-        drawerStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        drawerStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         drawerStatus.setText(R.string.drawer_status_loading);
         head.addView(drawerStatus);
         panel.addView(head);
@@ -210,38 +198,33 @@ abstract class BaseActivity extends Activity {
         final Class<?>[] targets = {MainActivity.class, BrowseActivity.class, SystemActivity.class, LogsActivity.class,
             SettingsActivity.class};
         LinearLayout items = Ui.vertical(this);
-        items.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), 0);
+        items.setPadding(0, Ui.dp(this, 4), 0, 0);
         for (int i = 0; i < labels.length; i++) {
             final Class<?> target = targets[i];
             final boolean selected = labels[i] == tab();
             LinearLayout item = Ui.horizontal(this);
             item.setGravity(Gravity.CENTER_VERTICAL);
             if (selected) {
-                // Holo-like selected state: soft teal gradient pill with a hairline border and inner top highlight.
-                LayerDrawable sel = new LayerDrawable(new Drawable[] {
-                    Ui.gradient(this, 0xFFE6F4EF, 0xFFD2EAE1, 0xFFB9D9CD, 24),
-                    Ui.line(0x99FFFFFF, Math.max(1, Ui.dp(this, 1)), true)});
-                sel.setLayerInset(1, Ui.dp(this, 14), Math.max(1, Ui.dp(this, 1)), Ui.dp(this, 14), 0);
-                item.setBackgroundDrawable(sel);
+                // Holo-like selected state: flat light tint, no pill.
+                item.setBackgroundColor(Ui.TEAL_TINT);
             } else {
-                item.setBackgroundDrawable(Ui.pressable(this, 0x00000000, Ui.GREY_TINT, 0, 24));
+                item.setBackgroundDrawable(Ui.pressable(this, 0x00000000, 0xFFE4E4E4, 0, 0));
             }
-            // After the background: setBackgroundDrawable() replaces the view's padding with the drawable's (the
-            // selected pill has insets), which shifted the selected item's icon and label left.
+            // After the background: setBackgroundDrawable() replaces the view's padding with the drawable's.
             item.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
             ImageView icon = new ImageView(this);
             icon.setImageDrawable(new Icon(this, icons[i], selected ? Ui.TEAL : Ui.TEXT2, 24));
             item.addView(icon);
             TextView label = new TextView(this);
             label.setText(labels[i]);
-            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
             label.setTextColor(selected ? Ui.TEAL : Ui.TEXT);
             if (selected) {
                 label.setTypeface(Typeface.DEFAULT_BOLD);
             }
             LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT);
-            labelLp.leftMargin = Ui.dp(this, 20);
+            labelLp.leftMargin = Ui.dp(this, 16);
             item.addView(label, labelLp);
             item.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -256,7 +239,6 @@ abstract class BaseActivity extends Activity {
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.FILL_PARENT,
                     Ui.dp(this, 48));
-            lp.bottomMargin = Ui.dp(this, 2);
             items.addView(item, lp);
         }
         panel.addView(items);
@@ -407,7 +389,7 @@ abstract class BaseActivity extends Activity {
     }
 
     /** Plain-language description of a capability id (manifest {@code requires}), or 0 if unknown. */
-    private static int capabilityText(String cap) {
+    static int capabilityText(String cap) {
         if ("root".equals(cap)) {
             return R.string.cap_root;
         } else if ("hosts".equals(cap)) {

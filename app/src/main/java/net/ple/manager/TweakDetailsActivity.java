@@ -1,5 +1,6 @@
 package net.ple.manager;
 
+import android.content.Intent;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.view.View;
@@ -13,14 +14,12 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import net.ple.engine.client.EngineClient;
 import net.ple.engine.client.Model;
 
-/** Tweak details (prompt §8.2): info, targets, capabilities, settings form from the manifest, live log, uninstall. */
+/** Tweak details (prompt §8.2): info, targets, capabilities, settings form from the manifest, link to the log screen, uninstall. */
 public final class TweakDetailsActivity extends BaseActivity {
 
     static final String EXTRA_ID = "id";
-    private static final int MAX_LOG_LINES = 100;
 
     /** Reads one form field; null means "leave unchanged". */
     private interface Field {
@@ -29,17 +28,7 @@ public final class TweakDetailsActivity extends BaseActivity {
 
     private String id;
     private Model.TweakInfo tweak;
-    private TextView log;
-    private final List<String> logLines = new ArrayList<String>();
     private final Map<String, Field> fields = new LinkedHashMap<String, Field>();
-    private final EngineClient.LogListener listener = new EngineClient.LogListener() {
-        @Override
-        public void onEntry(Model.LogEntry e) {
-            if (id.equals(e.source)) {
-                appendLog(e);
-            }
-        }
-    };
 
     @Override
     protected int tab() {
@@ -51,13 +40,6 @@ public final class TweakDetailsActivity extends BaseActivity {
         super.onResume();
         id = getIntent().getStringExtra(EXTRA_ID);
         reload();
-        engine.subscribeLog(listener);
-    }
-
-    @Override
-    protected void onPause() {
-        engine.unsubscribeLog(listener);
-        super.onPause();
     }
 
     @Override
@@ -133,20 +115,14 @@ public final class TweakDetailsActivity extends BaseActivity {
             }
         }));
 
-        content.addView(Ui.header(this, getString(R.string.section_log)));
-        log = Ui.mono(this, "");
-        content.addView(log);
-        logLines.clear();
-        engine.logHistory(t.id, MAX_LOG_LINES, result(new Ok<List<Model.LogEntry>>() {
+        content.addView(Ui.header(this, getString(R.string.section_actions)));
+        content.addView(Ui.secondaryButton(this, R.string.log_open, new View.OnClickListener() {
             @Override
-            public void run(List<Model.LogEntry> entries) {
-                for (Model.LogEntry e : entries) {
-                    appendLog(e);
-                }
+            public void onClick(View v) {
+                startActivity(new Intent(TweakDetailsActivity.this, LogActivity.class)
+                        .putExtra(LogActivity.EXTRA_ID, t.id).putExtra(LogActivity.EXTRA_NAME, t.name));
             }
         }));
-
-        content.addView(Ui.header(this, getString(R.string.section_actions)));
         content.addView(Ui.destructive(Ui.button(this, R.string.uninstall, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -267,19 +243,5 @@ public final class TweakDetailsActivity extends BaseActivity {
                 reload();
             }
         }));
-    }
-
-    private void appendLog(Model.LogEntry e) {
-        logLines.add(LogsActivity.format(e));
-        while (logLines.size() > MAX_LOG_LINES) {
-            logLines.remove(0);
-        }
-        StringBuilder sb = new StringBuilder();
-        for (String l : logLines) {
-            sb.append(l).append('\n');
-        }
-        if (log != null) {
-            log.setText(sb);
-        }
     }
 }
