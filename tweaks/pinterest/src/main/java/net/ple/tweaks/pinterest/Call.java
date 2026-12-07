@@ -85,6 +85,10 @@ final class Call {
         return new Call(method, newPath, query, form, body, contentType, headers, guest);
     }
 
+    Call withQuery(List<String[]> newQuery) {
+        return new Call(method, path, newQuery, form, body, contentType, headers, guest);
+    }
+
     static boolean isForm(String contentType) {
         return contentType != null
                 && contentType.toLowerCase(Locale.US).startsWith("application/x-www-form-urlencoded");

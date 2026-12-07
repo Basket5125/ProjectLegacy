@@ -1,5 +1,7 @@
 package net.ple.tweaks.pinterest;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -67,12 +69,27 @@ final class Guest {
         return ApiJson.success(data);
     }
 
+    /**
+     * Drops query parameters that make a call need an account: guided search's {@code term_meta[]} and
+     * {@code add_refine[]} (the chips under the search box) turn {@code search/pins/} into "Missing access token";
+     * the plain query still works.
+     */
+    static List<String[]> filterQuery(List<String[]> query) {
+        List<String[]> out = new ArrayList<String[]>();
+        for (String[] p : query) {
+            if (!p[0].startsWith("term_meta") && !p[0].startsWith("add_refine")) {
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
     /** Path (after {@code /v3/}) the guest's GET is sent to instead, or null to forward it unchanged. */
     static String mapGet(String path, String guestFeed) {
         if (path.equals("feeds/home/")) {
             String feed = guestFeed == null ? "" : guestFeed.trim();
             if (!feed.matches("[A-Za-z0-9_-]{1,64}")) {
-                feed = "everything";
+                feed = "home_decor";
             }
             return "feeds/" + feed + "/";
         }

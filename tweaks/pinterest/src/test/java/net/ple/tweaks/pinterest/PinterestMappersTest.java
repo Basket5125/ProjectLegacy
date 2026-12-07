@@ -57,10 +57,13 @@ class PinterestMappersTest {
 
     @Test
     void guestRoutes() throws Exception {
-        assertEquals("feeds/everything/", Guest.mapGet("feeds/home/", null));
+        assertEquals("feeds/home_decor/", Guest.mapGet("feeds/home/", null));
         assertEquals("feeds/animals/", Guest.mapGet("feeds/home/", "animals"));
-        assertEquals("feeds/everything/", Guest.mapGet("feeds/home/", "../x"));
+        assertEquals("feeds/home_decor/", Guest.mapGet("feeds/home/", "../x"));
         assertNull(Guest.mapGet("pins/1/", "animals"));
+        List<String[]> q = Signer.parseForm("query=cats&term_meta%5B%5D=cats%7Ctyped&add_refine%5B%5D=x&page_size=25");
+        assertEquals(2, Guest.filterQuery(q).size());
+        assertNull(Signer.param(Guest.filterQuery(q), "term_meta[]"));
         assertEquals("guest", new JSONObject(Guest.answerGet("users/me/")).getJSONObject("data").getString("username"));
         assertEquals(0, new JSONObject(Guest.answerGet("users/me/boards/")).getJSONArray("data").length());
         assertNull(Guest.answerGet("users/pinterest/boards/"));

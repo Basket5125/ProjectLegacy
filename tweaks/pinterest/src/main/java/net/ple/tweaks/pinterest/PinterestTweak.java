@@ -125,7 +125,7 @@ public final class PinterestTweak extends AbstractTweak {
             }
         }
         if (items.isEmpty()) {
-            ctx.log().warn("batch without readable requests (" + call.contentType + ", "
+            ctx.log().debug("batch without readable requests (" + call.contentType + ", "
                     + (call.body == null ? 0 : call.body.length) + " bytes)");
         }
         return Response.json(200, Batch.answer(items, answers));
@@ -149,6 +149,7 @@ public final class PinterestTweak extends AbstractTweak {
             if (mapped != null) {
                 call = call.withPath(mapped);
             }
+            call = call.withQuery(Guest.filterQuery(call.query));
         }
         return send(ctx, call);
     }
@@ -173,6 +174,13 @@ public final class PinterestTweak extends AbstractTweak {
             int code = ApiJson.code(text);
             ctx.log().info(call.method + " /v3/" + call.path + (call.guest ? " (guest)" : "") + " -> " + status
                     + " code " + code);
+            if (status >= 400) {
+                StringBuilder names = new StringBuilder();
+                for (String[] q : call.query) {
+                    names.append(q[0]).append(q[0].endsWith("fields") ? "=" + q[1] : "").append(' ');
+                }
+                ctx.log().debug("failed call parameters: " + names);
+            }
             if (call.guest && Guest.isAuthFailure(code)) {
                 // Never hand a guest the codes that sign the app out: an empty list reads as "nothing here".
                 return Call.Result.json(200, ApiJson.emptyList());
