@@ -386,6 +386,107 @@ final class Ui {
         return chip(c, c.getString(R.string.state_disabled), TEXT2, GREY_TINT);
     }
 
+    /** Small decoded icons by path (+ modification time); a handful of 96px PNGs, so no eviction is needed. */
+    private static final java.util.Map<String, android.graphics.Bitmap> ICONS =
+            new java.util.HashMap<String, android.graphics.Bitmap>();
+
+    /**
+     * Tweak icon view, {@code sizeDp} square: the PNG at {@code path} if it decodes, else a neutral generic tweak
+     * glyph on a grey rounded square.
+     */
+    static android.widget.ImageView tweakIcon(Context c, String path, int sizeDp) {
+        android.widget.ImageView v = new android.widget.ImageView(c);
+        android.graphics.Bitmap b = path != null ? loadIcon(path) : null;
+        if (b != null) {
+            v.setImageBitmap(b);
+            v.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        } else {
+            v.setImageDrawable(new Icon(c, Icon.Kind.TWEAKS, 0xFF8A9590, sizeDp / 2));
+            v.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+            v.setBackgroundDrawable(rounded(c, GREY_TINT, 0, Math.max(2, sizeDp / 5)));
+        }
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
+        return v;
+    }
+
+    private static android.graphics.Bitmap loadIcon(String path) {
+        java.io.File f = new java.io.File(path);
+        if (!f.isFile() || f.length() > 64 * 1024) {
+            return null;
+        }
+        String key = path + "@" + f.lastModified();
+        synchronized (ICONS) {
+            if (ICONS.containsKey(key)) {
+                return ICONS.get(key);
+            }
+        }
+        android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        android.graphics.BitmapFactory.decodeFile(path, o);
+        android.graphics.Bitmap b = null;
+        if (o.outWidth > 0 && o.outHeight > 0 && o.outWidth <= 512 && o.outHeight <= 512) {
+            b = android.graphics.BitmapFactory.decodeFile(path);
+        }
+        synchronized (ICONS) {
+            ICONS.put(key, b);
+        }
+        return b;
+    }
+
+    /**
+     * List row: icon on the left, a 16sp title and one grey 13sp line, an optional view on the right (chevron,
+     * status or switch), thin divider below; pressable when {@code onClick} is set.
+     */
+    static LinearLayout listRow(Context c, String iconPath, CharSequence title, CharSequence line, int lineColor,
+            View right, View.OnClickListener onClick) {
+        LinearLayout row = horizontal(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackgroundDrawable(rowBackground(c));
+        row.setPadding(dp(c, 4), dp(c, 8), dp(c, 4), dp(c, 8));
+        row.setMinimumHeight(dp(c, 60));
+        android.widget.ImageView icon = tweakIcon(c, iconPath, 44);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(c, 44), dp(c, 44));
+        ilp.rightMargin = dp(c, 12);
+        row.addView(icon, ilp);
+        LinearLayout labels = vertical(c);
+        TextView t = new TextView(c);
+        t.setText(title);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        t.setTextColor(TEXT);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        labels.addView(t);
+        if (line != null && line.length() > 0) {
+            TextView l = new TextView(c);
+            l.setText(line);
+            l.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            l.setTextColor(lineColor != 0 ? lineColor : TEXT2);
+            l.setSingleLine(true);
+            l.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            l.setPadding(0, dp(c, 2), 0, 0);
+            labels.addView(l);
+        }
+        row.addView(labels, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        if (right != null) {
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            rlp.leftMargin = dp(c, 8);
+            row.addView(right, rlp);
+        }
+        if (onClick != null) {
+            row.setClickable(true);
+            row.setOnClickListener(onClick);
+        }
+        return row;
+    }
+
+    /** Right-side chevron for list rows that open something. */
+    static android.widget.ImageView chevron(Context c) {
+        android.widget.ImageView v = new android.widget.ImageView(c);
+        v.setImageDrawable(new Icon(c, Icon.Kind.CHEVRON, 0xFFA0A8A4, 18));
+        return v;
+    }
+
     static CheckBox toggle(Context c) {
         return PillSwitch.style(new CheckBox(c));
     }

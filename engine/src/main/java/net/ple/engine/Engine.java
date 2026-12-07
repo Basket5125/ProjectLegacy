@@ -1077,7 +1077,7 @@ public final class Engine {
         return out;
     }
 
-    private static Model.AvailableTweak available(Manifest m, RepoManager.Source src) {
+    private Model.AvailableTweak available(Manifest m, RepoManager.Source src) throws IOException {
         Model.AvailableTweak t = new Model.AvailableTweak();
         t.id = m.id();
         t.name = m.name();
@@ -1086,7 +1086,10 @@ public final class Engine {
         t.version = m.version().toString();
         if (src != null) {
             t.repoUrl = src.repoUrl;
+            t.repoName = src.repoName;
             t.size = src.entry.size();
+            File icon = repoManager().iconFile(src.entry);
+            t.iconPath = icon != null ? icon.getAbsolutePath() : null;
         }
         for (net.ple.format.manifest.Dependency d : m.depends()) {
             t.depends.add(d.id());
@@ -1179,6 +1182,8 @@ public final class Engine {
         t.version = m.version().toString();
         t.description = m.description();
         t.author = m.author().name();
+        File icon = tweaks.iconFile(m.id());
+        t.iconPath = icon != null ? icon.getAbsolutePath() : null;
         AtomicLong n = requestCounts.get(m.id());
         t.requestCount = n != null ? n.get() : 0;
         if (sig != null) {

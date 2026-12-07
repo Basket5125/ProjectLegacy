@@ -80,6 +80,12 @@ public final class TweakManager {
         return new File(new File(root, "tweaks"), id);
     }
 
+    /** The installed tweak's {@code icon.png}, or null if the package has none. */
+    public File iconFile(String id) {
+        File f = new File(packageDir(id), "icon.png");
+        return f.isFile() ? f : null;
+    }
+
     private File dataDir(String id) {
         return new File(new File(root, "tweakdata"), id);
     }
