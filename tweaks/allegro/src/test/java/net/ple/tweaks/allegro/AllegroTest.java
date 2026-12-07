@@ -104,7 +104,7 @@ class AllegroTest {
         assertEquals("sklep", d.getJSONObject("seller").getString("login"));
         assertEquals("ONGOING", d.getString("status"));
         assertEquals("ITEM", d.getJSONObject("quantities").getString("type"));
-        assertEquals(5, d.getJSONObject("quantities").getInt("available"));
+        assertEquals(-1, d.getJSONObject("quantities").getInt("available"));
         assertTrue(d.getJSONObject("description").getString("plainText").contains("allegro.pl/oferta/111"));
         assertEquals(1, d.getJSONObject("shipments").getJSONArray("inAdvance").length());
     }

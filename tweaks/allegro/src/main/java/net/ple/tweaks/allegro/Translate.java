@@ -344,7 +344,8 @@ final class Translate {
                         .put("transfer", false).put("vatInvoice", false).put("accountNubmers", new JSONArray()))
                 .put("shipments", ship)
                 .put("gallery", gallery)
-                .put("quantities", new JSONObject().put("available", stock != null ? stock.optInt("available", 1) : 1)
+                // -1: the old title row then shows " ?" and skips its QuantityType lookup, which NPEs on edge offers.
+                .put("quantities", new JSONObject().put("available", -1)
                         .put("sold", popularity).put("type", "ITEM"))
                 .put("attributes", new JSONArray())
                 .put("status", "ONGOING")
