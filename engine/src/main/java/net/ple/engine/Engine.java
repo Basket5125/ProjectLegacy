@@ -108,6 +108,7 @@ public final class Engine {
     private final PkiStore pki;
     private final UpstreamStack upstream;
     private final TweakManager tweaks;
+    private final EngineTweakHost tweakHost;
     private final RouteTable routes = new RouteTable();
     private final HandlerInvoker invoker;
     /** Setup order; teardown runs in reverse. Hosts last: DNS points at us only once everything else is ready. */
@@ -149,6 +150,8 @@ public final class Engine {
         this.pki = new PkiStore(appContext.getDir("ple_pki", Context.MODE_PRIVATE), new File(root, "leafcache"));
         this.upstream = new UpstreamStack(appContext, log);
         this.tweaks = new TweakManager(root, appContext.getDir("ple_dex", Context.MODE_PRIVATE), upstream, log);
+        this.tweakHost = new EngineTweakHost(appContext, log);
+        this.tweaks.setHost(tweakHost);
         this.invoker = new HandlerInvoker(4, HandlerInvoker.DEFAULT_TIMEOUT_MS, log, new TweakFailureListener() {
             @Override
             public void onHandlerFailure(String tweakId, String kind, Throwable error) {
@@ -1969,6 +1972,7 @@ public final class Engine {
     private void stop(String id) {
         TweakManager.Loaded t = loaded.remove(id);
         routes.remove(id);
+        tweakHost.forget(id);
         if (t != null) {
             tweaks.unload(t);
         }
@@ -2147,7 +2151,9 @@ public final class Engine {
                         passthrough = new PassthroughHandler(upstream.client(), log);
                     }
                 }
-                return passthrough.handle(request);
+                Response out = passthrough.handle(request);
+                tweakHost.passedThrough(request, out); // ADR-0017: headers only, never changes the answer
+                return out;
             }
         };
     }

@@ -21,3 +21,4 @@ An accepted decision is not edited in substance — it is superseded by a new AD
 | [0014](0014-vpn-mode.md) | VPN mode without root | accepted |
 | [0015](0015-optional-root-features.md) | Optional features and scoped root access for tweaks | accepted |
 | [0016](0016-system-wide-tls-upgrade.md) | System-wide TLS upgrade (TLSFix) | accepted |
+| [0017](0017-passthrough-observers-and-user-notifications.md) | Passthrough observers and user notifications for tweaks | accepted |

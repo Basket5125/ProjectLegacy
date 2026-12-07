@@ -24,17 +24,45 @@ allegroStandard, condition, freeShipping, freeReturn` (and `views, gallery, attr
 details); a missing one crashes the app, so every translated offer carries all of them. Error bodies are read as
 `AllegroApiException` (`error`, `code`, `userMessage`).
 
-## Setup
+## Backends
+
+Setting **Backend**: `auto` (default: edge when a browser cookie is known, otherwise the API when Client ID and Secret
+are set, otherwise edge, which asks for verification), `edge` or `api`.
+
+### Edge (`edge.allegro.pl`, no keys)
+
+The API of today's Allegro app (9.98). Search, category listing and category paths use its GraphQL listing
+(`POST /graphql/listing`, `listingV2(request: ListingRequestInputV2!)`, fields are a subset of the app's own
+`listingPage` query); answers are rewritten to the public API's shapes and then to the old model. Offer details come
+from the cached listing item (or a search by the offer number). No seller ratings.
+
+Edge is protected by DataDome. **The tweak never solves, forges or bypasses the check.** It sends the `datadome`
+cookie of a browser where *the user himself* passed Allegro's check, with that browser's User-Agent:
+
+1. Without a cookie, or when edge answers with a DataDome check (`403`, `{"url":"https://geo.captcha-delivery.com/
+   captcha/..."}`), the old app shows "Allegro wymaga weryfikacji — otwórz powiadomienie PLE" and PLE posts a
+   notification (at most one every 10 minutes).
+2. Tapping it opens <https://allegro.pl/> in the phone's browser. Pass the check there.
+3. `allegro.pl` and `www.allegro.pl` are declared as `passthrough`: the browser talks to the real server, and the
+   tweak only looks at the response headers (ADR-0017). A `Set-Cookie: datadome=...` is stored with the request's
+   User-Agent; the log shows `datadome cookie captured from allegro.pl: abcd…wxyz (N chars), browser UA stored`.
+4. Retry the search. Fresh `datadome`/`wdctx` cookies from edge replace the stored ones, as in a browser.
+
+Fallback: paste the cookie (**DataDome cookie**, value or whole `Cookie` header) and the same browser's
+**Browser User-Agent** in the settings, e.g. from a desktop browser's developer tools. A captured cookie wins over the
+pasted one. Edge may still refuse a browser cookie (it is bound to that browser); the tweak then keeps asking.
+
+### API (`api.allegro.pl`, developer keys)
 
 Today's public API needs an application token. Register a free application at
 <https://apps.developer.allegro.pl/> with your Allegro account and paste its **Client ID** and **Client Secret** in
 the tweak settings. The tweak gets a `client_credentials` token from `allegro.pl/auth/oauth/token` and keeps it in
-memory. Without the keys the app starts and shows its home screen, but search and categories stay empty.
+memory.
 
 ## Limits
 
-- The public API does not give an app token other sellers' offer descriptions: the offer shows the title and a link to
+- Neither backend gives other sellers' offer descriptions: the offer shows the title and a link to
   `allegro.pl/oferta/<id>`. The gallery holds the listing's pictures.
 - `/offers/listing` may be restricted for new applications by Allegro; the tweak then shows "access denied".
-- Today's mobile API (`edge.allegro.pl`) is behind bot protection and is not used.
+- Edge listing items carry no auction data the tweak asks for: every offer shows as "Kup teraz".
 - No sign-in: today's Allegro does not accept passwords from old apps.

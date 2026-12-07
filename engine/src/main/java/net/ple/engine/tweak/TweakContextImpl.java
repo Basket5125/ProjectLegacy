@@ -2,6 +2,7 @@ package net.ple.engine.tweak;
 
 import android.os.Build;
 import java.io.IOException;
+import java.util.Locale;
 import java.util.Set;
 import net.ple.engine.core.dns.DnsResolver;
 import net.ple.engine.core.route.TweakRouter;
@@ -11,10 +12,12 @@ import net.ple.engine.log.EngineLogImpl;
 import net.ple.engine.net.UpstreamStack;
 import net.ple.engine.pki.PkiStore;
 import net.ple.engine.state.StringMapFile;
+import net.ple.format.manifest.InterceptRule;
 import net.ple.format.manifest.Manifest;
 import net.ple.format.manifest.Setting;
 import net.ple.sdk.KeyValueStore;
 import net.ple.sdk.Logger;
+import net.ple.sdk.PassthroughObserver;
 import net.ple.sdk.Router;
 import net.ple.sdk.Settings;
 import net.ple.sdk.TweakContext;
@@ -32,9 +35,16 @@ final class TweakContextImpl implements TweakContext {
     private final EngineLogImpl log;
     private UpstreamClient upstreamClient;
     private final FeatureGate features;
+    private final TweakHost host;
 
     TweakContextImpl(Manifest manifest, TweakRouter router, StringMapFile userSettings, StringMapFile secrets,
             StringMapFile storage, UpstreamStack upstream, EngineLogImpl log, FeatureGate features) {
+        this(manifest, router, userSettings, secrets, storage, upstream, log, features, TweakHost.NONE);
+    }
+
+    TweakContextImpl(Manifest manifest, TweakRouter router, StringMapFile userSettings, StringMapFile secrets,
+            StringMapFile storage, UpstreamStack upstream, EngineLogImpl log, FeatureGate features, TweakHost host) {
+        this.host = host;
         this.features = features;
         this.manifest = manifest;
         this.router = router;
@@ -91,6 +101,31 @@ final class TweakContextImpl implements TweakContext {
             }
         }
         return upstreamClient;
+    }
+
+    /** Only hosts the manifest names exactly (no wildcards): a tweak observes nothing it did not declare. */
+    @Override
+    public void observePassthrough(String hostName, PassthroughObserver observer) {
+        if (hostName == null || observer == null) {
+            throw new IllegalArgumentException("host and observer are required");
+        }
+        String h = hostName.toLowerCase(Locale.US);
+        for (InterceptRule r : manifest.intercept()) {
+            if (!r.isWildcard() && r.host().toLowerCase(Locale.US).equals(h)) {
+                host.observePassthrough(manifest.id(), h, observer);
+                return;
+            }
+        }
+        throw new IllegalArgumentException("Host '" + hostName + "' is not declared in manifest.json intercept");
+    }
+
+    @Override
+    public boolean notifyUser(String title, String text, String url) {
+        if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) {
+            throw new IllegalArgumentException("notifyUser needs an http(s) URL");
+        }
+        return host.notifyUser(manifest.id(), title != null ? title : manifest.name(), text != null ? text : "",
+                url);
     }
 
     @Override

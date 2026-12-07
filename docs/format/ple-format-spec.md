@@ -146,6 +146,11 @@ op          = ">=" / "<=" / ">" / "<" / "="
 | `mode` | `"handle"` | `"handle"` (tweak handler) or `"passthrough"` (traffic forwarded to the real server) |
 | `extends` | none | `id` of the package this entry extends (ADR-0009). The package MUST have it in `depends`. |
 
+A tweak may watch the passthrough traffic of a non-wildcard host it declares here with
+`TweakContext.observePassthrough` (request headers, status and response headers only, read-only; ADR-0017).
+`TweakContext.notifyUser(title, text, url)` shows a notification that opens an http(s) URL in the browser
+(at most one per tweak every 10 minutes).
+
 An entry with a wildcard requires a capability that supports wildcards (`vpn`) — in `hosts` mode it cannot be
 realised (prompt §5.1). The manifest validator does **not** check this; the installability check does (5.2).
 
