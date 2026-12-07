@@ -16,7 +16,8 @@ import org.json.JSONObject;
 final class Translate {
     /** Shown when a call fails in a way the old app has no screen for. */
     static final String SAFE_EMPTY = "{\"status\":\"ok\",\"items\":[],\"num_results\":0,\"more_available\":false,"
-            + "\"users\":[],\"comments\":[],\"comment_count\":0,\"results\":[],\"stories\":[]}";
+            + "\"users\":[],\"comments\":[],\"comment_count\":0,\"results\":[],\"stories\":[],"
+            + "\"shares\":[],\"new_stories\":[],\"old_stories\":[],\"recipients\":[]}";
 
     private Translate() {
     }
