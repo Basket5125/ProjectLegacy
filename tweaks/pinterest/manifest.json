@@ -1,0 +1,68 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.pinterest",
+  "name": "Pinterest Revival",
+  "version": "0.1.5",
+  "author": {
+    "name": "PLE"
+  },
+  "description": "Brings the old Pinterest app (3.x, 2014) back. Its v3 API on api.pinterest.com still exists, but the old phone cannot reach it reliably and most calls now need the request signature today's app adds. The tweak forwards every /v3/ call to Pinterest's own server with that signature, rewrites image links to plain-HTTP pinimg.com, answers the app's update check with 'no update' (the Play Store has no build for it), and adds a guest mode: sign in with the user name 'guest' (any password) to browse without an account. Signing in with a real account is passed to Pinterest unchanged.",
+  "sdkVersion": 1,
+  "android": {
+    "minSdk": 9
+  },
+  "targets": [
+    {
+      "package": "com.pinterest"
+    }
+  ],
+  "intercept": [
+    {
+      "host": "api.pinterest.com",
+      "schemes": [
+        "https"
+      ],
+      "paths": [
+        "/v3/"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "passets-cdn.pinterest.com",
+      "schemes": [
+        "http"
+      ],
+      "paths": [
+        "/status/android_status.json"
+      ],
+      "mode": "handle"
+    }
+  ],
+  "entryPoint": "net.ple.tweaks.pinterest.PinterestTweak",
+  "requires": [
+    "ca_trust"
+  ],
+  "settings": [
+    {
+      "key": "images_http",
+      "type": "bool",
+      "label": "Load images over plain HTTP",
+      "default": true,
+      "description": "Rewrites https://i.pinimg.com and s.pinimg.com image links to http://, which old Android versions load without TLS problems. The images are public."
+    },
+    {
+      "key": "guest_feed",
+      "type": "string",
+      "label": "Guest home feed (category)",
+      "default": "home_decor",
+      "maxLength": 64,
+      "description": "Category shown as the home feed in guest mode, e.g. home_decor, food_drink, travel, art, design, animals, diy_crafts (today these feeds behave like a search for the category name)"
+    },
+    {
+      "key": "access_token",
+      "type": "secret",
+      "label": "Pinterest access token (optional)",
+      "description": "If Pinterest refuses the old app's password sign-in, paste a v3 access token here; any sign-in in the old app then uses it."
+    }
+  ]
+}
