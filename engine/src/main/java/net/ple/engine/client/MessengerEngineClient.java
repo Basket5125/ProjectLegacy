@@ -216,6 +216,13 @@ public final class MessengerEngineClient implements EngineClient {
     }
 
     @Override
+    public void setHideNotification(boolean hidden, Result<String> cb) {
+        Bundle b = new Bundle();
+        b.putBoolean(EngineService.KEY_ENABLED, hidden);
+        request(EngineService.MSG_SET_HIDE_NOTIFICATION, b, cb, TEXT);
+    }
+
+    @Override
     public void setPreferVpn(boolean enabled, Result<String> cb) {
         Bundle b = new Bundle();
         b.putBoolean(EngineService.KEY_ENABLED, enabled);

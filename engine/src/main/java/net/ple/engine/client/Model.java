@@ -151,6 +151,8 @@ public final class Model {
         public boolean developerMode;
         /** Use VPN mode even when root is available (ADR-0014). */
         public boolean preferVpn;
+        /** Hide the ongoing "engine running" notification (default false: shown). */
+        public boolean hideNotification;
         public List<TrustedKey> trustedKeys = new ArrayList<TrustedKey>();
     }
 

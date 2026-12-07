@@ -474,6 +474,7 @@ public final class Engine {
                 Model.Prefs p = new Model.Prefs();
                 p.developerMode = state.developerMode();
                 p.preferVpn = state.capabilityData(KEY_PREFER_VPN) != null;
+                p.hideNotification = Notifications.ongoingHidden(context);
                 for (Map.Entry<String, String> e : builtInKeys().entrySet()) {
                     p.trustedKeys.add(trustedKey(e.getKey(), e.getValue(), true));
                 }
@@ -493,6 +494,22 @@ public final class Engine {
                 state.setDeveloperMode(enabled);
                 state.save();
                 return "developer mode " + (enabled ? "on" : "off");
+            }
+        });
+    }
+
+    /** Hides or shows the ongoing "engine running" notification; applied at once to the running services. */
+    public void setHideNotification(final boolean hidden, final Callback cb) {
+        run("SET_HIDE_NOTIFICATION", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                Notifications.setOngoingHidden(context, hidden);
+                context.startService(new android.content.Intent(context, EngineService.class)
+                        .setAction(EngineService.ACTION_APPLY_NOTIFICATION));
+                if (android.os.Build.VERSION.SDK_INT >= 14) {
+                    net.ple.engine.vpn.PleVpnService.applyNotification();
+                }
+                return "engine notification " + (hidden ? "hidden" : "shown");
             }
         });
     }

@@ -360,6 +360,11 @@ public final class FakeEngineClient implements EngineClient {
     }
 
     @Override
+    public void setHideNotification(boolean hidden, Result<String> cb) {
+        reply(cb, "engine notification " + (hidden ? "hidden" : "shown"));
+    }
+
+    @Override
     public void setPreferVpn(boolean enabled, Result<String> cb) {
         reply(cb, "interception mode: " + (enabled ? "vpn" : "root"));
     }
