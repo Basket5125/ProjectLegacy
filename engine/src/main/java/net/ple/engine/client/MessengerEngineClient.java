@@ -122,15 +122,16 @@ public final class MessengerEngineClient implements EngineClient {
     }
 
     @Override
-    public void installFile(String path, Result<String> cb) {
+    public void installFile(String path, boolean allowAllTraffic, Result<String> cb) {
         Bundle b = new Bundle();
         b.putString(EngineService.KEY_PATH, path);
+        b.putBoolean(EngineService.KEY_ALLOW_ALL_TRAFFIC, allowAllTraffic);
         request(EngineService.MSG_INSTALL_FILE, b, cb, TEXT);
     }
 
     @Override
-    public void enable(String id, Result<String> cb) {
-        request(EngineService.MSG_ENABLE, idBundle(id), cb, TEXT);
+    public void enable(String id, boolean allowAllTraffic, Result<String> cb) {
+        request(EngineService.MSG_ENABLE, consent(idBundle(id), allowAllTraffic), cb, TEXT);
     }
 
     @Override
@@ -303,8 +304,8 @@ public final class MessengerEngineClient implements EngineClient {
     }
 
     @Override
-    public void installFromRepo(String id, Result<String> cb) {
-        request(EngineService.MSG_INSTALL_FROM_REPO, idBundle(id), cb, TEXT);
+    public void installFromRepo(String id, boolean allowAllTraffic, Result<String> cb) {
+        request(EngineService.MSG_INSTALL_FROM_REPO, consent(idBundle(id), allowAllTraffic), cb, TEXT);
     }
 
     @Override
@@ -313,13 +314,18 @@ public final class MessengerEngineClient implements EngineClient {
     }
 
     @Override
-    public void update(String id, Result<String> cb) {
-        request(EngineService.MSG_UPDATE, idBundle(id), cb, TEXT);
+    public void update(String id, boolean allowAllTraffic, Result<String> cb) {
+        request(EngineService.MSG_UPDATE, consent(idBundle(id), allowAllTraffic), cb, TEXT);
     }
 
     @Override
-    public void updateAll(Result<String> cb) {
-        request(EngineService.MSG_UPDATE_ALL, new Bundle(), cb, TEXT);
+    public void updateAll(boolean allowAllTraffic, Result<String> cb) {
+        request(EngineService.MSG_UPDATE_ALL, consent(new Bundle(), allowAllTraffic), cb, TEXT);
+    }
+
+    private static Bundle consent(Bundle b, boolean allowAllTraffic) {
+        b.putBoolean(EngineService.KEY_ALLOW_ALL_TRAFFIC, allowAllTraffic);
+        return b;
     }
 
     @Override

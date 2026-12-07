@@ -301,10 +301,13 @@ abstract class BaseActivity extends Activity {
         Runnable doEnable = new Runnable() {
             @Override
             public void run() {
-                engine.enable(t.id, done());
+                engine.enable(t.id, t.allTraffic, done());
             }
         };
-        if (t.requires.isEmpty()) {
+        if (t.allTraffic) {
+            confirmAllTraffic(t.name, doEnable);
+            reload();
+        } else if (t.requires.isEmpty()) {
             doEnable.run();
         } else {
             Ui.confirm(this, getString(R.string.enable_explain_title), explainCapabilities(t.name, t.requires), doEnable);
@@ -388,6 +391,64 @@ abstract class BaseActivity extends Activity {
         return sb.append('\n').append(getString(R.string.enable_explain_outro)).toString();
     }
 
+    /** Capability that lets a tweak see all HTTPS traffic (ADR-0016). */
+    static final String ALL_TRAFFIC_CAP = "intercept_all_tls";
+
+    /**
+     * Both all-traffic confirmations (ADR-0016) for flows without a wizard page: a dialog whose Continue stays
+     * disabled until the checkbox is ticked, then {@link #confirmAllTrafficModal}. {@code onAllow} runs only after
+     * both.
+     */
+    protected void confirmAllTraffic(final String name, final Runnable onAllow) {
+        if (isFinishing()) {
+            return;
+        }
+        LinearLayout box = Ui.vertical(this);
+        box.setPadding(Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 16), 0);
+        box.addView(Ui.warning(this, getString(R.string.all_traffic_warning)));
+        final android.widget.CheckBox check = new android.widget.CheckBox(this);
+        check.setText(R.string.all_traffic_checkbox);
+        box.addView(check);
+        final android.app.AlertDialog d = new android.app.AlertDialog.Builder(this)
+                .setTitle(getString(R.string.all_traffic_modal_title, name)).setView(box)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.continue_, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface di, int which) {
+                        if (check.isChecked()) {
+                            confirmAllTrafficModal(name, onAllow);
+                        }
+                    }
+                }).create();
+        d.show();
+        d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        check.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                d.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setEnabled(checked);
+            }
+        });
+    }
+
+    /** The second, modal all-traffic confirmation (ADR-0016); Cancel has the focus. */
+    protected void confirmAllTrafficModal(String name, final Runnable onAllow) {
+        if (isFinishing()) {
+            return;
+        }
+        android.app.AlertDialog d = new android.app.AlertDialog.Builder(this)
+                .setTitle(getString(R.string.all_traffic_modal_title, name))
+                .setMessage(getString(R.string.all_traffic_modal_text, name))
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.all_traffic_allow, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface di, int which) {
+                        onAllow.run();
+                    }
+                }).create();
+        d.show();
+        d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).requestFocus();
+    }
+
     /** Plain-language description of a capability id (manifest {@code requires}), or 0 if unknown. */
     static int capabilityText(String cap) {
         if ("root".equals(cap)) {
@@ -402,6 +463,8 @@ abstract class BaseActivity extends Activity {
             return R.string.cap_vpn;
         } else if ("xposed".equals(cap)) {
             return R.string.cap_xposed;
+        } else if (ALL_TRAFFIC_CAP.equals(cap)) {
+            return R.string.cap_intercept_all_tls;
         }
         return 0;
     }

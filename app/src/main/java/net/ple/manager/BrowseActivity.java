@@ -137,7 +137,7 @@ public final class BrowseActivity extends BaseActivity {
     private void loadUpdates() {
         engine.checkUpdates(result(new Ok<List<Model.AvailableTweak>>() {
             @Override
-            public void run(List<Model.AvailableTweak> list) {
+            public void run(final List<Model.AvailableTweak> list) {
                 updates.removeAllViews();
                 if (list.isEmpty()) {
                     return;
@@ -149,14 +149,38 @@ public final class BrowseActivity extends BaseActivity {
                             status(R.string.browse_update, Ui.TEAL), new View.OnClickListener() {
                                 @Override
                                 public void onClick(View v) {
-                                    engine.update(t.id, changed());
+                                    if (t.allTraffic) {
+                                        confirmAllTraffic(t.name, new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                engine.update(t.id, true, changed());
+                                            }
+                                        });
+                                    } else {
+                                        engine.update(t.id, false, changed());
+                                    }
                                 }
                             }));
                 }
                 updates.addView(Ui.button(BrowseActivity.this, R.string.browse_update_all, new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        engine.updateAll(changed());
+                        String allTraffic = null;
+                        for (Model.AvailableTweak u : list) {
+                            if (u.allTraffic) {
+                                allTraffic = allTraffic == null ? u.name : allTraffic + ", " + u.name;
+                            }
+                        }
+                        if (allTraffic == null) {
+                            engine.updateAll(false, changed());
+                        } else {
+                            confirmAllTraffic(allTraffic, new Runnable() {
+                                @Override
+                                public void run() {
+                                    engine.updateAll(true, changed());
+                                }
+                            });
+                        }
                     }
                 }));
             }
@@ -263,8 +287,18 @@ public final class BrowseActivity extends BaseActivity {
                         new Runnable() {
                             @Override
                             public void run() {
-                                Ui.toast(BrowseActivity.this, getString(R.string.browse_installing));
-                                engine.installFromRepo(t.id, changed());
+                                final Runnable go = new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        Ui.toast(BrowseActivity.this, getString(R.string.browse_installing));
+                                        engine.installFromRepo(t.id, t.allTraffic, changed());
+                                    }
+                                };
+                                if (t.allTraffic) {
+                                    confirmAllTraffic(t.name, go);
+                                } else {
+                                    go.run();
+                                }
                             }
                         });
             }

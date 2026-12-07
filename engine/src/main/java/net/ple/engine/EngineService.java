@@ -107,6 +107,8 @@ public final class EngineService extends Service {
     public static final String KEY_JSON = "json";
     public static final String KEY_MAX = "max";
     public static final String KEY_ENABLED = "enabled";
+    /** Explicit user consent for tweaks that see all traffic (ADR-0016); absent = false. */
+    public static final String KEY_ALLOW_ALL_TRAFFIC = "allowAllTraffic";
     public static final String KEY_KEY_FILE = "keyFile";
     public static final String KEY_LABEL = "label";
     public static final String KEY_KEY_ID = "keyId";
@@ -208,10 +210,10 @@ public final class EngineService extends Service {
                     });
                     break;
                 case MSG_INSTALL_FILE:
-                    engine.installFile(data.getString(KEY_PATH), cb);
+                    engine.installFile(data.getString(KEY_PATH), data.getBoolean(KEY_ALLOW_ALL_TRAFFIC), cb);
                     break;
                 case MSG_ENABLE:
-                    engine.enable(id, cb);
+                    engine.enable(id, data.getBoolean(KEY_ALLOW_ALL_TRAFFIC), cb);
                     break;
                 case MSG_DISABLE:
                     engine.disable(id, cascade, cb);
@@ -307,16 +309,16 @@ public final class EngineService extends Service {
                     engine.planInstall(id, cb);
                     break;
                 case MSG_INSTALL_FROM_REPO:
-                    engine.installFromRepo(id, cb);
+                    engine.installFromRepo(id, data.getBoolean(KEY_ALLOW_ALL_TRAFFIC), cb);
                     break;
                 case MSG_CHECK_UPDATES:
                     engine.checkUpdates(cb);
                     break;
                 case MSG_UPDATE:
-                    engine.update(id, cb);
+                    engine.update(id, data.getBoolean(KEY_ALLOW_ALL_TRAFFIC), cb);
                     break;
                 case MSG_UPDATE_ALL:
-                    engine.updateAll(cb);
+                    engine.updateAll(data.getBoolean(KEY_ALLOW_ALL_TRAFFIC), cb);
                     break;
                 default:
                     cb.done(false, "unknown request " + what);

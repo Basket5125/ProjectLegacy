@@ -28,6 +28,7 @@ import net.ple.engine.caps.Capability;
 import net.ple.engine.caps.HostsCapability;
 import net.ple.engine.caps.RedirectCapability;
 import net.ple.engine.caps.RootCapability;
+import net.ple.engine.caps.TlsFixCapability;
 import net.ple.engine.caps.VpnCapability;
 import net.ple.engine.vpn.VpnController;
 import net.ple.engine.client.Model;
@@ -111,6 +112,11 @@ public final class Engine {
     private final HandlerInvoker invoker;
     /** Setup order; teardown runs in reverse. Hosts last: DNS points at us only once everything else is ready. */
     private final List<Capability> capabilities = new ArrayList<Capability>();
+    /** Tweaks the user allowed to see all traffic while enabled (ADR-0016); engine-thread only. */
+    private final Set<String> allTrafficConsent = new HashSet<String>();
+    private boolean opAllowsAllTraffic;
+    private boolean restoring;
+    private TlsFixCapability tlsFix;
     static final String MODE_ROOT = "root";
     static final String MODE_VPN = "vpn";
     static final String MODE_NONE = "none";
@@ -225,24 +231,48 @@ public final class Engine {
         });
     }
 
-    public void installFile(final String path, final Callback cb) {
+    /**
+     * @param allowAllTraffic the user confirmed twice that a tweak requiring {@code intercept_all_tls} may see all
+     *     HTTPS traffic (ADR-0016); without it such a tweak is never started by this operation
+     */
+    public void installFile(final String path, final boolean allowAllTraffic, final Callback cb) {
         run("INSTALL_FILE", cb, new Op() {
             @Override
             public String run() throws Exception {
                 ensureRestored();
-                return doInstallFile(new File(path));
+                return withConsent(allowAllTraffic, new Op() {
+                    @Override
+                    public String run() throws Exception {
+                        return doInstallFile(new File(path));
+                    }
+                });
             }
         });
     }
 
-    public void enable(final String id, final Callback cb) {
+    public void enable(final String id, final boolean allowAllTraffic, final Callback cb) {
         run("ENABLE", cb, new Op() {
             @Override
             public String run() throws Exception {
                 ensureRestored();
-                return doEnable(id);
+                return withConsent(allowAllTraffic, new Op() {
+                    @Override
+                    public String run() throws Exception {
+                        return doEnable(id);
+                    }
+                });
             }
         });
+    }
+
+    /** Runs {@code op} (on the engine thread) with the all-traffic consent of the current request (ADR-0016). */
+    private String withConsent(boolean allowAllTraffic, Op op) throws Exception {
+        opAllowsAllTraffic = allowAllTraffic;
+        try {
+            return op.run();
+        } finally {
+            opAllowsAllTraffic = false;
+        }
     }
 
     public void disable(final String id, final Callback cb) {
@@ -815,12 +845,17 @@ public final class Engine {
         });
     }
 
-    public void installFromRepo(final String id, final Callback cb) {
+    public void installFromRepo(final String id, final boolean allowAllTraffic, final Callback cb) {
         run("INSTALL_FROM_REPO", cb, new Op() {
             @Override
             public String run() throws Exception {
                 ensureRestored();
-                return executeRepoRequest(Request.builder().install(id).build(), "install " + id);
+                return withConsent(allowAllTraffic, new Op() {
+                    @Override
+                    public String run() throws Exception {
+                        return executeRepoRequest(Request.builder().install(id).build(), "install " + id);
+                    }
+                });
             }
         });
     }
@@ -850,22 +885,32 @@ public final class Engine {
         });
     }
 
-    public void update(final String id, final Callback cb) {
+    public void update(final String id, final boolean allowAllTraffic, final Callback cb) {
         run("UPDATE", cb, new Op() {
             @Override
             public String run() throws Exception {
                 ensureRestored();
-                return executeRepoRequest(Request.builder().update(id).build(), "update " + id);
+                return withConsent(allowAllTraffic, new Op() {
+                    @Override
+                    public String run() throws Exception {
+                        return executeRepoRequest(Request.builder().update(id).build(), "update " + id);
+                    }
+                });
             }
         });
     }
 
-    public void updateAll(final Callback cb) {
+    public void updateAll(final boolean allowAllTraffic, final Callback cb) {
         run("UPDATE_ALL", cb, new Op() {
             @Override
             public String run() throws Exception {
                 ensureRestored();
-                return executeRepoRequest(Request.builder().updateAll().build(), "update all");
+                return withConsent(allowAllTraffic, new Op() {
+                    @Override
+                    public String run() throws Exception {
+                        return executeRepoRequest(Request.builder().updateAll().build(), "update all");
+                    }
+                });
             }
         });
     }
@@ -1094,6 +1139,7 @@ public final class Engine {
         for (net.ple.format.manifest.Dependency d : m.depends()) {
             t.depends.add(d.id());
         }
+        t.allTraffic = m.requires().contains(TlsFixCapability.ID);
         return t;
     }
 
@@ -1195,6 +1241,7 @@ public final class Engine {
             t.intercepts.add(r.mode().json() + " " + r.host() + " " + r.schemes() + " " + r.ports() + " " + r.paths());
         }
         t.requires.addAll(m.requires());
+        t.allTraffic = m.requires().contains(TlsFixCapability.ID);
         for (net.ple.format.manifest.Dependency d : m.depends()) {
             t.depends.add(d.toString());
         }
@@ -1266,6 +1313,12 @@ public final class Engine {
             if (!p.tweak.intercepts.isEmpty()) {
                 p.warnings.add("It will intercept the traffic of the hosts listed.");
             }
+            if (m.requires().contains(TlsFixCapability.ID)) {
+                if (sig == null || sig.kind() != SignatureStatus.Kind.TRUSTED) {
+                    p.issues.add("ERROR untrusted-all-traffic " + TlsFixCapability.ID
+                            + " is allowed only for packages signed by a trusted key");
+                }
+            }
             DeviceProfile device = deviceProfile();
             Set<String> caps = implicitCapabilities(m);
             caps.addAll(m.requires());
@@ -1286,7 +1339,7 @@ public final class Engine {
             if (!acceptable && !report.hasErrors()) {
                 p.issues.add("ERROR untrusted-signature enable developer mode to install untrusted packages");
             }
-            p.installable = acceptable && res.isPlan();
+            p.installable = acceptable && res.isPlan() && !p.issues.toString().contains("untrusted-all-traffic");
             return p;
         } finally {
             copy.delete();
@@ -1385,6 +1438,9 @@ public final class Engine {
             // The running tweak read its settings at load time: reload it so the new values apply.
             stop(m.id());
             start(m);
+            if (m.requires().contains(TlsFixCapability.ID)) {
+                applySystem(); // re-applies the TLSFix exclusions (ADR-0016)
+            }
         }
         return "saved " + changed + " setting(s) of " + m.id();
     }
@@ -1619,6 +1675,12 @@ public final class Engine {
                 HTTP_PORT, log));
         capabilities.add(new HostsCapability(rootAccess, backups, log));
         capabilities.add(new VpnCapability(context, log));
+        capabilities.add(tlsFix = new TlsFixCapability(context, rootAccess, pki, upstream, log, new TlsFixCapability.Mode() {
+            @Override
+            public boolean vpn() {
+                return MODE_VPN.equals(mode);
+            }
+        }));
         updateMode();
         log.info(SRC, "interception mode: " + mode);
         restored = true;
@@ -1631,10 +1693,13 @@ public final class Engine {
                 if (m == null) {
                     throw new IOException("package files missing");
                 }
+                restoring = true; // consent was given when the tweak was enabled (ADR-0016)
                 start(m);
             } catch (Exception e) {
                 log.error(r.id, "cannot reload; disabling", e);
                 r.enabled = false;
+            } finally {
+                restoring = false;
             }
         }
         applySystem();
@@ -1757,6 +1822,13 @@ public final class Engine {
                         : "signature " + report.signature() + " (enable developer mode for untrusted packages)"));
             }
             Manifest m = report.manifest();
+            if (m.requires().contains(TlsFixCapability.ID)
+                    && report.signature().kind() != SignatureStatus.Kind.TRUSTED) {
+                throw new SecurityException(TlsFixCapability.ID + " is allowed only for packages signed by a trusted key");
+            }
+            if (m.requires().contains(TlsFixCapability.ID) && !opAllowsAllTraffic) {
+                throw new SecurityException(m.id() + " needs access to all network traffic; the user has not allowed it");
+            }
             Resolution res = new Resolver(installedPackages(), Collections.<AvailablePackage>emptyList(), filter())
                     .resolve(Request.builder().installFile(new AvailablePackage(m, source.getPath())).build());
             if (!res.isPlan()) {
@@ -1832,6 +1904,7 @@ public final class Engine {
             if (a.type() == Action.Type.DISABLE) {
                 stop(a.id());
                 state.tweak(a.id()).enabled = false;
+                allTrafficConsent.remove(a.id());
                 stopped.add(a.id());
             }
         }
@@ -1849,6 +1922,7 @@ public final class Engine {
             doDisable(id, false);
         }
         tweaks.delete(id);
+        allTrafficConsent.remove(id);
         state.removeTweak(id);
         state.save();
         return "uninstalled " + id;
@@ -1857,6 +1931,14 @@ public final class Engine {
     private void start(Manifest m) throws Exception {
         if (loaded.containsKey(m.id())) {
             return;
+        }
+        if (m.requires().contains(TlsFixCapability.ID) && !allTrafficConsent.contains(m.id())) {
+            // ADR-0016: the user must have confirmed (twice, in the UI) for this very operation.
+            if (!opAllowsAllTraffic && !restoring) {
+                throw new SecurityException(m.id() + " needs access to all network traffic ("
+                        + TlsFixCapability.ID + "); the user has not allowed it");
+            }
+            allTrafficConsent.add(m.id());
         }
         TweakManager.Loaded t = tweaks.load(m, featureGate(m));
         loaded.put(m.id(), t);
@@ -1939,6 +2021,9 @@ public final class Engine {
         }
         // Unmatched paths of a host go to the real server unless a handle rule claims the whole host (ADR-0009).
         Set<String> passthrough = net.ple.engine.core.route.PassthroughPolicy.passthroughHosts(interceptedRules);
+        if (tlsFix != null) {
+            tlsFix.setExcludedPackages(tlsFixExclusions());
+        }
         for (Capability c : capabilities) {
             if (needed.contains(c.id()) && !activeInProcess.contains(c.id())) {
                 log.info(SRC, "setting up capability " + c.id());
@@ -1978,6 +2063,30 @@ public final class Engine {
             }
         }
         state.save();
+    }
+
+    /** Packages listed in the {@code excludedApps} setting of every enabled TLSFix tweak (ADR-0016). */
+    private Set<String> tlsFixExclusions() throws IOException {
+        Set<String> out = new LinkedHashSet<String>();
+        for (TweakManager.Loaded t : loaded.values()) {
+            if (!t.manifest.requires().contains(TlsFixCapability.ID)) {
+                continue;
+            }
+            for (Model.SettingValue v : settingValues(t.manifest)) {
+                if (!"excludedApps".equals(v.key)) {
+                    continue;
+                }
+                String value = v.value != null ? v.value : v.defaultValue;
+                if (value != null) {
+                    for (String pkg : value.split("[,;\\s]+")) {
+                        if (pkg.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")) {
+                            out.add(pkg);
+                        }
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     private void applySystemQuietly() {

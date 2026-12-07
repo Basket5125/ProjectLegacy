@@ -33,7 +33,9 @@ public final class ManifestParser {
     public static final int MAX_DEPTH = 32;
     /** Capability ids known to format version 1 (spec §2.9). */
     public static final Set<String> KNOWN_CAPABILITIES = Collections.unmodifiableSet(new LinkedHashSet<String>(
-            Arrays.asList("root", "hosts", "iptables_redirect", "ca_trust", "vpn", "xposed")));
+            Arrays.asList("root", "hosts", "iptables_redirect", "ca_trust", "vpn", "xposed", "intercept_all_tls")));
+    /** System-wide TLS upgrade (ADR-0016): a manifest requiring it may have an empty {@code intercept}. */
+    public static final String INTERCEPT_ALL_TLS = "intercept_all_tls";
 
     static final int MAX_STRING_CHARS = 64 * 1024;
     static final int DEFAULT_SETTING_MAX_LENGTH = 256;
@@ -268,8 +270,21 @@ public final class ManifestParser {
 
     // ------------------------------------------------------------------ intercept
 
+    /** True if top-level {@code requires} lists {@link #INTERCEPT_ALL_TLS} (ADR-0016). */
+    private static boolean requiresAllTls(JsonNode.Obj o) {
+        if (!(o.get("requires") instanceof JsonNode.Arr)) {
+            return false;
+        }
+        for (JsonNode n : ((JsonNode.Arr) o.get("requires")).items()) {
+            if (n instanceof JsonNode.Str && INTERCEPT_ALL_TLS.equals(((JsonNode.Str) n).value())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private List<InterceptRule> intercept(JsonNode.Obj o) {
-        List<JsonNode> items = array(o, "$", "intercept", true, true);
+        List<JsonNode> items = array(o, "$", "intercept", true, !requiresAllTls(o));
         List<InterceptRule> out = new ArrayList<InterceptRule>();
         for (int i = 0; i < items.size(); i++) {
             String path = JsonPath.index("$.intercept", i);

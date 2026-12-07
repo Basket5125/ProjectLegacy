@@ -37,9 +37,9 @@ public final class TestControlReceiver extends BroadcastReceiver {
             }
         };
         if (action.equals("INSTALL_FILE")) {
-            engine.installFile(intent.getStringExtra("path"), cb);
+            engine.installFile(intent.getStringExtra("path"), intent.getBooleanExtra("allowAllTraffic", false), cb);
         } else if (action.equals("ENABLE")) {
-            engine.enable(id, cb);
+            engine.enable(id, intent.getBooleanExtra("allowAllTraffic", false), cb);
         } else if (action.equals("DISABLE")) {
             engine.disable(id, cb);
         } else if (action.equals("UNINSTALL")) {
@@ -55,11 +55,11 @@ public final class TestControlReceiver extends BroadcastReceiver {
         } else if (action.equals("REPO_BROWSE")) {
             engine.browse(intent.getStringExtra("query"), cb);
         } else if (action.equals("REPO_INSTALL")) {
-            engine.installFromRepo(id, cb);
+            engine.installFromRepo(id, intent.getBooleanExtra("allowAllTraffic", false), cb);
         } else if (action.equals("REPO_UPDATES")) {
             engine.checkUpdates(cb);
         } else if (action.equals("REPO_UPDATE_ALL")) {
-            engine.updateAll(cb);
+            engine.updateAll(intent.getBooleanExtra("allowAllTraffic", false), cb);
         } else if (action.equals("UNINSTALL_CASCADE")) {
             engine.uninstall(id, true, cb);
         } else if (action.equals("CLIENT_CHECK")) {

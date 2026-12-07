@@ -35,6 +35,9 @@ public final class InstallActivity extends BaseActivity {
     private File copy;
     private Model.InstallPreview preview;
     private int step;
+    /** First all-traffic confirmation ticked (ADR-0016). */
+    private boolean allTrafficUnderstood;
+    private Button installButton;
 
     @Override
     protected int tab() {
@@ -258,6 +261,23 @@ public final class InstallActivity extends BaseActivity {
             String[] parts = issue.split(" ", 3);
             content.addView(Ui.warning(this, parts.length == 3 ? parts[2] : issue));
         }
+        if (t.allTraffic && preview.installable) {
+            // ADR-0016, first confirmation: Install stays disabled until this is ticked.
+            content.addView(Ui.warning(this, getString(R.string.all_traffic_warning)));
+            android.widget.CheckBox check = new android.widget.CheckBox(this);
+            check.setText(R.string.all_traffic_checkbox);
+            check.setChecked(allTrafficUnderstood);
+            check.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                    allTrafficUnderstood = checked;
+                    if (installButton != null) {
+                        installButton.setEnabled(checked);
+                    }
+                }
+            });
+            content.addView(check);
+        }
         if (!preview.installable) {
             content.addView(Ui.text(this, getString("TRUSTED".equals(t.signature) ? R.string.install_todo_generic
                     : R.string.install_todo_signature)));
@@ -292,7 +312,10 @@ public final class InstallActivity extends BaseActivity {
                     }
                 });
         if (last) {
-            next.setEnabled(preview.installable);
+            next.setEnabled(preview.installable && (!preview.tweak.allTraffic || allTrafficUnderstood));
+            installButton = next;
+        } else {
+            installButton = null;
         }
         LinearLayout row = Ui.buttonRow(this, back, next);
         row.setPadding(0, Ui.dp(this, 16), 0, 0);
@@ -301,9 +324,27 @@ public final class InstallActivity extends BaseActivity {
     }
 
     private void install(final View button) {
+        final Model.TweakInfo t = preview.tweak;
+        if (t.allTraffic) {
+            if (!allTrafficUnderstood) {
+                return;
+            }
+            // ADR-0016, second confirmation.
+            confirmAllTrafficModal(t.name, new Runnable() {
+                @Override
+                public void run() {
+                    doInstall(button, true);
+                }
+            });
+        } else {
+            doInstall(button, false);
+        }
+    }
+
+    private void doInstall(final View button, boolean allowAllTraffic) {
         button.setEnabled(false);
         final Model.TweakInfo t = preview.tweak;
-        engine.installFile(copy.getAbsolutePath(), new EngineClient.Result<String>() {
+        engine.installFile(copy.getAbsolutePath(), allowAllTraffic, new EngineClient.Result<String>() {
             @Override
             public void ok(String m) {
                 if (isFinishing()) {

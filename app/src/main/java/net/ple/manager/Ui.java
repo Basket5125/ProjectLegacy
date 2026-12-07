@@ -556,6 +556,9 @@ final class Ui {
         if ("vpn".equals(id)) {
             return c.getString(R.string.capname_vpn);
         }
+        if (BaseActivity.ALL_TRAFFIC_CAP.equals(id)) {
+            return c.getString(R.string.capname_intercept_all_tls);
+        }
         return id.replace('_', ' ');
     }
 
