@@ -12,12 +12,31 @@ public final class RepoEntry {
     private final String url;
     private final long size;
     private final String sha256;
+    private final String iconUrl;
+    private final String iconSha256;
 
     public RepoEntry(Manifest manifest, String url, long size, String sha256) {
+        this(manifest, url, size, sha256, null, null);
+    }
+
+    /** With an optional list icon (spec §7.1 {@code icon}/{@code iconSha256}); both null or both set. */
+    public RepoEntry(Manifest manifest, String url, long size, String sha256, String iconUrl, String iconSha256) {
         this.manifest = manifest;
         this.url = url;
         this.size = size;
         this.sha256 = sha256;
+        this.iconUrl = iconSha256 != null ? iconUrl : null;
+        this.iconSha256 = iconUrl != null ? iconSha256 : null;
+    }
+
+    /** Icon URL as written in the index (relative or absolute), or null if the entry has no icon. */
+    public String iconUrl() {
+        return iconUrl;
+    }
+
+    /** Lower-case hex SHA-256 of the icon PNG, or null. */
+    public String iconSha256() {
+        return iconSha256;
     }
 
     public Manifest manifest() {

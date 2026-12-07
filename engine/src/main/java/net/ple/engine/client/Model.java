@@ -69,6 +69,8 @@ public final class Model {
         public int minSdk;
         /** {@link Integer#MAX_VALUE} if unbounded. */
         public int maxSdk;
+        /** Absolute path of the tweak's icon (PNG, readable by the UI process), or null to use a generic icon. */
+        public String iconPath;
         /** Optional features with their state on this phone. */
         public List<FeatureInfo> features = new ArrayList<FeatureInfo>();
     }
@@ -151,6 +153,8 @@ public final class Model {
         public boolean developerMode;
         /** Use VPN mode even when root is available (ADR-0014). */
         public boolean preferVpn;
+        /** Hide the ongoing "engine running" notification (default false: shown). */
+        public boolean hideNotification;
         public List<TrustedKey> trustedKeys = new ArrayList<TrustedKey>();
     }
 
@@ -189,6 +193,10 @@ public final class Model {
         public String version;
         /** Repository that offers {@link #version}. */
         public String repoUrl;
+        /** Display name of that repository (its index name), for grouping. */
+        public String repoName;
+        /** Absolute path of the cached, SHA-256-checked icon PNG, or null. */
+        public String iconPath;
         public long size;
         /** Installed version, null if not installed. */
         public String installedVersion;

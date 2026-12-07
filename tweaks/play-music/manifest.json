@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.play-music",
   "name": "Google Play Music Revival",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": { "name": "PLE" },
   "description": "Brings the old Google Play Music app (5.x) back with YouTube Music: search, Explore and playback. Answers the app's skyjam API at www.googleapis.com/sj/v1 and its stream requests at android.clients.google.com/music/mplay; audio comes from an Invidious instance and is remuxed to a classic MP4 the old player can play. Other traffic to these hosts is passed through unchanged. Ported from the viitube proxy (MIT).",
   "sdkVersion": 1,

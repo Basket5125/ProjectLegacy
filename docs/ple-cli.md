@@ -34,11 +34,30 @@ ple inspect my-tweak/build/ple/*.ple
 | `ple sign <file.ple> --key <key.key> [--output <file>]` | adds/replaces `SIGNATURE` (in place by default, atomically) |
 | `ple verify <file.ple> [--trust <key.pub>]… [--allow-untrusted]` | full verification per spec §5.1; exit code 0 only for a trusted signature (or with `--allow-untrusted` — developer-mode semantics) |
 | `ple inspect <file.ple> [--trust <key.pub>]…` | readable summary: intercepted hosts, capabilities, dependencies, settings, signature, files |
-| `ple repo index <packages-dir> --key <secret.key> [--name <name>] [--url-prefix <prefix/>] [--trust <key.pub>]...` | verifies every `.ple` in the directory (with `--trust`: requires a trusted signature) and writes a signed `index.json` + `index.json.sig` into the directory's parent, the repository base (spec §7) |
+| `ple repo init <repo-dir> --name <name> --key <secret.key> [--description <text>]` | creates a managed repository: `packages/`, `ple-repo.json` (name, description and the absolute *path* of the signing key — never the key itself) and an empty signed index |
+| `ple repo add <repo-dir> <tweak.ple>... [--key <secret.key>] [--trust <key.pub>]... [--force]` | verifies each package (with `--trust`: requires a trusted signature), copies it to `packages/<id>-<version>.ple`, copies its `icon.png` to `icons/` and re-signs the index; the same `id@version` with different bytes is refused unless `--force` |
+| `ple repo remove <repo-dir> <id>[@<version>] [--key <secret.key>]` | deletes every version (or the given one) of a package and re-signs the index |
+| `ple repo list <repo-dir>` | prints the repository name, description and packages (id, version, name, author, icon) from `index.json` |
+| `ple repo index <packages-dir> --key <secret.key> [--name <name>] [--description <text>] [--url-prefix <prefix/>] [--trust <key.pub>]...` | verifies every `.ple` in the directory (with `--trust`: requires a trusted signature) and writes a signed `index.json` + `index.json.sig` (and `icons/`) into the directory's parent, the repository base (spec §7) |
 | `ple repo verify <repo-dir\|base-url> --trust <key.pub>...` | checks the index signature, the index, and every package (size, SHA-256, full verification, index-mismatch); works on a local directory or over HTTP(S) |
 | `ple keygen <path/name> [--comment <text>]` | Ed25519 key pair: `<name>.key` (0600) and `<name>.pub`; does not overwrite existing files |
 
 `--strict` treats manifest warnings (e.g. `unknown-field`) as errors.
+
+### Managing a repository
+
+```sh
+ple keygen ~/keys/myrepo
+ple repo init site/repo --name "My tweaks" --description "Tweaks for old phones" --key ~/keys/myrepo.key
+ple repo add site/repo build/net.example.foo-1.2.0.ple --trust ~/keys/myrepo.pub
+ple repo list site/repo
+ple repo remove site/repo net.example.foo@1.1.0
+```
+
+`add`/`remove` take the key from `--key` or from `ple-repo.json`. Publish the whole directory (`index.json`,
+`index.json.sig`, `packages/`, `icons/`) at the repository URL; `ple-repo.json` holds only a local path and may be
+left out. Package icons are listed in the index (`icon` + `iconSha256`, spec §7.1), so the app shows them in Browse
+without downloading packages.
 
 ## Exit codes
 

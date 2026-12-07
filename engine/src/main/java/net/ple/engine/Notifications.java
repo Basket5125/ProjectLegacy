@@ -46,6 +46,38 @@ public final class Notifications {
         return n;
     }
 
+    private static final String PREFS = "ple.engine.notifications";
+    private static final String KEY_HIDE = "hideOngoing";
+
+    /** User setting (engine process only): hide the ongoing "engine running" notification. Default: shown. */
+    public static boolean ongoingHidden(Context context) {
+        return context.getSharedPreferences(PREFS, 0).getBoolean(KEY_HIDE, false);
+    }
+
+    static void setOngoingHidden(Context context, boolean hidden) {
+        context.getSharedPreferences(PREFS, 0).edit().putBoolean(KEY_HIDE, hidden).commit();
+    }
+
+    /**
+     * Applies the ongoing notification of a service according to {@link #ongoingHidden}. Shown: a normal foreground
+     * notification. Hidden on Android below 4.3 (API 18): still foreground, but with an icon-less notification, which
+     * those versions do not display. Hidden on 4.3+: the system would replace an icon-less notification with its own
+     * "app is running" one, so the service leaves the foreground instead; it keeps running (START_STICKY) but the
+     * system may stop it sooner when memory is low.
+     */
+    @SuppressWarnings("deprecation")
+    public static void applyOngoing(android.app.Service service, String text) {
+        if (!ongoingHidden(service)) {
+            service.startForeground(ONGOING_ID, build(service, "PLE", text, true));
+        } else if (Build.VERSION.SDK_INT < 18) {
+            Notification n = build(service, "PLE", text, true);
+            n.icon = 0;
+            service.startForeground(ONGOING_ID, n);
+        } else {
+            service.stopForeground(true);
+        }
+    }
+
     /** Shows a dismissible alert (e.g. watchdog disabled a tweak). */
     public static void alert(Context context, String title, String text) {
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);

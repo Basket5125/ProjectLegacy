@@ -18,7 +18,7 @@ A package is a ZIP archive with the `.ple` extension (MIME `application/vnd.ple.
 | `manifest.json` | yes | manifest (section 2) |
 | `classes.dex` | yes | tweak code, DEX `035`, compiled against `sdk` (d8 `--min-api 9`) |
 | `assets/**` | no | any tweak files |
-| `icon.png` | no | PNG icon, 96×96 recommended |
+| `icon.png` | no | PNG icon shown in the tweak lists, 96×96 recommended, at most 64 KiB |
 | `CHECKSUMS` | yes | SHA-256 sums (section 3) |
 | `SIGNATURE` | no* | Ed25519 signature of `CHECKSUMS` (section 4) |
 
@@ -427,15 +427,24 @@ pinned by SHA-256, but the UI warns). It serves:
 {
   "formatVersion": 1,
   "name": "PLE demo repository",
+  "description": "Optional one-paragraph description of the repository",
   "generated": "2026-12-04T12:00:00Z",
   "packages": [
     { "manifest": { ...the package's manifest.json object, verbatim... },
       "url": "packages/net.ple.hello-repo-1.0.0.ple",
       "size": 3190,
-      "sha256": "<64 lowercase hex of the .ple file>" }
+      "sha256": "<64 lowercase hex of the .ple file>",
+      "icon": "icons/net.ple.hello-repo-1.0.0.png",
+      "iconSha256": "<64 lowercase hex of the PNG>" }
   ]
 }
 ```
+
+- `description` (optional, ≤ 1024 characters) and the per-entry `icon` + `iconSha256` (optional, together) are
+  display data: an invalid value is a WARNING and the value is ignored. `icon` follows the `url` rules; the PNG is
+  the package's `icon.png` (≤ 64 KiB). Clients download it only up to 64 KiB and show it only if its SHA-256
+  matches `iconSha256` (the signed index pins it like a package). Clients that predate these fields report them as
+  `unknown-field` warnings and otherwise ignore them.
 
 - `url` is relative to `B` or absolute (`https://` / `http://`). `size` ≤ 64 MiB.
 - `manifest` MUST validate exactly like a package's `manifest.json` (section 2); it lets the resolver plan installs

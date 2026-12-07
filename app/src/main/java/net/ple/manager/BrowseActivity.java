@@ -2,11 +2,13 @@ package net.ple.manager;
 
 import android.app.AlertDialog;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.os.Bundle;
 import android.text.format.DateFormat;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import java.util.Date;
 import java.util.List;
 import net.ple.engine.client.Model;
@@ -47,7 +49,6 @@ public final class BrowseActivity extends BaseActivity {
 
         updates = Ui.vertical(this);
         content.addView(updates);
-        content.addView(Ui.header(this, getString(R.string.browse_available)));
         results = Ui.vertical(this);
         content.addView(results);
 
@@ -142,8 +143,15 @@ public final class BrowseActivity extends BaseActivity {
                     return;
                 }
                 updates.addView(Ui.header(BrowseActivity.this, getString(R.string.browse_updates)));
-                for (Model.AvailableTweak t : list) {
-                    updates.addView(Ui.text(BrowseActivity.this, t.name + "  " + t.installedVersion + " → " + t.version));
+                for (final Model.AvailableTweak t : list) {
+                    updates.addView(Ui.listRow(BrowseActivity.this, t.iconPath, t.name,
+                            t.installedVersion + " → " + t.version + (t.author != null ? " · " + t.author : ""), 0,
+                            status(R.string.browse_update, Ui.TEAL), new View.OnClickListener() {
+                                @Override
+                                public void onClick(View v) {
+                                    engine.update(t.id, changed());
+                                }
+                            }));
                 }
                 updates.addView(Ui.button(BrowseActivity.this, R.string.browse_update_all, new View.OnClickListener() {
                     @Override
@@ -161,49 +169,81 @@ public final class BrowseActivity extends BaseActivity {
             public void run(List<Model.AvailableTweak> list) {
                 results.removeAllViews();
                 if (list.isEmpty()) {
+                    results.addView(Ui.header(BrowseActivity.this, getString(R.string.browse_available)));
                     results.addView(Ui.text(BrowseActivity.this, getString(R.string.browse_nothing)));
                 }
+                // Not installed: one section per repository (by index name); then what is already installed.
+                java.util.Map<String, List<Model.AvailableTweak>> byRepo =
+                        new java.util.TreeMap<String, List<Model.AvailableTweak>>(String.CASE_INSENSITIVE_ORDER);
+                List<Model.AvailableTweak> installed = new java.util.ArrayList<Model.AvailableTweak>();
                 for (Model.AvailableTweak t : list) {
-                    results.addView(row(t));
+                    if (t.installedVersion != null) {
+                        if (!t.updateAvailable) {
+                            installed.add(t);
+                        }
+                        continue;
+                    }
+                    String repo = t.repoName != null ? t.repoName : t.repoUrl != null ? t.repoUrl : "?";
+                    if (!byRepo.containsKey(repo)) {
+                        byRepo.put(repo, new java.util.ArrayList<Model.AvailableTweak>());
+                    }
+                    byRepo.get(repo).add(t);
+                }
+                for (java.util.Map.Entry<String, List<Model.AvailableTweak>> e : byRepo.entrySet()) {
+                    results.addView(Ui.header(BrowseActivity.this, e.getKey()));
+                    for (Model.AvailableTweak t : e.getValue()) {
+                        results.addView(row(t));
+                    }
+                }
+                if (!installed.isEmpty()) {
+                    results.addView(Ui.header(BrowseActivity.this, getString(R.string.browse_section_installed)));
+                    for (Model.AvailableTweak t : installed) {
+                        results.addView(row(t));
+                    }
                 }
             }
         }));
     }
 
+    /** One row: icon, name, "version · author", status or chevron on the right; tap for details / install. */
     private View row(final Model.AvailableTweak t) {
-        LinearLayout row = Ui.vertical(this);
-        row.addView(Ui.text(this, t.name + "  " + t.version));
-        StringBuilder meta = new StringBuilder(t.id);
+        StringBuilder line = new StringBuilder(t.version);
         if (t.author != null) {
-            meta.append(" · ").append(t.author);
+            line.append(" · ").append(t.author);
         }
-        if (t.installedVersion != null) {
-            meta.append(" · ").append(getString(R.string.browse_installed, t.installedVersion));
-        }
-        row.addView(Ui.text(this, meta));
-        if (t.description != null && t.description.length() > 0) {
-            row.addView(Ui.text(this, t.description));
-        }
+        View right;
+        int lineColor = 0;
         if (t.incompatibleReason != null) {
-            row.addView(Ui.warning(this, getString(R.string.browse_incompatible, t.incompatibleReason)));
-            return row;
+            right = status(R.string.browse_status_incompatible, Ui.RED);
+            line.append(" · ").append(t.incompatibleReason);
+            lineColor = Ui.RED;
+        } else if (t.installedVersion != null) {
+            right = status(R.string.browse_status_installed, Ui.TEXT2);
+        } else {
+            right = Ui.chevron(this);
         }
-        if (t.installedVersion == null) {
-            row.addView(Ui.button(this, R.string.browse_install, new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
+        return Ui.listRow(this, t.iconPath, t.name, line, lineColor, right, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (t.installedVersion != null && !t.updateAvailable) {
+                    startActivity(new Intent(BrowseActivity.this, TweakDetailsActivity.class)
+                            .putExtra(TweakDetailsActivity.EXTRA_ID, t.id));
+                } else if (t.incompatibleReason != null) {
+                    Ui.error(BrowseActivity.this, t.name + "\n\n" + (t.description != null ? t.description + "\n\n" : "")
+                            + getString(R.string.browse_incompatible, t.incompatibleReason));
+                } else {
                     confirmInstall(t);
                 }
-            }));
-        } else if (t.updateAvailable) {
-            row.addView(Ui.button(this, R.string.browse_update, new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    engine.update(t.id, changed());
-                }
-            }));
-        }
-        return row;
+            }
+        });
+    }
+
+    private TextView status(int label, int color) {
+        TextView s = new TextView(this);
+        s.setText(label);
+        s.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
+        s.setTextColor(color);
+        return s;
     }
 
     /** Shows the dependency plan before installing (prompt §8: say what will happen). */
@@ -211,7 +251,11 @@ public final class BrowseActivity extends BaseActivity {
         engine.planInstall(t.id, result(new Ok<List<String>>() {
             @Override
             public void run(List<String> plan) {
-                StringBuilder sb = new StringBuilder(getString(R.string.browse_plan_intro));
+                StringBuilder sb = new StringBuilder();
+                if (t.description != null && t.description.length() > 0) {
+                    sb.append(t.description).append("\n\n");
+                }
+                sb.append(getString(R.string.browse_plan_intro));
                 for (String line : plan) {
                     sb.append("\n• ").append(line);
                 }

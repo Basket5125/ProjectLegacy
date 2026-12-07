@@ -91,6 +91,11 @@ public final class EngineService extends Service {
     /** Params {@link #KEY_ID}, {@link #KEY_FEATURE}, {@link #KEY_ENABLED} (ADR-0015). */
     public static final int MSG_SET_FEATURE = 34;
     public static final int MSG_CLEAR_CACHE = 35;
+    /** Param {@link #KEY_ENABLED} (true = hide the ongoing notification); reply: text. */
+    public static final int MSG_SET_HIDE_NOTIFICATION = 36;
+
+    /** Re-applies the ongoing notification after the "hide notification" setting changed. */
+    static final String ACTION_APPLY_NOTIFICATION = "net.ple.engine.APPLY_NOTIFICATION";
     public static final String KEY_FEATURE = "feature";
     public static final int MSG_LOG_ENTRY = 100;
 
@@ -143,8 +148,7 @@ public final class EngineService extends Service {
         engine = Engine.get(this);
         engine.log().addListener(forwarder);
         messenger = new Messenger(new IncomingHandler(Looper.getMainLooper()));
-        startForeground(Notifications.ONGOING_ID,
-                Notifications.build(this, "PLE", "Engine running", true));
+        Notifications.applyOngoing(this, "Engine running");
         engine.restore(new Engine.Callback() {
             @Override
             public void done(boolean ok, String message) {
@@ -155,6 +159,9 @@ public final class EngineService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_APPLY_NOTIFICATION.equals(intent.getAction())) {
+            Notifications.applyOngoing(this, "Engine running");
+        }
         return START_STICKY;
     }
 
@@ -259,6 +266,9 @@ public final class EngineService extends Service {
                     break;
                 case MSG_SET_DEVELOPER_MODE:
                     engine.setDeveloperMode(data.getBoolean(KEY_ENABLED, false), cb);
+                    break;
+                case MSG_SET_HIDE_NOTIFICATION:
+                    engine.setHideNotification(data.getBoolean(KEY_ENABLED, false), cb);
                     break;
                 case MSG_SET_PREFER_VPN:
                     engine.setPreferVpn(data.getBoolean(KEY_ENABLED, false), cb);

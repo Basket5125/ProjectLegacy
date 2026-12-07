@@ -52,10 +52,13 @@ public final class RepoManager {
     /** A package from a repository, with the base URL needed to download it. */
     public static final class Source {
         public final String repoUrl;
+        /** The repository's index name. */
+        public final String repoName;
         public final RepoEntry entry;
 
-        Source(String repoUrl, RepoEntry entry) {
+        Source(String repoUrl, String repoName, RepoEntry entry) {
             this.repoUrl = repoUrl;
+            this.repoName = repoName;
             this.entry = entry;
         }
 
@@ -172,6 +175,7 @@ public final class RepoManager {
                 if (sig != null) {
                     writeFile(new File(cacheDir, cacheName(url) + ".sig"), sig);
                 }
+                fetchIcons(url, parsed.index());
                 int count = parsed.index().entries().size();
                 status.put(url, System.currentTimeMillis() + "\t" + count + "\t" + kind + "\t"
                         + clean(s != null ? s.label() : null) + "\t");
@@ -205,13 +209,45 @@ public final class RepoManager {
                     continue;
                 }
                 for (RepoEntry e : parsed.index().entries()) {
-                    out.add(new Source(url, e));
+                    out.add(new Source(url, parsed.index().name(), e));
                 }
             } catch (IOException e) {
                 log.warn(SRC, "cannot read cached index of " + url, e);
             }
         }
         return out;
+    }
+
+    /** Cached icon of an index entry (downloaded at refresh, SHA-256 checked), or null. */
+    public File iconFile(RepoEntry e) {
+        if (e.iconSha256() == null) {
+            return null;
+        }
+        File f = new File(new File(cacheDir, "icons"), e.iconSha256() + ".png");
+        return f.isFile() ? f : null;
+    }
+
+    /** Downloads missing list icons; best effort, a failing icon only means the generic icon is shown. */
+    private void fetchIcons(String url, RepoIndex index) {
+        File dir = new File(cacheDir, "icons");
+        if (!dir.isDirectory() && !dir.mkdirs()) {
+            return;
+        }
+        for (RepoEntry e : index.entries()) {
+            if (e.iconSha256() == null || iconFile(e) != null) {
+                continue;
+            }
+            String iconUrl = RepoIndex.resolveUrl(url, e.iconUrl());
+            try {
+                byte[] png = fetch(iconUrl, RepoIndex.MAX_ICON_BYTES);
+                if (!sha256Hex(png).equals(e.iconSha256())) {
+                    throw new SecurityException("SHA-256 mismatch");
+                }
+                writeFile(new File(dir, e.iconSha256() + ".png"), png);
+            } catch (Exception ex) {
+                log.warn(SRC, "icon " + iconUrl + ": " + ex.getMessage(), null);
+            }
+        }
     }
 
     /** Downloads a package into {@code dest}, enforcing the index's size and SHA-256 (spec §7.1). */

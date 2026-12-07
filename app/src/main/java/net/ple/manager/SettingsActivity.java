@@ -89,6 +89,24 @@ public final class SettingsActivity extends BaseActivity {
             content.addView(vpnRow);
         }
 
+        CheckBox hide = Ui.toggle(this);
+        hide.setChecked(p.hideNotification);
+        hide.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton b, boolean checked) {
+                engine.setHideNotification(checked, reloading());
+            }
+        });
+        LinearLayout hideText = Ui.vertical(this);
+        hideText.addView(Ui.text(this, getString(R.string.settings_hide_notification)));
+        hideText.addView(Ui.secondary(this, getString(android.os.Build.VERSION.SDK_INT >= 18
+                ? R.string.settings_hide_notification_hint : R.string.settings_hide_notification_hint_old)));
+        LinearLayout hideRow = Ui.horizontal(this);
+        hideRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        hideRow.addView(hideText, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        hideRow.addView(hide);
+        content.addView(hideRow);
+
         content.addView(Ui.secondaryButton(this, R.string.settings_run_setup, new View.OnClickListener() {
             @Override
             public void onClick(View v) {

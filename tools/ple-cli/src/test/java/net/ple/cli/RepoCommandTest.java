@@ -64,7 +64,7 @@ class RepoCommandTest {
     @Test
     void indexVerifiesWithTrustedKey() {
         assertEquals(Main.OK, run("repo", "verify", repo.toString(), "--trust", key + ".pub"), log::toString);
-        assertTrue(log.toString().contains("ok    net.ple.hello-legacy@1.0.0  packages/hello.ple"), log::toString);
+        assertTrue(log.toString().contains("ok    net.ple.hello-legacy@1.0.1  packages/hello.ple"), log::toString);
     }
 
     @Test
@@ -89,5 +89,41 @@ class RepoCommandTest {
         assertEquals(Main.VERIFY_FAILED, run("repo", "verify", repo.toString(), "--trust", other + ".pub"));
         assertEquals(Main.USAGE, run("repo", "verify", repo.toString()));
         assertEquals(Main.USAGE, run("repo", "nope", "x"));
+    }
+
+    @Test
+    void managedRepositoryInitAddListRemove() throws Exception {
+        Path managed = tmp.resolve("managed");
+        assertEquals(Main.USAGE, run("repo", "init", managed.toString(), "--name", "Mine"));
+        assertEquals(Main.OK, run("repo", "init", managed.toString(), "--name", "Mine", "--description",
+                "My tweaks", "--key", key + ".key"), log::toString);
+        String config = new String(Files.readAllBytes(managed.resolve("ple-repo.json")), StandardCharsets.UTF_8);
+        assertTrue(config.contains(key + ".key") && !config.contains("ple-seckey"), config);
+        assertEquals(Main.OK, run("repo", "verify", managed.toString(), "--trust", key + ".pub"), log::toString);
+
+        Path pkg = repo.resolve("packages/hello.ple");
+        assertEquals(Main.OK, run("repo", "add", managed.toString(), pkg.toString(), "--trust", key + ".pub"),
+                log::toString);
+        assertTrue(Files.isRegularFile(managed.resolve("packages/net.ple.hello-legacy-1.0.1.ple")));
+        assertTrue(Files.isRegularFile(managed.resolve("icons/net.ple.hello-legacy-1.0.1.png")));
+        String index = new String(Files.readAllBytes(managed.resolve("index.json")), StandardCharsets.UTF_8);
+        assertTrue(index.contains("\"description\": \"My tweaks\"") && index.contains("\"iconSha256\""), index);
+        // Adding the same bytes again is a no-op; the index still verifies, icon included.
+        assertEquals(Main.OK, run("repo", "add", managed.toString(), pkg.toString()), log::toString);
+        assertEquals(Main.OK, run("repo", "verify", managed.toString(), "--trust", key + ".pub"), log::toString);
+
+        log.reset();
+        assertEquals(Main.OK, run("repo", "list", managed.toString()), log::toString);
+        assertTrue(log.toString().contains("Mine — My tweaks"), log::toString);
+        assertTrue(log.toString().contains("net.ple.hello-legacy") && log.toString().contains("[icon]"),
+                log::toString);
+
+        assertEquals(Main.NO_INPUT, run("repo", "remove", managed.toString(), "net.ple.hello-legacy@9.9.9"));
+        assertEquals(Main.OK, run("repo", "remove", managed.toString(), "net.ple.hello-legacy"), log::toString);
+        assertTrue(!Files.exists(managed.resolve("icons/net.ple.hello-legacy-1.0.1.png")));
+        log.reset();
+        assertEquals(Main.OK, run("repo", "list", managed.toString()), log::toString);
+        assertTrue(log.toString().contains("0 package(s)"), log::toString);
+        assertEquals(Main.NO_INPUT, run("repo", "add", tmp.resolve("nowhere").toString(), pkg.toString()));
     }
 }

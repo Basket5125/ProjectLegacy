@@ -66,35 +66,31 @@ public final class MainActivity extends BaseActivity {
             content.addView(emptyState());
             return;
         }
-        for (final Model.TweakInfo t : tweaks) {
-            content.addView(tweakCard(t));
+        // Grouped like a package list: problems first, then what is on, then what is off.
+        String[] states = {"error", "enabled", "disabled"};
+        int[] headers = {R.string.main_section_errors, R.string.main_section_enabled, R.string.main_section_disabled};
+        for (int i = 0; i < states.length; i++) {
+            boolean first = true;
+            for (final Model.TweakInfo t : tweaks) {
+                boolean match = states[i].equals(t.state) || (i == 2 && !"error".equals(t.state)
+                        && !"enabled".equals(t.state));
+                if (!match) {
+                    continue;
+                }
+                if (first) {
+                    content.addView(Ui.header(this, getString(headers[i])));
+                    first = false;
+                }
+                content.addView(tweakRow(t));
+            }
         }
         Button install = Ui.secondaryButton(this, R.string.install_from_file, pickFile());
         install.setTag(Ui.FREE);
         content.addView(install);
     }
 
-    /** One card per tweak: name + version, author, state chip and request count, pill toggle on the right. */
-    private View tweakCard(final Model.TweakInfo t) {
-        LinearLayout card = Ui.cardContainer(this);
-        card.setTag(Ui.FREE);
-        LinearLayout row = Ui.horizontal(this);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout labels = Ui.vertical(this);
-        TextView name = Ui.title(this, t.name);
-        labels.addView(name);
-        labels.addView(Ui.secondary(this, getString(R.string.tweak_card_meta, t.version,
-                t.author != null ? t.author : "?")));
-        LinearLayout chips = Ui.row(this, Ui.stateChip(this, t.state),
-                Ui.chip(this, getString(R.string.requests_count, t.requestCount), Ui.TEXT2, Ui.GREY_TINT));
-        chips.setPadding(0, Ui.dp(this, 6), 0, 0);
-        labels.addView(chips);
-        if (t.error != null) {
-            TextView err = Ui.secondary(this, t.error);
-            err.setTextColor(Ui.RED);
-            labels.addView(err);
-        }
-        row.addView(labels, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+    /** One row per tweak: icon, name, "version · author · requests" (or the error), pill toggle on the right. */
+    private View tweakRow(final Model.TweakInfo t) {
         CheckBox toggle = Ui.toggle(this);
         toggle.setChecked("enabled".equals(t.state));
         toggle.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
@@ -103,17 +99,17 @@ public final class MainActivity extends BaseActivity {
                 setEnabled(t, checked);
             }
         });
-        row.addView(toggle);
-        card.addView(row);
-        card.setClickable(true);
-        card.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, TweakDetailsActivity.class)
-                        .putExtra(TweakDetailsActivity.EXTRA_ID, t.id));
-            }
-        });
-        return card;
+        String line = t.error != null ? t.error
+                : getString(R.string.tweak_card_meta, t.version, t.author != null ? t.author : "?")
+                        + (t.requestCount > 0 ? " · " + getString(R.string.requests_count, t.requestCount) : "");
+        return Ui.listRow(this, t.iconPath, t.name, line, t.error != null ? Ui.RED : 0, toggle,
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        startActivity(new Intent(MainActivity.this, TweakDetailsActivity.class)
+                                .putExtra(TweakDetailsActivity.EXTRA_ID, t.id));
+                    }
+                });
     }
 
     private View emptyState() {

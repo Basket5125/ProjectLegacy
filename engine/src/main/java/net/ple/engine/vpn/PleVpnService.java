@@ -128,10 +128,18 @@ public final class PleVpnService extends VpnService {
                     }
                 }, Engine.get(this).log());
         stack.start(VpnController.currentConfig());
-        startForeground(Notifications.ONGOING_ID, Notifications.build(this, "PLE", "VPN mode active", true));
+        Notifications.applyOngoing(this, "VPN mode active");
         running = this;
         Engine.get(this).log().info("vpn", "VPN up: " + ADDRESS + ", routes " + POOL + "/" + POOL_PREFIX + " and "
                 + DNS);
+    }
+
+    /** Re-applies the ongoing notification of the running VPN service after the setting changed. */
+    public static void applyNotification() {
+        PleVpnService s = running;
+        if (s != null) {
+            Notifications.applyOngoing(s, "VPN mode active");
+        }
     }
 
     void update(net.ple.engine.core.vpn.VpnConfig cfg) {

@@ -138,7 +138,13 @@
     <string name="browse_repo_http">Plain HTTP: packages are still verified (signed index and SHA-256), but others on the network can see which tweaks you download.</string>
     <string name="browse_repo_error">Last refresh failed: %1$s</string>
     <string name="browse_remove_repo">Remove repository</string>
-    <string name="browse_updates">Updates</string>
+    <string name="browse_updates">Updates available</string>
+    <string name="browse_section_installed">Installed</string>
+    <string name="browse_status_installed">Installed</string>
+    <string name="browse_status_incompatible">Incompatible</string>
+    <string name="main_section_errors">Problems</string>
+    <string name="main_section_enabled">Enabled</string>
+    <string name="main_section_disabled">Disabled</string>
     <string name="browse_update_all">Update all</string>
     <string name="browse_nothing">Nothing found. Refresh the repositories or change the search.</string>
     <string name="browse_installed">installed %1$s</string>
@@ -194,6 +200,9 @@
     <string name="vpn_denied">VPN not allowed</string>
     <string name="settings_prefer_vpn">Use VPN mode even with root</string>
     <string name="settings_prefer_vpn_hint">Leaves system files untouched. Turn all tweaks off before switching.</string>
+    <string name="settings_hide_notification">Hide the "Engine running" notification</string>
+    <string name="settings_hide_notification_hint">On this Android version the engine then runs as a normal background service. The phone may close it when memory runs low, and tweaks stop working until it starts again by itself.</string>
+    <string name="settings_hide_notification_hint_old">The engine keeps running in the foreground; only the notification icon is hidden.</string>
 
     <!-- Setup wizard -->
     <string name="setup_title">Set up PLE</string>
