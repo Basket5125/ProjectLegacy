@@ -7,6 +7,7 @@ import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 import java.util.ArrayList;
@@ -106,12 +107,15 @@ public final class TweakDetailsActivity extends BaseActivity {
             });
         }
 
-        final View settingsAnchor = Ui.header(this, getString(R.string.section_settings));
-        content.addView(settingsAnchor);
+        content.addView(Ui.header(this, getString(R.string.section_settings)));
+        // Filled when the engine answers; a box of its own keeps the fields inside the settings section (the
+        // content column groups views into sections, so an index in it does not point into a section).
+        final LinearLayout settingsBox = Ui.vertical(this);
+        content.addView(settingsBox);
         engine.getSettings(t.id, result(new Ok<List<Model.SettingValue>>() {
             @Override
             public void run(List<Model.SettingValue> settings) {
-                showSettings(content.indexOfChild(settingsAnchor) + 1, settings);
+                showSettings(settingsBox, settings);
             }
         }));
 
@@ -146,26 +150,26 @@ public final class TweakDetailsActivity extends BaseActivity {
         return a.getString(R.string.sig_unsigned);
     }
 
-    private void showSettings(int index, List<Model.SettingValue> settings) {
+    private void showSettings(LinearLayout box, List<Model.SettingValue> settings) {
         fields.clear();
         if (settings.isEmpty()) {
-            content.addView(Ui.text(this, getString(R.string.none)), index);
+            box.addView(Ui.text(this, getString(R.string.none)));
             return;
         }
         for (Model.SettingValue s : settings) {
-            content.addView(Ui.text(this, s.label + (s.required ? " *" : "")), index++);
+            box.addView(Ui.text(this, s.label + (s.required ? " *" : "")));
             if (s.description != null) {
-                content.addView(Ui.text(this, s.description), index++);
+                box.addView(Ui.secondary(this, s.description));
             }
             View input = input(s);
-            content.addView(input, index++);
+            box.addView(input);
         }
-        content.addView(Ui.button(this, R.string.save, new View.OnClickListener() {
+        box.addView(Ui.button(this, R.string.save, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 save();
             }
-        }), index);
+        }));
     }
 
     private View input(final Model.SettingValue s) {
