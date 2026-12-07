@@ -26,8 +26,9 @@ import android.widget.Toast;
 import java.util.List;
 
 /**
- * Look and helpers of the framework-only UI (no AppCompat, API 9): one calm palette, white rounded cards on a light
- * grey background, sentence-case text, filled teal primary buttons. Screens build views in code through these.
+ * Look and helpers of the framework-only UI (no AppCompat, API 9), classic Holo Light: flat list rows with 1px
+ * dividers, small-caps section labels over a thin rule, 2dp corners at most, compact 16/14/12sp text, flat teal
+ * primary buttons. Screens build views in code through these.
  */
 final class Ui {
 
@@ -35,9 +36,11 @@ final class Ui {
     static final int TEAL_DARK = 0xFF15513F;
     static final int TEAL_TINT = 0xFFDDEFE8;
     static final int TEAL_LIGHT = 0xFF2B8A71;
-    static final int BG = 0xFFF2F4F3;
+    static final int BG = 0xFFFAFAFA;
     static final int CARD = 0xFFFFFFFF;
-    static final int BORDER = 0xFFE0E6E3;
+    static final int BORDER = 0xFFDDDDDD;
+    /** Holo-style section underline. */
+    static final int RULE = 0xFF9CC7BA;
     static final int TEXT = 0xFF1B2421;
     static final int TEXT2 = 0xFF5F6B66;
     static final int RED = 0xFFB3261E;
@@ -124,13 +127,9 @@ final class Ui {
         return new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[] {alpha << 24, 0});
     }
 
-    /** App bar: teal top-to-bottom gradient with a 1px light highlight at the top and a 1px dark bottom edge. */
+    /** App bar: flat teal with a 1px darker bottom edge. */
     static Drawable appBarBackground(Context c) {
-        int px = Math.max(1, dp(c, 1));
-        LayerDrawable l = new LayerDrawable(new Drawable[] {
-            new ColorDrawable(0xFF0F3D30), gradient(c, TEAL_LIGHT, TEAL, 0, 0), line(0x2EFFFFFF, px, true)});
-        l.setLayerInset(1, 0, 0, 0, px);
-        return l;
+        return new LayerDrawable(new Drawable[] {new ColorDrawable(TEAL), line(TEAL_DARK, Math.max(1, dp(c, 1)), false)});
     }
 
     /** Paints a {@code px}-high line at the top (or bottom) of its bounds and nothing else. */
@@ -203,71 +202,72 @@ final class Ui {
         return d;
     }
 
-    /**
-     * White card with Holo-style depth: three stacked translucent layers form a soft drop shadow that is stronger at
-     * the bottom; the card has a barely visible top-to-bottom gradient and a hairline border.
-     */
-    static Drawable cardBackground(Context c) {
-        int s1 = Math.max(1, dp(c, 1));
-        int s3 = dp(c, 3);
-        LayerDrawable layers = new LayerDrawable(new Drawable[] {
-            rounded(c, 0x0A000000, 0, 15), rounded(c, 0x10000000, 0, 14), rounded(c, 0x18000000, 0, 14),
-            gradient(c, CARD, 0xFFF7F9F8, BORDER, 14)});
-        layers.setLayerInset(0, 0, s1, 0, 0);
-        layers.setLayerInset(1, 0, s1, 0, s1);
-        layers.setLayerInset(2, s1, s1, s1, s1 + s1);
-        layers.setLayerInset(3, 0, 0, 0, s3);
-        return layers;
+    /** Flat list row: transparent, light grey when pressed, 1px divider at the bottom. */
+    static Drawable rowBackground(Context c) {
+        int px = Math.max(1, dp(c, 1));
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[] {android.R.attr.state_pressed},
+                new LayerDrawable(new Drawable[] {new ColorDrawable(0xFFE4E4E4), line(BORDER, px, false)}));
+        s.addState(new int[0], line(BORDER, px, false));
+        return s;
     }
 
+    /** One list row (was a floating card): flat, compact, divider below. */
     static LinearLayout cardContainer(Context c) {
-        LinearLayout card = vertical(c);
-        card.setBackgroundDrawable(cardBackground(c));
-        int p = dp(c, 16);
-        card.setPadding(p, dp(c, 12), p, dp(c, 17)); // +3dp for the shadow under the card
-        return card;
+        LinearLayout row = vertical(c);
+        row.setBackgroundDrawable(rowBackground(c));
+        row.setPadding(dp(c, 4), dp(c, 10), dp(c, 4), dp(c, 10));
+        return row;
     }
 
     /** Layout params of a top-level block in the content column (8dp gap). */
     static LinearLayout.LayoutParams blockParams(Context c) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.FILL_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(c, 10);
+        lp.bottomMargin = dp(c, 4);
         return lp;
     }
 
     static TextView text(Context c, CharSequence s) {
         TextView t = new TextView(c);
         t.setText(s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         t.setTextColor(TEXT);
-        t.setLineSpacing(0, 1.1f);
-        t.setPadding(0, dp(c, 3), 0, dp(c, 3));
+        t.setLineSpacing(0, 1.05f);
+        t.setPadding(0, dp(c, 2), 0, dp(c, 2));
         return t;
     }
 
     static TextView secondary(Context c, CharSequence s) {
         TextView t = text(c, s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         t.setTextColor(TEXT2);
         return t;
     }
 
     static TextView title(Context c, CharSequence s) {
         TextView t = text(c, s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
         return t;
     }
 
-    /** Section header: starts a new card in the content column. */
+    /** Section header, Holo style: small bold caps label in teal over a thin rule; starts a new section. */
     static TextView header(Context c, CharSequence s) {
-        TextView t = text(c, s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        TextView t = new TextView(c);
+        t.setText(s.toString().toUpperCase(java.util.Locale.getDefault()));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(TEAL);
-        t.setPadding(0, dp(c, 2), 0, dp(c, 6));
+        t.setBackgroundDrawable(line(RULE, Math.max(1, dp(c, 1)), false));
+        t.setPadding(dp(c, 4), dp(c, 14), dp(c, 4), dp(c, 4));
         t.setTag(SECTION);
+        return t;
+    }
+
+    /** Small grey caption (12sp). */
+    static TextView caption(Context c, CharSequence s) {
+        TextView t = secondary(c, s);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         return t;
     }
 
@@ -275,9 +275,10 @@ final class Ui {
     static TextView warning(Context c, CharSequence s) {
         TextView t = text(c, s);
         t.setTextColor(RED);
-        t.setBackgroundDrawable(rounded(c, RED_TINT, 0xFFF4C7C3, 12));
-        int p = dp(c, 14);
-        t.setPadding(p, dp(c, 12), p, dp(c, 12));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        t.setBackgroundDrawable(rounded(c, RED_TINT, 0xFFF4C7C3, 2));
+        int p = dp(c, 12);
+        t.setPadding(p, dp(c, 8), p, dp(c, 8));
         t.setTag(FREE);
         return t;
     }
@@ -285,59 +286,48 @@ final class Ui {
     static TextView mono(Context c, CharSequence s) {
         TextView t = text(c, s);
         t.setTypeface(Typeface.MONOSPACE);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         t.setTextColor(TEXT2);
         return t;
     }
 
-    /** Filled teal primary button with rounded corners; never all-caps. */
+    /** Flat teal primary button, 2dp corners, never all-caps. */
     static Button button(Context c, int label, View.OnClickListener l) {
         Button b = new Button(c);
         b.setText(label);
         b.setOnClickListener(l);
         b.setTransformationMethod(null);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         b.setTextColor(0xFFFFFFFF);
-        b.setBackgroundDrawable(raised(c, TEAL_LIGHT, TEAL, TEAL_DARK, 0xFF0F3D30, 0x40FFFFFF, 0));
-        int p = dp(c, 16);
-        b.setPadding(p, dp(c, 11), p, dp(c, 11));
-        b.setMinHeight(dp(c, 44));
+        b.setBackgroundDrawable(flat(c, TEAL, TEAL_DARK, 0));
+        pad(b);
         return b;
+    }
+
+    private static void pad(Button b) {
+        Context c = b.getContext();
+        // setBackgroundDrawable() replaces the padding with the drawable's; always set it after the background.
+        b.setPadding(dp(c, 12), dp(c, 8), dp(c, 12), dp(c, 8));
+        b.setMinHeight(dp(c, 40));
+        b.setMinimumHeight(dp(c, 40));
     }
 
     /** Outlined secondary button. */
     static Button secondaryButton(Context c, int label, View.OnClickListener l) {
         Button b = button(c, label, l);
         b.setTextColor(TEAL);
-        b.setBackgroundDrawable(raised(c, CARD, 0xFFEFF4F2, TEAL_TINT, 0xFFB9D6CC, 0xFFFFFFFF, 0xFFC9DFD7));
-        // setBackgroundDrawable() replaced the padding set in button(); restore it.
-        int p = dp(c, 16);
-        b.setPadding(p, dp(c, 11), p, dp(c, 11));
+        b.setBackgroundDrawable(flat(c, CARD, 0xFFE4E4E4, 0xFFC8C8C8));
+        pad(b);
         return b;
     }
 
-    /**
-     * Holo-like raised button: gradient body with a light 1px top highlight on a darker 2dp bottom edge; pressed =
-     * flat darker body pushed down onto the edge; focused = teal outline; disabled = flat grey.
-     */
-    static StateListDrawable raised(Context c, int top, int bottom, int pressed, int edge, int highlight, int stroke) {
-        int r = 12;
-        int e = Math.max(2, dp(c, 2));
-        int px = Math.max(1, dp(c, 1));
-        LayerDrawable normal = new LayerDrawable(new Drawable[] {
-            rounded(c, edge, 0, r), gradient(c, top, bottom, stroke, r), line(highlight, px, true)});
-        normal.setLayerInset(1, 0, 0, 0, e);
-        normal.setLayerInset(2, dp(c, 8), px, dp(c, 8), 0);
-        LayerDrawable down = new LayerDrawable(new Drawable[] {gradient(c, pressed, pressed, stroke, r)});
-        down.setLayerInset(0, 0, e, 0, 0);
-        LayerDrawable focused = new LayerDrawable(new Drawable[] {
-            rounded(c, edge, 0, r), gradient(c, top, bottom, TEAL, r)});
-        focused.setLayerInset(1, 0, 0, 0, e);
+    /** Flat button body: fill, pressed fill, optional 1px border, focused = teal border, disabled = grey. */
+    static StateListDrawable flat(Context c, int fill, int pressed, int stroke) {
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[] {android.R.attr.state_pressed}, down);
-        s.addState(new int[] {-android.R.attr.state_enabled}, rounded(c, 0xFFD5DBD8, 0, r));
-        s.addState(new int[] {android.R.attr.state_focused}, focused);
-        s.addState(new int[0], normal);
+        s.addState(new int[] {android.R.attr.state_pressed}, rounded(c, pressed, stroke, 2));
+        s.addState(new int[] {-android.R.attr.state_enabled}, rounded(c, 0xFFD8D8D8, 0, 2));
+        s.addState(new int[] {android.R.attr.state_focused}, rounded(c, pressed, TEAL, 2));
+        s.addState(new int[0], rounded(c, fill, stroke, 2));
         return s;
     }
 
@@ -345,7 +335,24 @@ final class Ui {
     static Button destructive(Button b) {
         Context c = b.getContext();
         b.setTextColor(RED);
-        b.setBackgroundDrawable(raised(c, CARD, 0xFFFFF5F4, RED_TINT, 0xFFE7B5B0, 0xFFFFFFFF, 0xFFF0C4C0));
+        b.setBackgroundDrawable(flat(c, CARD, RED_TINT, 0xFFE0B4B0));
+        pad(b);
+        return b;
+    }
+
+    /** Borderless text button (Holo "link"), e.g. "Details". */
+    static Button link(Context c, int label, View.OnClickListener l) {
+        Button b = new Button(c);
+        b.setText(label);
+        b.setOnClickListener(l);
+        b.setTransformationMethod(null);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        b.setTextColor(TEAL);
+        b.setBackgroundDrawable(pressable(c, 0x00000000, 0xFFE4E4E4, 0, 2));
+        b.setPadding(dp(c, 4), dp(c, 6), dp(c, 4), dp(c, 6));
+        b.setMinHeight(dp(c, 36));
+        b.setMinimumHeight(dp(c, 36));
+        b.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
         return b;
     }
 
@@ -362,10 +369,9 @@ final class Ui {
         TextView t = new TextView(c);
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(fg);
-        t.setBackgroundDrawable(rounded(c, bg, 0, 10));
-        t.setPadding(dp(c, 9), dp(c, 2), dp(c, 9), dp(c, 3));
+        t.setBackgroundDrawable(rounded(c, bg, 0, 2));
+        t.setPadding(dp(c, 6), dp(c, 1), dp(c, 6), dp(c, 1));
         return t;
     }
 

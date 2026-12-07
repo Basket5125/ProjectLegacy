@@ -7,8 +7,8 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 
 /**
- * Content column that groups whatever a screen adds into white cards: a section header starts a new card, other
- * views go into the current card. Views tagged {@link Ui#FREE} (banners, ready-made cards) are added as they are.
+ * Content column that groups whatever a screen adds into flat sections: a section header starts a new section, other
+ * views go into the current section. Views tagged {@link Ui#FREE} (banners, ready-made cards) are added as they are.
  * Screens keep calling {@code content.addView(...)} and get the card layout for free.
  */
 final class CardColumn extends LinearLayout {
@@ -29,7 +29,7 @@ final class CardColumn extends LinearLayout {
             return;
         }
         if (tag == Ui.SECTION || card == null) {
-            card = Ui.cardContainer(getContext());
+            card = Ui.vertical(getContext());
             card.setTag(Ui.FREE);
             super.addView(card, -1, Ui.blockParams(getContext()));
         }

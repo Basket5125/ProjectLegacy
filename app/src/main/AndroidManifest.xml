@@ -41,20 +41,25 @@
             android:name=".BrowseActivity"
             android:windowSoftInputMode="stateHidden" />
 
-        <!-- Install from file (prompt §4.4). Old Android matches pathPattern non-greedily and only when a
-             host is given, so several depths of dots in the file name are listed explicitly. -->
+        <!-- Install from file (prompt §4.4). File managers show this activity's icon for .ple files and open it on
+             tap. Old Android matches pathPattern non-greedily and only when a host is given, so several depths of dots
+             in the file name are listed explicitly. Generic MIME types (octet-stream, zip, */*) only together with the
+             .ple path patterns, so PLE never claims other files; our own MIME types match without a path. Content
+             URIs are read through ContentResolver (InstallActivity.copy). -->
         <activity
             android:name=".InstallActivity"
+            android:icon="@drawable/ic_launcher"
             android:launchMode="singleTask"
             android:configChanges="orientation|keyboardHidden|screenSize"
             android:exported="true">
-            <intent-filter>
+            <intent-filter android:icon="@drawable/ic_launcher">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <data android:mimeType="application/vnd.ple" />
                 <data android:mimeType="application/vnd.ple.tweak" />
             </intent-filter>
-            <intent-filter>
+            <intent-filter android:icon="@drawable/ic_launcher">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
@@ -65,8 +70,23 @@
                 <data android:pathPattern=".*\\..*\\.ple" />
                 <data android:pathPattern=".*\\..*\\..*\\.ple" />
                 <data android:pathPattern=".*\\..*\\..*\\..*\\.ple" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.ple" />
             </intent-filter>
-            <intent-filter>
+            <intent-filter android:icon="@drawable/ic_launcher">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.ple" />
+                <data android:pathPattern=".*\\..*\\.ple" />
+                <data android:pathPattern=".*\\..*\\..*\\.ple" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.ple" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.ple" />
+            </intent-filter>
+            <intent-filter android:icon="@drawable/ic_launcher">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
@@ -77,7 +97,24 @@
                 <data android:pathPattern=".*\\.ple" />
                 <data android:pathPattern=".*\\..*\\.ple" />
                 <data android:pathPattern=".*\\..*\\..*\\.ple" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.ple" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.ple" />
+            </intent-filter>
+            <intent-filter android:icon="@drawable/ic_launcher">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="application/zip" />
+                <data android:pathPattern=".*\\.ple" />
+                <data android:pathPattern=".*\\..*\\.ple" />
+                <data android:pathPattern=".*\\..*\\..*\\.ple" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.ple" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.ple" />
             </intent-filter>
         </activity>
+        <activity android:name=".LogActivity" />
     </application>
 </manifest>
