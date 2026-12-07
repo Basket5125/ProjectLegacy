@@ -1,0 +1,50 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.allegro",
+  "name": "Allegro Revival",
+  "version": "0.1.0",
+  "author": {
+    "name": "PLE"
+  },
+  "description": "Brings the old Allegro app (4.0.1, 2015) back for browsing. Its server api.natelefon.pl is gone; the tweak answers the app's calls itself and takes categories, search results (with paging and sorting), offers and seller ratings from Allegro's public API on api.allegro.pl. Needs your own free Allegro developer application: register one at apps.developer.allegro.pl and paste its Client ID and Client Secret in the tweak settings. Pictures come from a.allegroimg.com through the tweak. Not supported: signing in, buying, bidding, watching, deals and the full offer description (the offer shows a link to allegro.pl).",
+  "sdkVersion": 1,
+  "android": {
+    "minSdk": 9
+  },
+  "targets": [
+    {
+      "package": "pl.allegro"
+    }
+  ],
+  "intercept": [
+    {
+      "host": "api.natelefon.pl",
+      "schemes": [
+        "http",
+        "https"
+      ],
+      "paths": [
+        "/"
+      ],
+      "mode": "handle"
+    }
+  ],
+  "entryPoint": "net.ple.tweaks.allegro.AllegroTweak",
+  "requires": [
+    "ca_trust"
+  ],
+  "settings": [
+    {
+      "key": "client_id",
+      "type": "string",
+      "label": "Client ID",
+      "description": "Client ID of your application from apps.developer.allegro.pl (type: no access to the browser / device flow is fine)."
+    },
+    {
+      "key": "client_secret",
+      "type": "secret",
+      "label": "Client Secret",
+      "description": "Client Secret of the same application. Treat it like a password."
+    }
+  ]
+}
