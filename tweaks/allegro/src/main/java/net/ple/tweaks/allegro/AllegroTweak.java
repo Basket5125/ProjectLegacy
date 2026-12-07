@@ -98,6 +98,7 @@ public final class AllegroTweak extends AbstractTweak {
             return image(ctx, path.substring(Translate.IMG_PREFIX.length()));
         }
         String p = strip(path);
+        ctx.log().info("app: " + method + " " + path);
         if (p.startsWith("oauth/token")) {
             return Response.json(200, Translate.token());
         }
