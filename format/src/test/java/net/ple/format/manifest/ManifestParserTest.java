@@ -48,6 +48,17 @@ class ManifestParserTest {
         assertTrue(m.depends().isEmpty() && m.conflicts().isEmpty() && m.settings().isEmpty());
     }
 
+    @Test
+    void emptyInterceptOnlyWithInterceptAllTls() {
+        String empty = MINIMAL.replace("{\"host\":\"api.legacy-demo.invalid\"}", "");
+        Manifest m = parseOk(empty.replace("\"sdkVersion\":1,",
+                "\"sdkVersion\":1,\"requires\":[\"ca_trust\",\"intercept_all_tls\"],"));
+        assertTrue(m.intercept().isEmpty());
+        assertTrue(m.requires().contains("intercept_all_tls"));
+        ManifestParseResult r = ManifestParser.parse(empty.getBytes(StandardCharsets.UTF_8));
+        assertTrue(r.issues().toString().contains("must not be empty"));
+    }
+
     private static void assertSame(Object expected, Object actual) {
         org.junit.jupiter.api.Assertions.assertSame(expected, actual);
     }

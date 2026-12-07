@@ -197,7 +197,9 @@ public final class InstallActivity extends BaseActivity {
     }
 
     private void changes(Model.TweakInfo t) {
-        if (t.intercepts.isEmpty()) {
+        if (t.allTraffic) {
+            content.addView(Ui.warning(this, getString(R.string.all_traffic_warning)));
+        } else if (t.intercepts.isEmpty()) {
             content.addView(Ui.text(this, getString(R.string.install_no_intercepts)));
         } else {
             content.addView(Ui.text(this, getString(R.string.install_intercepts_intro)));
