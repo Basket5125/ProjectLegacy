@@ -1224,7 +1224,8 @@ public class ChannelEndpoint implements Endpoint {
     }
 
     private static final java.util.regex.Pattern VIDEO_COUNT = java.util.regex.Pattern.compile(
-            "([0-9][0-9,.]*)\\s*(?:videos?|episodes?|lessons?)", java.util.regex.Pattern.CASE_INSENSITIVE);
+            "([0-9][0-9,.\\u00A0 ]*)\\s*(?:videos?|episodes?|lessons?|film(?:y|\u00F3w|ow)?|odcink(?:i|\u00F3w|ow)|odcinek|wideo|materia\u0142(?:y|\u00F3w)?|v\u00EDdeos?|Videos?)",
+            java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
 
     /** Collects classic playlist renderers and the current lockupViewModel playlist cards. */
     private static void collectPlaylists(Object node, List<PlaylistSummary> result) {
