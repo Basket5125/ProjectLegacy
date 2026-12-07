@@ -135,6 +135,23 @@ class RepoIndexTest {
     }
 
     @Test
+    void writesAndParsesDescriptionAndIcons() {
+        byte[] m1 = utf8(manifest("net.ple.a", "1.0.0", ""));
+        RepoEntry e1 = new RepoEntry(ManifestParser.parse(m1).manifest(), "a.ple", 7, SHA, "icons/a.png", SHA);
+        byte[] out = RepoIndex.write("Demo", "Demo tweaks", 1796385600000L, Arrays.asList(e1), Arrays.asList(m1));
+        RepoIndexParseResult r = RepoIndex.parse(out);
+        assertTrue(r.issues().isEmpty(), codes(r)::toString);
+        assertEquals("Demo tweaks", r.index().description());
+        assertEquals("icons/a.png", r.index().entries().get(0).iconUrl());
+        assertEquals(SHA, r.index().entries().get(0).iconSha256());
+
+        String bad = new String(out, StandardCharsets.UTF_8).replace("\"icons/a.png\"", "\"../a.png\"");
+        RepoIndexParseResult r2 = RepoIndex.parse(utf8(bad));
+        assertFalse(r2.hasErrors(), codes(r2)::toString);
+        assertNull(r2.index().entries().get(0).iconUrl());
+    }
+
+    @Test
     void matchesPackageDetectsDrift() {
         Manifest indexed = ManifestParser.parse(utf8(manifest("net.ple.a", "1.0.0",
                 ",\"depends\":[{\"id\":\"net.ple.lib\",\"version\":\">=1.0.0\"}]"))).manifest();

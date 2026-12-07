@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.hello-legacy",
   "name": "Hello Legacy",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": { "name": "PLE", "contact": "https://example.invalid/ple" },
   "description": "Example tweak: answers GET https://api.legacy-demo.invalid/v1/hello for the E2E test app.",
   "sdkVersion": 1,

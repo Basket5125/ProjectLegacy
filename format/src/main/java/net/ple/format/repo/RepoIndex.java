@@ -35,22 +35,36 @@ public final class RepoIndex {
     public static final long MAX_PACKAGE_BYTES = 64L * 1024 * 1024;
     static final int MAX_NAME_CHARS = 128;
     static final int MAX_URL_CHARS = 2048;
+    static final int MAX_DESCRIPTION_CHARS = 1024;
+    /** Spec §7.1: list icons are small PNGs. */
+    public static final int MAX_ICON_BYTES = 64 * 1024;
     /** Manifest depth (32) plus the index levels above it. */
     private static final int MAX_DEPTH = 40;
     private static final int MAX_STRING_CHARS = 64 * 1024;
 
     private final String name;
+    private final String description;
     private final long generatedMillis;
     private final List<RepoEntry> entries;
 
     public RepoIndex(String name, long generatedMillis, List<RepoEntry> entries) {
+        this(name, null, generatedMillis, entries);
+    }
+
+    public RepoIndex(String name, String description, long generatedMillis, List<RepoEntry> entries) {
         this.name = name;
+        this.description = description;
         this.generatedMillis = generatedMillis;
         this.entries = Collections.unmodifiableList(new ArrayList<RepoEntry>(entries));
     }
 
     public String name() {
         return name;
+    }
+
+    /** Optional repository description, or null. */
+    public String description() {
+        return description;
     }
 
     public long generatedMillis() {
@@ -85,7 +99,7 @@ public final class RepoIndex {
         JsonNode.Obj root = (JsonNode.Obj) tree.root();
         for (String key : root.members().keySet()) {
             if (!key.equals("formatVersion") && !key.equals("name") && !key.equals("generated")
-                    && !key.equals("packages")) {
+                    && !key.equals("packages") && !key.equals("description")) {
                 issues.add(Issue.warning("$." + key, RepoCodes.UNKNOWN_FIELD, "unknown field '" + key + "'"));
             }
         }
@@ -98,6 +112,16 @@ public final class RepoIndex {
         if (name != null && (name.length() == 0 || name.length() > MAX_NAME_CHARS || hasControl(name))) {
             issues.add(Issue.error("$.name", RepoCodes.INVALID_NAME,
                     "name must be 1-" + MAX_NAME_CHARS + " characters without control characters"));
+        }
+        String description = null;
+        JsonNode d = root.get("description");
+        if (d != null) {
+            if (d instanceof JsonNode.Str && ((JsonNode.Str) d).value().length() <= MAX_DESCRIPTION_CHARS) {
+                description = ((JsonNode.Str) d).value();
+            } else {
+                issues.add(Issue.warning("$.description", RepoCodes.INVALID_TYPE,
+                        "description must be a string of at most " + MAX_DESCRIPTION_CHARS + " characters; ignored"));
+            }
         }
         long generated = 0;
         String date = string(root, "$", "generated", issues);
@@ -142,7 +166,7 @@ public final class RepoIndex {
         for (Issue issue : issues) {
             errors |= issue.isError();
         }
-        return new RepoIndexParseResult(errors ? null : new RepoIndex(name, generated, entries), issues);
+        return new RepoIndexParseResult(errors ? null : new RepoIndex(name, description, generated, entries), issues);
     }
 
     private static RepoEntry entry(JsonNode node, String path, List<Issue> issues) {
@@ -153,7 +177,8 @@ public final class RepoIndex {
         JsonNode.Obj o = (JsonNode.Obj) node;
         int before = issues.size();
         for (String key : o.members().keySet()) {
-            if (!key.equals("manifest") && !key.equals("url") && !key.equals("size") && !key.equals("sha256")) {
+            if (!key.equals("manifest") && !key.equals("url") && !key.equals("size") && !key.equals("sha256")
+                    && !key.equals("icon") && !key.equals("iconSha256")) {
                 issues.add(Issue.warning(path + "." + key, RepoCodes.UNKNOWN_FIELD, "unknown field '" + key + "'"));
             }
         }
@@ -192,7 +217,22 @@ public final class RepoIndex {
                 return null;
             }
         }
-        return new RepoEntry(manifest, url, size, sha);
+        // Optional list icon: cosmetic, so a bad one is a warning and the icon is dropped.
+        String icon = null;
+        String iconSha = null;
+        JsonNode in = o.get("icon");
+        JsonNode is = o.get("iconSha256");
+        if (in != null || is != null) {
+            if (in instanceof JsonNode.Str && isValidUrl(((JsonNode.Str) in).value()) && is instanceof JsonNode.Str
+                    && Hex.isLowerHex(((JsonNode.Str) is).value(), 64)) {
+                icon = ((JsonNode.Str) in).value();
+                iconSha = ((JsonNode.Str) is).value();
+            } else {
+                issues.add(Issue.warning(path + ".icon", RepoCodes.INVALID_URL,
+                        "icon needs a valid url and a 64 lower-case hex iconSha256; ignored"));
+            }
+        }
+        return new RepoEntry(manifest, url, size, sha, icon, iconSha);
     }
 
     private static String string(JsonNode.Obj o, String path, String name, List<Issue> issues) {
@@ -293,6 +333,12 @@ public final class RepoIndex {
      * @throws IllegalArgumentException if a manifest is not a valid JSON object or the lists differ in size
      */
     public static byte[] write(String name, long generatedMillis, List<RepoEntry> entries, List<byte[]> manifestJson) {
+        return write(name, null, generatedMillis, entries, manifestJson);
+    }
+
+    /** As {@link #write(String, long, List, List)}, with an optional repository description (null to omit). */
+    public static byte[] write(String name, String description, long generatedMillis, List<RepoEntry> entries,
+            List<byte[]> manifestJson) {
         if (entries.size() != manifestJson.size()) {
             throw new IllegalArgumentException("entries and manifestJson differ in size");
         }
@@ -317,6 +363,9 @@ public final class RepoIndex {
             w.beginObject();
             w.name("formatVersion").value(FORMAT_VERSION);
             w.name("name").value(name);
+            if (description != null) {
+                w.name("description").value(description);
+            }
             w.name("generated").value(utcFormat().format(new Date(generatedMillis)));
             w.name("packages").beginArray();
             for (int i : order) {
@@ -330,6 +379,10 @@ public final class RepoIndex {
                 w.name("url").value(e.url());
                 w.name("size").value(e.size());
                 w.name("sha256").value(e.sha256());
+                if (e.iconUrl() != null) {
+                    w.name("icon").value(e.iconUrl());
+                    w.name("iconSha256").value(e.iconSha256());
+                }
                 w.endObject();
             }
             w.endArray();
