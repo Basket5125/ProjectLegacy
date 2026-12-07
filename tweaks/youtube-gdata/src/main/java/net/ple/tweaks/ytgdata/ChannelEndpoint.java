@@ -744,7 +744,9 @@ public class ChannelEndpoint implements Endpoint {
                 .append("/feeds/api/users/").append(safeId).append("</uri></author>");
         appendFeedLink(xml, safeUrl, user, "contacts", "user.contacts", "0", true);
         appendFeedLink(xml, safeUrl, user, "inbox", "user.inbox", "", false);
-        appendFeedLink(xml, safeUrl, user, "favorites", "user.favorites", "", false);
+        // YouTube 2.3.4 parses countHint of the favorites link as an int (real GData sent it) and
+        // crashes on a missing one when the channel page opens.
+        appendFeedLink(xml, safeUrl, user, "favorites", "user.favorites", "0", true);
         appendFeedLink(xml, safeUrl, user, "playlists", "user.playlists", "", false);
         appendFeedLink(xml, safeUrl, user, "subscriptions", "user.subscriptions", "0", true);
         appendFeedLink(xml, safeUrl, user, "uploads", "user.uploads", numericCount(info.uploads), true);
@@ -768,7 +770,11 @@ public class ChannelEndpoint implements Endpoint {
                 .append("<yt:channelStatistics subscriberCount='").append(subscribers)
                 .append("' viewCount='").append(views).append("'/>");
         if (!info.avatar.isEmpty()) xml.append("<media:thumbnail url='").append(XmlUtil.escape(info.avatar)).append("'/>");
-        xml.append("<yt:username display='").append(safeName).append("'>").append(safeId)
+        // YouTube 2.3.4 shows the text of yt:username as the channel's title (the proxy wrote the
+        // id there). The display name is written instead and resolved back by ChannelNames when
+        // the app builds /feeds/api/users/<name> links from it.
+        String username = own || info.name.isEmpty() ? id : ChannelNames.credit(info.name, id);
+        xml.append("<yt:username display='").append(safeName).append("'>").append(XmlUtil.escape(username))
                 .append("</yt:username></entry>");
         return xml.toString();
     }

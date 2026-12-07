@@ -189,7 +189,10 @@ class ChannelRoutesTest {
         assertEquals("KSIĄŻULO & Co", entry.getElementsByTagNameNS(ATOM, "title").item(0).getTextContent());
         Element username = (Element) entry.getElementsByTagNameNS(YT, "username").item(0);
         assertEquals("KSIĄŻULO & Co", username.getAttribute("display"));
-        assertEquals(info.id, username.getTextContent());
+        // 2.3.4 shows this text as the channel title: the name, resolvable back to the id.
+        assertEquals("KSIĄŻULO & Co", username.getTextContent());
+        assertEquals(info.id, ChannelNames.idFor(username.getTextContent()));
+        assertEquals(info.id, entry.getElementsByTagNameNS(YT, "channelId").item(0).getTextContent());
         Element stats = (Element) entry.getElementsByTagNameNS(YT, "statistics").item(0);
         assertEquals("1200000", stats.getAttribute("subscriberCount"));
         assertEquals("123456789", stats.getAttribute("viewCount"));
@@ -197,7 +200,12 @@ class ChannelRoutesTest {
         NodeList feedLinks = entry.getElementsByTagNameNS(GD, "feedLink");
         for (int i = 0; i < feedLinks.getLength(); i++) {
             Element l = (Element) feedLinks.item(i);
-            links.put(l.getAttribute("rel").replace(YT + "#", ""), l.getAttribute("href"));
+            String rel = l.getAttribute("rel").replace(YT + "#", "");
+            links.put(rel, l.getAttribute("href"));
+            if (rel.equals("user.favorites") || rel.equals("user.uploads")) {
+                // YouTube 2.3.4 parses these as ints and crashes on a missing attribute.
+                assertTrue(l.getAttribute("countHint").matches("[0-9]+"), rel);
+            }
             assertTrue(l.getAttribute("href").startsWith("http://gdata.youtube.com/feeds/api/"), l.getAttribute("href"));
         }
         assertEquals("http://gdata.youtube.com/feeds/api/users/" + info.id + "/uploads", links.get("user.uploads"));
