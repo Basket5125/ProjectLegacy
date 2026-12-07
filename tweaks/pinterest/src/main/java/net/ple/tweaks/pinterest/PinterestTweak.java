@@ -5,7 +5,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import net.ple.sdk.AbstractTweak;
 import net.ple.sdk.Handler;
 import net.ple.sdk.Request;
@@ -17,12 +16,14 @@ import net.ple.sdk.UpstreamResponse;
 /**
  * Pinterest 3.x (2014) revival. The app talks to {@code https://api.pinterest.com/v3/}, which still serves the same
  * API and JSON shapes (the app asks for its fields with {@code fields=}). What broke: the old phone's TLS, the
- * signature today's server wants on token-less calls, and https image links. The tweak forwards every /v3/ call to
- * api.pinterest.com (and nowhere else) with a fresh signature, rewrites image links to http, and adds guest mode
- * ({@link Guest}). Credentials pass through to Pinterest and are never logged: the log shows method and path only.
+ * signature today's server wants on token-less calls, the {@code batch/} answer keys, and https image links. The
+ * tweak forwards every /v3/ call to api.pinterest.com (and nowhere else) with a fresh signature, runs batches
+ * itself, rewrites image links to http, and adds guest mode ({@link Guest}). Credentials pass through to Pinterest
+ * and are never logged: the log shows method and path only.
  */
 public final class PinterestTweak extends AbstractTweak {
     static final String HOST = "api.pinterest.com";
+    static final String STATUS_HOST = "passets-cdn.pinterest.com";
     private static final int MAX_BODY = 4 * 1024 * 1024;
     private static final int MAX_DEPTH = 8;
 
@@ -51,119 +52,146 @@ public final class PinterestTweak extends AbstractTweak {
                 return login(ctx, request);
             }
         });
+        // The app's update check: today's file sets min_version far above 3.x, which shows an "update now" banner
+        // leading to a Play Store build that no longer runs on these phones. Answer "no update".
+        ctx.router().get(STATUS_HOST, "/status/android_status.json", new Handler() {
+            @Override
+            public Response handle(Request request) {
+                return Response.json(200, "{\"latest_version\":{},\"min_version\":{},\"bad_version\":[]}");
+            }
+        });
         ctx.log().info("pinterest routes registered");
     }
 
     private Response login(TweakContext ctx, Request request) throws IOException {
         byte[] body = readBody(request);
-        List<String[]> form = isForm(request.header("Content-Type")) ? Signer.parseForm(new String(body, "UTF-8"))
-                : new ArrayList<String[]>();
+        List<String[]> form = Call.isForm(request.header("Content-Type"))
+                ? Signer.parseForm(new String(body, "UTF-8")) : new ArrayList<String[]>();
         if (Guest.isGuestLogin(Signer.param(form, "username_or_email"))) {
             ctx.log().info("login: guest mode");
-            return json(200, Guest.loginResponse());
+            return Response.json(200, Guest.loginResponse());
         }
         String token = ctx.settings().isSet("access_token") ? ctx.settings().getString("access_token") : null;
         if (token != null && token.trim().length() > 0) {
             ctx.log().info("login: using the access token from the tweak settings");
-            return json(200, ApiJson.success(ApiJson.object("access_token", token.trim())));
+            return Response.json(200, ApiJson.success(ApiJson.object("access_token", token.trim())));
         }
         ctx.log().info("login: forwarding to Pinterest");
-        return send(ctx, request, "login/", body, false);
+        return toResponse(send(ctx, Call.from(request, "login/", body)));
     }
 
     private Response forward(TweakContext ctx, Request request) throws IOException {
-        String path = request.path().substring("/v3/".length());
         String method = request.method();
-        boolean guest = Guest.isGuest(request.header("Authorization"));
-        if (guest) {
-            if (!"GET".equals(method)) {
-                readBody(request);
-                if (Guest.isUserAction(method, path)) {
-                    ctx.log().info("guest: refused " + method + " /v3/" + path);
-                    return json(400, Guest.actionRefused());
+        Call call = Call.from(request, request.path().substring("/v3/".length()),
+                "GET".equals(method) || "DELETE".equals(method) ? null : readBody(request));
+        if (call.path.equals("batch/") && "POST".equals(method)) {
+            return batch(ctx, call);
+        }
+        return toResponse(dispatch(ctx, call));
+    }
+
+    /**
+     * {@code batch/}: today's server keys the answers {@code GET:/v3/x/} where the 2014 app reads {@code GET:v3/x/},
+     * and a batch would bypass guest handling, so the tweak runs the sub-requests itself (in parallel) and answers
+     * under both keys.
+     */
+    private Response batch(final TweakContext ctx, Call call) {
+        final List<Batch.Item> items = Batch.parse(Signer.param(call.form, "requests"));
+        final String[] answers = new String[items.size()];
+        List<Thread> threads = new ArrayList<Thread>();
+        for (int i = 0; i < items.size(); i++) {
+            final int n = i;
+            final Call sub = call.sub(items.get(i));
+            Thread t = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        answers[n] = dispatch(ctx, sub).text;
+                    } catch (Exception e) {
+                        ctx.log().warn("batch item " + sub.method + " /v3/" + sub.path + " failed", e);
+                    }
                 }
-                return json(200, ApiJson.success(null));
-            }
-            String answer = Guest.answerGet(path);
-            if (answer != null) {
-                return json(200, answer);
-            }
-            String mapped = Guest.mapGet(path, ctx.settings().getString("guest_feed"));
-            if (mapped != null) {
-                path = mapped;
+            }, "ple-pinterest-batch");
+            threads.add(t);
+            t.start();
+        }
+        long deadline = System.currentTimeMillis() + 60000;
+        for (Thread t : threads) {
+            try {
+                t.join(Math.max(1, deadline - System.currentTimeMillis()));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
             }
         }
-        return send(ctx, request, path, "GET".equals(method) || "DELETE".equals(method) ? null : readBody(request),
-                guest);
+        if (items.isEmpty()) {
+            ctx.log().warn("batch without readable requests (" + call.contentType + ", "
+                    + (call.body == null ? 0 : call.body.length) + " bytes)");
+        }
+        return Response.json(200, Batch.answer(items, answers));
+    }
+
+    /** Guest handling, then forwarding. */
+    Call.Result dispatch(TweakContext ctx, Call call) throws IOException {
+        if (call.guest) {
+            if (!"GET".equals(call.method)) {
+                if (Guest.isUserAction(call.method, call.path)) {
+                    ctx.log().info("guest: refused " + call.method + " /v3/" + call.path);
+                    return Call.Result.json(400, Guest.actionRefused());
+                }
+                return Call.Result.json(200, ApiJson.success(null));
+            }
+            String answer = Guest.answerGet(call.path);
+            if (answer != null) {
+                return Call.Result.json(200, answer);
+            }
+            String mapped = Guest.mapGet(call.path, ctx.settings().getString("guest_feed"));
+            if (mapped != null) {
+                call = call.withPath(mapped);
+            }
+        }
+        return send(ctx, call);
     }
 
     /** Forwards to https://api.pinterest.com/v3/{path} with the app's query, re-signed, and adapts the answer. */
-    private Response send(TweakContext ctx, Request request, String path, byte[] body, boolean guest)
-            throws IOException {
-        String method = request.method();
-        String contentType = request.header("Content-Type");
-        List<String[]> query = new ArrayList<String[]>();
-        for (String[] q : Signer.parseForm(request.rawQuery())) {
-            if (!Signer.isSignatureParam(q[0])) {
-                query.add(q);
-            }
-        }
-        List<String[]> form = body != null && isForm(contentType) ? Signer.parseForm(new String(body, "UTF-8"))
-                : new ArrayList<String[]>();
-        for (int i = form.size() - 1; i >= 0; i--) {
-            if (Signer.isSignatureParam(form.get(i)[0])) {
-                form.remove(i);
-            }
-        }
-        String url = Signer.signedUrl(method, "https://" + HOST + "/v3/" + path, query, form,
+    private Call.Result send(TweakContext ctx, Call call) throws IOException {
+        String url = Signer.signedUrl(call.method, "https://" + HOST + "/v3/" + call.path, call.query, call.form,
                 System.currentTimeMillis() / 1000);
-        UpstreamRequest up = UpstreamRequest.of(method, url);
-        copy(request, up, "User-Agent");
-        copy(request, up, "Accept-Language");
-        copy(request, up, "X-Pinterest-InstallId");
-        if (!guest) {
-            copy(request, up, "Authorization");
+        UpstreamRequest up = UpstreamRequest.of(call.method, url);
+        for (String[] h : call.headers) {
+            if (!(call.guest && h[0].equals("Authorization"))) {
+                up.header(h[0], h[1]);
+            }
         }
-        if (body != null) {
-            up.body(contentType != null ? contentType : "application/x-www-form-urlencoded", body);
+        if (call.body != null) {
+            up.body(call.contentType != null ? call.contentType : "application/x-www-form-urlencoded", call.body);
         }
         UpstreamResponse res = ctx.upstream().execute(up);
         try {
             int status = res.statusCode();
             String text = res.bodyAsString();
             int code = ApiJson.code(text);
-            ctx.log().info(method + " /v3/" + path + (guest ? " (guest)" : "") + " -> " + status + " code " + code);
-            if (guest && Guest.isAuthFailure(code)) {
+            ctx.log().info(call.method + " /v3/" + call.path + (call.guest ? " (guest)" : "") + " -> " + status
+                    + " code " + code);
+            if (call.guest && Guest.isAuthFailure(code)) {
                 // Never hand a guest the codes that sign the app out: an empty list reads as "nothing here".
-                return json(200, ApiJson.emptyList());
+                return Call.Result.json(200, ApiJson.emptyList());
             }
-            if (path.equals("login/") && status >= 400) {
+            if (call.path.equals("login/") && status >= 400) {
                 text = ApiJson.withLoginHint(text);
             }
             if (ctx.settings().getBoolean("images_http")) {
                 text = ApiJson.imagesToHttp(text);
             }
             String type = res.header("Content-Type");
-            return Response.bytes(status, type != null ? type : "application/json; charset=utf-8",
-                    text.getBytes("UTF-8"));
+            return new Call.Result(status, type != null ? type : "application/json; charset=utf-8", text);
         } finally {
             res.close();
         }
     }
 
-    private static void copy(Request from, UpstreamRequest to, String header) {
-        String v = from.header(header);
-        if (v != null && v.length() > 0) {
-            to.header(header, v);
-        }
-    }
-
-    private static boolean isForm(String contentType) {
-        return contentType != null && contentType.toLowerCase(Locale.US).startsWith("application/x-www-form-urlencoded");
-    }
-
-    private static Response json(int status, String body) {
-        return Response.json(status, body);
+    private static Response toResponse(Call.Result r) throws IOException {
+        return Response.bytes(r.status, r.contentType, r.text.getBytes("UTF-8"));
     }
 
     private static byte[] readBody(Request request) throws IOException {

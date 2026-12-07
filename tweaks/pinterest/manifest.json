@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "id": "net.ple.pinterest",
   "name": "Pinterest Revival",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "author": {
     "name": "PLE"
   },
-  "description": "Brings the old Pinterest app (3.x, 2014) back. Its v3 API on api.pinterest.com still exists, but the old phone cannot reach it reliably and most calls now need the request signature today's app adds. The tweak forwards every /v3/ call to Pinterest's own server with that signature, rewrites image links to plain-HTTP pinimg.com, and adds a guest mode: sign in with the user name 'guest' (any password) to browse without an account. Signing in with a real account is passed to Pinterest unchanged.",
+  "description": "Brings the old Pinterest app (3.x, 2014) back. Its v3 API on api.pinterest.com still exists, but the old phone cannot reach it reliably and most calls now need the request signature today's app adds. The tweak forwards every /v3/ call to Pinterest's own server with that signature, rewrites image links to plain-HTTP pinimg.com, answers the app's update check with 'no update' (the Play Store has no build for it), and adds a guest mode: sign in with the user name 'guest' (any password) to browse without an account. Signing in with a real account is passed to Pinterest unchanged.",
   "sdkVersion": 1,
   "android": {
     "minSdk": 9
@@ -24,6 +24,16 @@
       ],
       "paths": [
         "/v3/"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "passets-cdn.pinterest.com",
+      "schemes": [
+        "http"
+      ],
+      "paths": [
+        "/status/android_status.json"
       ],
       "mode": "handle"
     }

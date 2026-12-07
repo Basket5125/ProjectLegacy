@@ -75,6 +75,20 @@ class PinterestMappersTest {
     }
 
     @Test
+    void batchParsesAndAnswersUnderBothKeys() throws Exception {
+        List<Batch.Item> items = Batch.parse("[{\"method\":\"GET\",\"uri\":\"/v3/users/0/\",\"params\":"
+                + "{\"fields\":\"user.id\",\"page_size\":25}},{\"method\":\"GET\",\"uri\":\"/v3/notifications/unseen/counts/\"}]");
+        assertEquals(2, items.size());
+        assertEquals("25", Signer.param(items.get(0).params, "page_size"));
+        JSONObject data = new JSONObject(Batch.answer(items, new String[] {Guest.answerGet("users/0/"), null}))
+                .getJSONObject("data");
+        assertEquals("guest", data.getJSONObject("GET:v3/users/0/").getJSONObject("data").getString("username"));
+        assertEquals("guest", data.getJSONObject("GET:/v3/users/0/").getJSONObject("data").getString("username"));
+        assertEquals("failure", data.getJSONObject("GET:v3/notifications/unseen/counts/").getString("status"));
+        assertEquals(0, Batch.parse("not json").size());
+    }
+
+    @Test
     void loginHintKeepsEnvelope() throws Exception {
         JSONObject o = new JSONObject(ApiJson.withLoginHint(
                 "{\"status\":\"failure\",\"code\":3051,\"message\":\"Something went wrong.\",\"data\":null}"));
