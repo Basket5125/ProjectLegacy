@@ -68,9 +68,12 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         {"/complete/search", new InnertubeEndpoint("suggestions")},
         {"/get_video", new VideoRedirectEndpoint()},
         {"/getraw", new VideoRedirectEndpoint()},
-        {"/feeds/api/users/default", new StubEndpoint()},
-        {"/feeds/api/users/default/*", new StubEndpoint()},
-        {"/feeds/api/users/*/favorites", new StubEndpoint()},
+        // The proxy's account routes (GDataAccountEndpoint), answered signed out; another channel's favorites are read.
+        {"/feeds/api/users", new GDataAccountEndpoint("users")},
+        {"/feeds/api/users/default", new GDataAccountEndpoint("profile")},
+        {"/feeds/api/users/default/*", new GDataAccountEndpoint("feed")},
+        {"/feeds/api/users/default/*/*", new GDataAccountEndpoint("feed")},
+        {"/feeds/api/users/*/favorites", new GDataAccountEndpoint("favorites")},
         {"/feeds/api/users/*/icon", new StubEndpoint()},
     };
 

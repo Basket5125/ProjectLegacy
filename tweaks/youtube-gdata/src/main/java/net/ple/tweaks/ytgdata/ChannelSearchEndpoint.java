@@ -74,6 +74,26 @@ public class ChannelSearchEndpoint implements Endpoint {
         return atom(feed);
     }
 
+    /**
+     * The id of the channel whose title is {@code name} (ignoring case), from YouTube's channel search; empty when
+     * none of the first results has that title. Last resort for a display name the app sends back in a
+     * /feeds/api/users/NAME link after the tweak forgot it (see {@link ChannelNames}).
+     */
+    static String findByName(String name, Config config) throws Exception {
+        JSONObject payload = InnertubeEndpoint.context(config).put("query", name)
+                .put("params", CHANNEL_FILTER_PARAMS);
+        List<JSONObject> channels = collectChannels(InnertubeEndpoint.request("search", payload, config), 20);
+        for (JSONObject channel : channels) {
+            String title = text(channel.optJSONObject("title")).trim();
+            if (title.equalsIgnoreCase(name.trim())) {
+                String id = channelId(channel);
+                ChannelNames.credit(title, id);
+                return id;
+            }
+        }
+        return "";
+    }
+
     private static NanoHTTPD.Response atom(String body) {
         return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.OK,
                 "application/atom+xml; charset=utf-8", body);
@@ -105,11 +125,12 @@ public class ChannelSearchEndpoint implements Endpoint {
         if (id.isEmpty()) return;
         String name = text(channel.optJSONObject("title"));
         if (name.isEmpty()) name = id;
+        else ChannelNames.credit(name, id);
         String description = text(channel.optJSONObject("descriptionSnippet"));
         if (description.isEmpty()) description = text(channel.optJSONObject("description"));
         Counts counts = new Counts(channel);
-        String subscribers = InnertubeEndpoint.numericCount(counts.subscribers);
-        String videos = InnertubeEndpoint.numericCount(counts.videos);
+        String subscribers = ChannelEndpoint.numericCount(counts.subscribers);
+        String videos = ChannelEndpoint.numericCount(counts.videos);
         String thumbnail = thumbnail(channel);
         String safeId = XmlUtil.escape(id);
         String safeName = XmlUtil.escape(name);
@@ -131,7 +152,8 @@ public class ChannelSearchEndpoint implements Endpoint {
                 .append(userUrl).append("/uploads' countHint='").append(XmlUtil.escape(videos)).append("'/>")
                 .append("<gd:feedLink rel='http://gdata.youtube.com/schemas/2007#user.playlists' href='")
                 .append(userUrl).append("/playlists'/>")
-                .append("<yt:username display='").append(safeName).append("'>").append(safeId)
+                .append("<yt:username display='").append(safeName).append("'>")
+                .append(XmlUtil.escape(name.equals(id) ? id : ChannelNames.credit(name, id)))
                 .append("</yt:username><yt:channelId>").append(safeId).append("</yt:channelId>")
                 .append("<yt:statistics subscriberCount='").append(XmlUtil.escape(subscribers))
                 .append("' videoWatchCount='0' viewCount='0' totalUploadViews='0'/>")

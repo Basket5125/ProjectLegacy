@@ -18,7 +18,12 @@ with Invidious instances as a stream fallback. The endpoint code is a port of th
 GData routes (same table as the proxy's `ProxyServer`): standard feeds (`most_popular` and friends), video
 categories, search (`/feeds/api/videos?q=`), related videos, comments, captions, single video entries
 (`/feeds/api/videos/ID`, `/feeds/player/videos/ID`), channels and channel search, uploads, user playlists,
-playlists, activity/events, `/complete/search` suggestions, `registerDevice`. Playback: `/video/ID` (and
+playlists, activity/events, `/complete/search` suggestions, `registerDevice`. Channel pages: profile (`/feeds/api/users/NAME`),
+uploads, playlists, activity, and favorites (the channel's old public `FL` playlist, empty when it has none); the
+account routes (`/feeds/api/users`, `users/default/...`) answer as the proxy does signed out (empty feeds, 401 for
+edits). Feeds carry the channel's display name (in `media:credit` and `yt:username`) instead of its id; the tweak maps
+names back to ids (memory + disk cache, `+`-for-space and unencoded UTF-8 paths handled, exact-title channel search as
+a last resort). Playback: `/video/ID` (and
 `/get_video`, `/getraw?id=` from feeds cached by the truehosting server) answer `302` to a googlevideo.com progressive
 MP4 (itag 18) from InnerTube `player`; `select`/`mux1080` modes mux higher qualities from separate streams like the
 proxy.
