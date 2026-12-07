@@ -84,6 +84,26 @@ public final class Notifications {
         nm.notify(ALERT_ID, build(context, title, text, false));
     }
 
+    /**
+     * Dismissible notification of a tweak whose tap opens {@code url} in a browser the user picks (ACTION_VIEW in
+     * a chooser, ADR-0017). {@code key} keeps one notification per tweak.
+     */
+    @SuppressWarnings("deprecation")
+    static void link(Context context, int key, String title, String text, String url) {
+        Intent view = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+        view.addCategory(Intent.CATEGORY_BROWSABLE);
+        Intent chooser = Intent.createChooser(view, title);
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+        PendingIntent pi = PendingIntent.getActivity(context, key, chooser, flags);
+        Notification n = build(context, title, text, false);
+        n.contentIntent = pi;
+        n.flags |= Notification.FLAG_AUTO_CANCEL;
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        nm.notify("tweak", key, n);
+    }
+
     @android.annotation.TargetApi(11)
     private static final class Api11 {
         @SuppressWarnings("deprecation")

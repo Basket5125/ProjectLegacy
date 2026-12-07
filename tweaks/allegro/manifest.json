@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "id": "net.ple.allegro",
   "name": "Allegro Revival",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": {
     "name": "PLE"
   },
-  "description": "Brings the old Allegro app (4.0.1, 2015) back for browsing. Its server api.natelefon.pl is gone; the tweak answers the app's calls itself and takes categories, search results (with paging and sorting), offers and seller ratings from Allegro's public API on api.allegro.pl. Needs your own free Allegro developer application: register one at apps.developer.allegro.pl and paste its Client ID and Client Secret in the tweak settings. Pictures come from a.allegroimg.com through the tweak. Not supported: signing in, buying, bidding, watching, deals and the full offer description (the offer shows a link to allegro.pl).",
+  "description": "Brings the old Allegro app (4.0.1, 2015) back for browsing. Its server api.natelefon.pl is gone; the tweak answers the app's calls itself, with categories, search results (paging, sorting) and offers from one of two backends. Edge (the API of today's Allegro app, edge.allegro.pl) needs no keys but is protected by DataDome: when Allegro asks for verification, PLE shows a notification that opens allegro.pl in your browser; pass the check there yourself and the tweak reuses that browser's cookie. API (api.allegro.pl) needs your own free Allegro developer application (Client ID and Client Secret from apps.developer.allegro.pl) and also gives seller ratings. Pictures come from a.allegroimg.com through the tweak. Not supported: signing in, buying, bidding, watching, deals and the full offer description (the offer shows a link to allegro.pl).",
   "sdkVersion": 1,
   "android": {
     "minSdk": 9
@@ -27,6 +27,26 @@
         "/"
       ],
       "mode": "handle"
+    },
+    {
+      "host": "allegro.pl",
+      "schemes": [
+        "https"
+      ],
+      "paths": [
+        "/"
+      ],
+      "mode": "passthrough"
+    },
+    {
+      "host": "www.allegro.pl",
+      "schemes": [
+        "https"
+      ],
+      "paths": [
+        "/"
+      ],
+      "mode": "passthrough"
     }
   ],
   "entryPoint": "net.ple.tweaks.allegro.AllegroTweak",
@@ -35,16 +55,42 @@
   ],
   "settings": [
     {
+      "key": "backend",
+      "type": "enum",
+      "label": "Backend",
+      "values": [
+        "auto",
+        "edge",
+        "api"
+      ],
+      "default": "auto",
+      "description": "auto: edge.allegro.pl when a browser cookie is known, otherwise api.allegro.pl if Client ID and Secret are set, otherwise edge (which asks for verification). edge / api: always that one."
+    },
+    {
+      "key": "datadome_cookie",
+      "type": "secret",
+      "maxLength": 4096,
+      "label": "DataDome cookie (optional)",
+      "description": "Normally captured by itself when you open allegro.pl in the phone's browser. Fallback: paste the value of the datadome cookie of allegro.pl from a browser where you passed Allegro's check (or the whole Cookie header). Needs that browser's User-Agent below."
+    },
+    {
+      "key": "browser_user_agent",
+      "type": "string",
+      "maxLength": 512,
+      "label": "Browser User-Agent (optional)",
+      "description": "User-Agent of the browser the pasted cookie comes from (shown by its developer tools). Edge is called with it, as with the cookie's own browser."
+    },
+    {
       "key": "client_id",
       "type": "string",
       "label": "Client ID",
-      "description": "Client ID of your application from apps.developer.allegro.pl (type: no access to the browser / device flow is fine)."
+      "description": "API backend: Client ID of your application from apps.developer.allegro.pl (type: no access to the browser / device flow is fine)."
     },
     {
       "key": "client_secret",
       "type": "secret",
       "label": "Client Secret",
-      "description": "Client Secret of the same application. Treat it like a password."
+      "description": "API backend: Client Secret of the same application. Treat it like a password."
     }
   ]
 }

@@ -35,4 +35,20 @@ public interface TweakContext {
      * enabled (no root, user turned it off, or the feature does not require root).
      */
     RootAccess root(String featureId);
+
+    /**
+     * Watches passthrough traffic of {@code host}, a non-wildcard host this tweak declares in {@code intercept}
+     * (ADR-0017). After the engine has forwarded an unmatched request to the real server, the observer gets the
+     * request and response headers (names in lower case). It cannot change the exchange and never sees bodies.
+     * Called on the engine's request thread: keep it short. Throws {@link IllegalArgumentException} for a host
+     * the tweak does not declare.
+     */
+    void observePassthrough(String host, PassthroughObserver observer);
+
+    /**
+     * Shows a notification whose tap opens {@code url} (http or https) in the phone's browser, e.g. a page where
+     * the user has to act himself (ADR-0017). At most one per tweak every 10 minutes; returns {@code false} when
+     * the call was rate-limited or the notification could not be shown.
+     */
+    boolean notifyUser(String title, String text, String url);
 }

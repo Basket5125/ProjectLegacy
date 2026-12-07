@@ -64,6 +64,12 @@ public final class TweakManager {
     private final File dexOptDir;
     private final EngineLogImpl log;
     private final UpstreamStack upstream;
+    private volatile TweakHost host = TweakHost.NONE;
+
+    /** Engine services for tweak contexts created from now on (ADR-0017). */
+    public void setHost(TweakHost host) {
+        this.host = host != null ? host : TweakHost.NONE;
+    }
 
     public TweakManager(File root, File dexOptDir, UpstreamStack upstream, EngineLogImpl log) {
         this.root = root;
@@ -208,7 +214,7 @@ public final class TweakManager {
         TweakRouter router = new TweakRouter(m.id(), m.intercept());
         TweakContextImpl ctx = new TweakContextImpl(m, router, new StringMapFile(new File(data, "settings.json")),
                 new StringMapFile(new File(data, "secrets.json")), new StringMapFile(new File(data, "storage.json")),
-                upstream, log, features);
+                upstream, log, features, host);
         tweak.onLoad(ctx);
         tweak.onEnable();
         Set<String> extendsIds = new HashSet<String>();
