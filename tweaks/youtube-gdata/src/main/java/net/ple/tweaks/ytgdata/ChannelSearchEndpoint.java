@@ -129,8 +129,8 @@ public class ChannelSearchEndpoint implements Endpoint {
         String description = text(channel.optJSONObject("descriptionSnippet"));
         if (description.isEmpty()) description = text(channel.optJSONObject("description"));
         Counts counts = new Counts(channel);
-        String subscribers = InnertubeEndpoint.numericCount(counts.subscribers);
-        String videos = InnertubeEndpoint.numericCount(counts.videos);
+        String subscribers = ChannelEndpoint.numericCount(counts.subscribers);
+        String videos = ChannelEndpoint.numericCount(counts.videos);
         String thumbnail = thumbnail(channel);
         String safeId = XmlUtil.escape(id);
         String safeName = XmlUtil.escape(name);

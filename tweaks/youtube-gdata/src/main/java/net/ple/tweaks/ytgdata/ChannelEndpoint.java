@@ -1411,20 +1411,34 @@ public class ChannelEndpoint implements Endpoint {
         return value.toString();
     }
 
-    private static String numericCount(String text) {
+    private static final java.util.regex.Pattern COUNT = java.util.regex.Pattern.compile(
+            "([0-9]+(?:[ \\u00A0\\u202F.,'][0-9]+)*)(?:\\s*(k|tys\\.?|tsd\\.?|m|mln|mio\\.?|mil|b|mld|mrd\\.?|bln)(?![\\p{L}]))?",
+            java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
+
+    static String numericCount(String text) {
         if (text == null || text.trim().isEmpty()) return "0";
-        String value = text.trim().toLowerCase(java.util.Locale.US).replace(",", "");
-        java.util.regex.Matcher matcher = java.util.regex.Pattern
-                .compile("([0-9]+(?:\\.[0-9]+)?)\\s*([kmb]?)")
-                .matcher(value);
+        // YouTube writes counts in the language of the request: "2.43M", but also "2,43 mln",
+        // "12 tys.", "1 234 567". With a short suffix the last separator is the decimal point;
+        // without one the separators only group thousands.
+        java.util.regex.Matcher matcher = COUNT.matcher(text.trim());
         if (!matcher.find()) return "0";
+        String number = matcher.group(1);
+        String suffix = matcher.group(2) == null ? "" : matcher.group(2).toLowerCase(java.util.Locale.US);
+        double multiplier = 1d;
+        if (suffix.startsWith("k") || suffix.startsWith("tys") || suffix.startsWith("tsd")) multiplier = 1_000d;
+        else if (suffix.equals("m") || suffix.startsWith("mln") || suffix.startsWith("mio") || suffix.equals("mil")) multiplier = 1_000_000d;
+        else if (suffix.equals("b") || suffix.startsWith("mld") || suffix.startsWith("mrd") || suffix.equals("bln")) multiplier = 1_000_000_000d;
+        String digits;
+        if (multiplier > 1d) {
+            int point = Math.max(number.lastIndexOf('.'), number.lastIndexOf(','));
+            String whole = point < 0 ? number : number.substring(0, point);
+            String fraction = point < 0 ? "" : number.substring(point + 1);
+            digits = whole.replaceAll("[^0-9]", "") + (fraction.isEmpty() ? "" : "." + fraction.replaceAll("[^0-9]", ""));
+        } else {
+            digits = number.replaceAll("[^0-9]", "");
+        }
         try {
-            double count = Double.parseDouble(matcher.group(1));
-            String suffix = matcher.group(2);
-            if ("k".equals(suffix)) count *= 1_000d;
-            else if ("m".equals(suffix)) count *= 1_000_000d;
-            else if ("b".equals(suffix)) count *= 1_000_000_000d;
-            return Long.toString(Math.round(count));
+            return Long.toString(Math.round(Double.parseDouble(digits) * multiplier));
         } catch (NumberFormatException ignored) {
             return "0";
         }

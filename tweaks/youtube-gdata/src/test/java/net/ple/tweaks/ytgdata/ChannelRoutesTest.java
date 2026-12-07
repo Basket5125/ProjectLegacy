@@ -208,6 +208,21 @@ class ChannelRoutesTest {
     }
 
     @Test
+    void countsInTheLanguageOfTheRequest() {
+        assertEquals("2430000", ChannelEndpoint.numericCount("2.43M subscribers"));
+        assertEquals("2430000", ChannelEndpoint.numericCount("2,43 mln subskrybentów"));
+        assertEquals("12000", ChannelEndpoint.numericCount("12 tys. subskrybentów"));
+        assertEquals("1500", ChannelEndpoint.numericCount("1,5 tys."));
+        assertEquals("1200000000", ChannelEndpoint.numericCount("1,2 mld wyświetleń"));
+        assertEquals("1234567", ChannelEndpoint.numericCount("1 234 567 wyświetleń"));
+        assertEquals("1234567", ChannelEndpoint.numericCount("1,234,567 views"));
+        assertEquals("993", ChannelEndpoint.numericCount("993 materiały wideo"));
+        assertEquals("345", ChannelEndpoint.numericCount("345 videos"));
+        assertEquals("1200", ChannelEndpoint.numericCount("1.2K"));
+        assertEquals("0", ChannelEndpoint.numericCount("No subscribers"));
+    }
+
+    @Test
     void activityFeedShowsTheChannelName() throws Exception {
         InnertubeEndpoint.Video v = new InnertubeEndpoint.Video();
         v.id = "YJ6MBae2ODE";
