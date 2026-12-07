@@ -48,6 +48,24 @@ it. Workarounds need a device-side change, e.g. a root capability writing `youtu
 `overrides` table of `/data/data/com.google.android.gsf/databases/gservices.db`; not done by this tweak. YouTube 2.x
 and the re-hosted 4.1.23 build do not have this check.
 
+## Crash when opening a video (YouTube 4.x, signed in)
+
+YouTube 4.x bundles a 2013 Google Play services client library. With a Google account signed in, the watch screen
+connects a Google+ "+1" client: it binds the implicit action `com.google.android.gms.plus.service.START`, today's
+Play services `PlusService` answers the broker call with an error and a `null` resolution bundle, and the old library
+reads `bundle.getParcelable("pendingIntent")` from it (`com.google.android.gms.common.a.g.a`) — a
+`NullPointerException` on the main thread, so every video crashes the app. This is process-to-process on the phone,
+not network traffic.
+
+The optional root feature `disable-gms-plus` (class `PlusServiceBlock`) runs
+`pm disable com.google.android.gms/com.google.android.gms.plus.service.PlusService`. The bind then resolves to nothing,
+`bindService` returns `false`, the old client stays disconnected and the +1 button is hidden. Impact: only callers of
+the Google+ service (shut down in 2019) are affected; modern apps do not use it. It checks the component state first
+(`pm disable` restarts Play services) and turning the tweak or the feature off re-enables the component, but only if
+PLE disabled it. Without root, signing out in YouTube avoids the crash (the +1 client is only created for a signed-in
+account). YouTube 2.x has no Play services library and is not affected. Verified on the Galaxy S4 (4.4.2, Play services
+23.30.13) with YouTube 4.4.11.
+
 ## Limits
 
 - Signing in, subscriptions, ratings and favourites are not supported (account endpoints answer "not supported" or

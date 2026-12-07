@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.youtube-gdata",
   "name": "YouTube (GData) Revival",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "author": {
     "name": "PLE"
   },
@@ -80,6 +80,13 @@
       "description": "Sets YouTube's minimum app version in Google Play services to 0 (Gservices overrides), so YouTube 4.4 and newer open instead of asking for an update. Turning the tweak off removes the overrides.",
       "requires": ["root"],
       "withoutNote": "Without root, YouTube 4.4 and newer shows 'A new version is available' and won't open. YouTube 2.x works normally."
+    },
+    {
+      "id": "disable-gms-plus",
+      "label": "Fix the crash when opening a video",
+      "description": "Turns off the retired Google+ service inside Google Play services (pm disable of its PlusService component). YouTube 4.x signed in to a Google account connects to it from the video screen, gets an answer its old library can't read, and crashes. Only the dead Google+ API is affected; turning the tweak off enables it again.",
+      "requires": ["root"],
+      "withoutNote": "Without root, YouTube 4.x crashes when you open a video while signed in to a Google account. Signing out in YouTube avoids it. YouTube 2.x works normally."
     }
   ],
   "requires": [
