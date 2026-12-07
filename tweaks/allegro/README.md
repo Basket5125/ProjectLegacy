@@ -44,8 +44,11 @@ cookie of a browser where *the user himself* passed Allegro's check, with that b
    notification (at most one every 10 minutes).
 2. Tapping it opens <https://allegro.pl/> in the phone's browser. Pass the check there.
 3. `allegro.pl` and `www.allegro.pl` are declared as `passthrough`: the browser talks to the real server, and the
-   tweak only looks at the response headers (ADR-0017). A `Set-Cookie: datadome=...` is stored with the request's
-   User-Agent; the log shows `datadome cookie captured from allegro.pl: abcd…wxyz (N chars), browser UA stored`.
+   tweak only looks at the headers (ADR-0017). The `datadome` cookie of a non-403 answer (`Set-Cookie`, or else the
+   `Cookie` the browser sent: DataDome's page script sets it, so it shows up from the second page load) is stored
+   with the request's User-Agent; the log shows
+   `datadome cookie captured from allegro.pl: abcd…wxyz (N chars), browser UA stored (N chars)`.
+   Use Chrome or the stock browser: Firefox has its own certificate store and does not trust PLE's CA.
 4. Retry the search. Fresh `datadome`/`wdctx` cookies from edge replace the stored ones, as in a browser.
 
 Fallback: paste the cookie (**DataDome cookie**, value or whole `Cookie` header) and the same browser's

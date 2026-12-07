@@ -263,6 +263,21 @@ final class Edge {
         }
     }
 
+    /** Public listing with one row whose title is {@code message} (the old listing shows no error texts). */
+    static String notice(String message) throws JSONException {
+        JSONObject row = new JSONObject().put("id", "0").put("name", message)
+                .put("sellingMode", new JSONObject().put("format", "BUY_NOW")).put("images", new JSONArray());
+        return new JSONObject().put("items", new JSONObject().put("promoted", new JSONArray())
+                .put("regular", new JSONArray().put(row)))
+                .put("searchMeta", new JSONObject().put("totalCount", 1)).toString();
+    }
+
+    /** Public category list with one leaf named {@code message}. */
+    static String noticeCategories(String message) throws JSONException {
+        return new JSONObject().put("categories", new JSONArray().put(new JSONObject().put("id", "0")
+                .put("name", message).put("leaf", true))).toString();
+    }
+
     // ---------------------------------------------------------------- DataDome
 
     /**
@@ -332,6 +347,22 @@ final class Edge {
             if (eq > 0 && part.substring(0, eq).trim().equalsIgnoreCase("datadome")) {
                 String v = part.substring(eq + 1).trim();
                 return v.length() > 0 ? v : null;
+            }
+        }
+        return null;
+    }
+
+    /** {@code datadome} value in the {@code Cookie} request header(s) of a browser; null if absent. */
+    static String requestCookie(List<String> cookieHeaders) {
+        if (cookieHeaders == null) {
+            return null;
+        }
+        for (String h : cookieHeaders) {
+            if (h != null && h.indexOf('=') > 0) {
+                String v = pastedCookie(h);
+                if (v != null) {
+                    return v;
+                }
             }
         }
         return null;

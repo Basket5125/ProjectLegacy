@@ -52,5 +52,8 @@ TLSFix (ADR-0016) already hands connections whose SNI is a tweak host to the twe
 
 - JVM: `EdgeTest` (cookie parsing, capture with User-Agent, settings fallback, edge listing to the old model).
 - Device (Galaxy S4, 4.4.2, TLSFix on): search in Allegro 4.0.1 without a cookie shows the Polish message and the
-  notification; tapping it opens allegro.pl in the browser. Capture after a real user passes the check:
-  **not verified** (needs the user).
+  notification; tapping it opens a browser chooser, then allegro.pl (Firefox has its own CA store and refuses the
+  PLE certificate; Chrome and the stock browser use the system store). In Chrome, allegro.pl was let in without a
+  check; DataDome's page script set the `datadome` cookie, the next page load sent it in `Cookie`, the tweak
+  captured it and the old app's search for "rower" returned edge results with pictures. A run where the user has
+  to solve a captcha first: **not verified** (needs the user).

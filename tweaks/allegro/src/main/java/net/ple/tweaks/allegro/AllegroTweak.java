@@ -90,7 +90,7 @@ public final class AllegroTweak extends AbstractTweak {
             @Override
             public void onPassthrough(String host, String path, Map<String, List<String>> requestHeaders,
                     int status, Map<String, List<String>> responseHeaders) {
-                capture(ctx, host, requestHeaders, responseHeaders);
+                capture(ctx, host, status, requestHeaders, responseHeaders);
             }
         };
         for (String host : COOKIE_HOSTS) {
@@ -100,12 +100,20 @@ public final class AllegroTweak extends AbstractTweak {
     }
 
     /**
-     * A browser on this phone passed allegro.pl through PLE and got {@code Set-Cookie: datadome=...} (the user
-     * passed the check himself): keep it with that browser's User-Agent for edge.allegro.pl.
+     * A browser on this phone loaded allegro.pl through PLE and DataDome let it in (the user passed any check
+     * himself): keep its {@code datadome} cookie ({@code Set-Cookie} of the answer, else the {@code Cookie} the
+     * browser sent) with that browser's User-Agent for edge.allegro.pl. Answers with a check (403) are skipped:
+     * their cookie is not validated yet.
      */
-    static boolean capture(TweakContext ctx, String host, Map<String, List<String>> requestHeaders,
+    static boolean capture(TweakContext ctx, String host, int status, Map<String, List<String>> requestHeaders,
             Map<String, List<String>> responseHeaders) {
+        if (status == 403 || status == 429) {
+            return false;
+        }
         String value = Edge.datadomeCookie(responseHeaders != null ? responseHeaders.get("set-cookie") : null);
+        if (value == null) {
+            value = Edge.requestCookie(requestHeaders != null ? requestHeaders.get("cookie") : null);
+        }
         String ua = Edge.first(requestHeaders, "user-agent");
         if (value == null || ua == null || ua.length() == 0) {
             return false;
@@ -337,11 +345,19 @@ public final class AllegroTweak extends AbstractTweak {
     }
 
     /** Refusals from today's API as an old-style error with a readable message; other failures answer empty. */
-    private static Response refusal(TweakContext ctx, Up r, String p) {
+    private static Response refusal(TweakContext ctx, Up r, String p) throws org.json.JSONException {
         if (r.status == UP_VERIFY) {
             boolean shown = ctx.notifyUser(VERIFY_TITLE, VERIFY_TEXT, VERIFY_URL);
             ctx.log().info("edge needs a DataDome cookie from a browser; notification "
                     + (shown ? "shown" : "not shown (shown less than 10 min ago)"));
+            // The old listing and category screens ignore an error's userMessage (only "Spróbuj ponownie"), so
+            // there the message comes as the only result row.
+            if (p.equals("allegro/offers")) {
+                return Response.json(200, Translate.listing(Edge.notice(VERIFY), null, now(), IMG_BASE, null));
+            }
+            if (p.equals("allegro/categories")) {
+                return Response.json(200, Translate.categories(Edge.noticeCategories(VERIFY)));
+            }
             return Response.json(400, Translate.error("verification_required", 9002, VERIFY));
         }
         if (r.status == UP_NOT_CONFIGURED) {

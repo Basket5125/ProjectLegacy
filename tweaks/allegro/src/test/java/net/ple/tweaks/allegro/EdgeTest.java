@@ -136,6 +136,18 @@ class EdgeTest {
     }
 
     @Test
+    void verificationNoticeIsAResultRow() throws Exception {
+        JSONObject out = new JSONObject(Translate.listing(Edge.notice(AllegroTweak.VERIFY), null, NOW, IMG, null));
+        JSONObject row = out.getJSONArray("offers").getJSONObject(0);
+        assertEquals(AllegroTweak.VERIFY, row.getString("name"));
+        for (String k : AllegroTest.OFFER_KEYS) {
+            assertTrue(row.has(k), k);
+        }
+        JSONObject c = new JSONObject(Translate.categories(Edge.noticeCategories(AllegroTweak.VERIFY)));
+        assertEquals(AllegroTweak.VERIFY, c.getJSONArray("categories").getJSONObject(0).getString("name"));
+    }
+
+    @Test
     void datadomeCookieParsing() {
         assertEquals("AbC~12_x", Edge.datadomeCookie(Arrays.asList("wdctx=v5.xyz; Max-Age=2592000; Path=/",
                 "datadome=AbC~12_x; Max-Age=31536000; Domain=.allegro.pl; Path=/; Secure; SameSite=Lax")));
@@ -158,15 +170,21 @@ class EdgeTest {
         req.put("user-agent", Collections.singletonList("Mozilla/5.0 (Linux; Android 4.4.2) TestBrowser/1"));
         Map<String, List<String>> res = new HashMap<String, List<String>>();
         res.put("set-cookie", Arrays.asList("datadome=Cookie123~abc; Max-Age=31536000; Domain=.allegro.pl"));
-        assertTrue(AllegroTweak.capture(ctx, "allegro.pl", req, res));
+        assertFalse(AllegroTweak.capture(ctx, "allegro.pl", 403, req, res)); // a check: not validated yet
+        assertNull(ctx.store.get(AllegroTweak.KEY_COOKIE));
+        assertTrue(AllegroTweak.capture(ctx, "allegro.pl", 200, req, res));
         assertEquals("Cookie123~abc", ctx.store.get(AllegroTweak.KEY_COOKIE));
         assertArrayEquals(new String[] {"Cookie123~abc", "Mozilla/5.0 (Linux; Android 4.4.2) TestBrowser/1"},
                 AllegroTweak.credentials(ctx));
-        assertFalse(AllegroTweak.capture(ctx, "allegro.pl", req, res)); // unchanged: no rewrite, no log
+        assertFalse(AllegroTweak.capture(ctx, "allegro.pl", 200, req, res)); // unchanged: no rewrite, no log
         assertFalse(ctx.lines.get(0).contains("Cookie123~abc"));
-        assertFalse(AllegroTweak.capture(ctx, "allegro.pl", req, new HashMap<String, List<String>>()));
+        assertFalse(AllegroTweak.capture(ctx, "allegro.pl", 200, req, new HashMap<String, List<String>>()));
         Map<String, List<String>> noUa = new HashMap<String, List<String>>();
-        assertFalse(AllegroTweak.capture(ctx, "allegro.pl", noUa, res));
+        assertFalse(AllegroTweak.capture(ctx, "allegro.pl", 200, noUa, res));
+        // The browser already holds a validated cookie: it comes in its Cookie header.
+        req.put("cookie", Collections.singletonList("_cmuid=x; datadome=Sent456~def; wdctx=v5.a"));
+        assertTrue(AllegroTweak.capture(ctx, "www.allegro.pl", 200, req, new HashMap<String, List<String>>()));
+        assertEquals("Sent456~def", ctx.store.get(AllegroTweak.KEY_COOKIE));
     }
 
     @Test
