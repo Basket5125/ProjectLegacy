@@ -1,0 +1,51 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.instagram",
+  "name": "Instagram Revival",
+  "version": "0.1.0",
+  "author": {
+    "name": "PLE"
+  },
+  "description": "Brings the old Instagram app (6.11.1, 2014) back. Its API on i.instagram.com still exists, but today's server wants today's app headers, an encrypted password and a token instead of cookies, and it sends post types (albums, reels) the old app crashes on. The tweak forwards the app's calls to Instagram's own server with today's headers, shows the first photo of an album, leaves out ads and other new units, and answers features it does not carry (Direct, activity, uploads) with empty lists. If sign-in with the password is blocked (two-factor, 'confirm it's you'), paste your browser's sessionid cookie in the settings.",
+  "sdkVersion": 1,
+  "android": {
+    "minSdk": 9
+  },
+  "targets": [
+    {
+      "package": "com.instagram.android"
+    }
+  ],
+  "intercept": [
+    {
+      "host": "i.instagram.com",
+      "schemes": [
+        "http",
+        "https"
+      ],
+      "paths": [
+        "/api/v1/"
+      ],
+      "mode": "handle"
+    }
+  ],
+  "entryPoint": "net.ple.tweaks.instagram.InstagramTweak",
+  "requires": [
+    "ca_trust"
+  ],
+  "settings": [
+    {
+      "key": "session_cookie",
+      "type": "secret",
+      "label": "Instagram session cookie (optional)",
+      "description": "Use when password sign-in is blocked by two-factor or a 'confirm it's you' challenge. Sign in on instagram.com in a computer browser, copy the value of the 'sessionid' cookie and paste it here; then sign in in the old app with any password. Treat it like a password."
+    },
+    {
+      "key": "videos_as_photos",
+      "type": "bool",
+      "label": "Show videos as photos",
+      "default": false,
+      "description": "Shows the cover picture instead of the video, for phones that cannot play today's video files."
+    }
+  ]
+}
