@@ -541,6 +541,53 @@ public final class Engine {
         });
     }
 
+    /**
+     * Deletes a tweak's disk cache and reloads a running tweak so in-memory caches go too. By convention a tweak
+     * caches under {@code java.io.tmpdir/ple-<last id segment>} (or {@code ple-<id>}); settings and storage are kept.
+     */
+    public void clearCache(final String id, final Callback cb) {
+        run("CLEAR_CACHE", cb, new Op() {
+            @Override
+            public String run() throws Exception {
+                ensureRestored();
+                Manifest m = requireManifest(id);
+                boolean running = loaded.containsKey(id);
+                if (running) {
+                    stop(id);
+                }
+                int files = 0;
+                String tmp = System.getProperty("java.io.tmpdir");
+                if (tmp != null && tmp.length() > 0) {
+                    String last = id.substring(id.lastIndexOf('.') + 1);
+                    files += deleteTree(new File(tmp, "ple-" + last));
+                    if (!last.equals(id)) {
+                        files += deleteTree(new File(tmp, "ple-" + id));
+                    }
+                }
+                if (running) {
+                    start(m);
+                    applySystem();
+                }
+                log.info(SRC, "cache of " + id + " cleared (" + files + " files)");
+                return "Cache cleared (" + files + (files == 1 ? " file)" : " files)");
+            }
+        });
+    }
+
+    private static int deleteTree(File f) {
+        int n = 0;
+        File[] children = f.listFiles();
+        if (children != null) {
+            for (File c : children) {
+                n += deleteTree(c);
+            }
+        }
+        if (f.exists() && f.delete() && children == null) {
+            n++;
+        }
+        return n;
+    }
+
     /** Features of a tweak with their availability and the user's toggle. */
     private List<Model.FeatureInfo> featureInfos(Manifest m) {
         List<Model.FeatureInfo> out = new ArrayList<Model.FeatureInfo>();

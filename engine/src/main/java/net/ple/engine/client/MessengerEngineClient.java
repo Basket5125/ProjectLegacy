@@ -237,6 +237,13 @@ public final class MessengerEngineClient implements EngineClient {
     }
 
     @Override
+    public void clearCache(String tweakId, Result<String> cb) {
+        Bundle b = new Bundle();
+        b.putString(EngineService.KEY_ID, tweakId);
+        request(EngineService.MSG_CLEAR_CACHE, b, cb, TEXT);
+    }
+
+    @Override
     public void addTrustedKey(String publicKeyFile, String label, Result<String> cb) {
         Bundle b = new Bundle();
         b.putString(EngineService.KEY_KEY_FILE, publicKeyFile);

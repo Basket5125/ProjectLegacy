@@ -78,6 +78,9 @@ public interface EngineClient {
     /** Turns an optional feature of an installed tweak on or off (ADR-0015); a running tweak is reloaded. */
     void setFeatureEnabled(String tweakId, String featureId, boolean enabled, Result<String> cb);
 
+    /** Deletes a tweak's cache (its java.io.tmpdir/ple-&lt;name&gt; directory) and reloads it if running. */
+    void clearCache(String tweakId, Result<String> cb);
+
     /** @param publicKeyFile contents of a {@code .pub} file (format spec §4.1) */
     void addTrustedKey(String publicKeyFile, String label, Result<String> cb);
 

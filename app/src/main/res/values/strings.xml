@@ -121,6 +121,7 @@
     <string name="key_builtin">built-in</string>
     <string name="key_add">Add key from .pub file…</string>
     <string name="key_remove">Remove</string>
+    <string name="clear_cache">Clear cache</string>
     <string name="key_remove_confirm">Stop trusting key %1$s? Packages signed only by it will need developer mode.</string>
     <string name="key_label_prompt">Name for this key</string>
     <string name="nav_browse">Browse</string>

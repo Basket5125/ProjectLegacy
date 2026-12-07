@@ -355,6 +355,11 @@ public final class FakeEngineClient implements EngineClient {
     }
 
     @Override
+    public void clearCache(String tweakId, Result<String> cb) {
+        reply(cb, "Cache cleared (0 files)");
+    }
+
+    @Override
     public void setPreferVpn(boolean enabled, Result<String> cb) {
         reply(cb, "interception mode: " + (enabled ? "vpn" : "root"));
     }

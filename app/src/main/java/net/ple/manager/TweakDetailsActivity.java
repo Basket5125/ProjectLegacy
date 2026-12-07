@@ -127,6 +127,17 @@ public final class TweakDetailsActivity extends BaseActivity {
                         .putExtra(LogActivity.EXTRA_ID, t.id).putExtra(LogActivity.EXTRA_NAME, t.name));
             }
         }));
+        content.addView(Ui.secondaryButton(this, R.string.clear_cache, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                engine.clearCache(t.id, result(new Ok<String>() {
+                    @Override
+                    public void run(String message) {
+                        Ui.toast(TweakDetailsActivity.this, message);
+                    }
+                }));
+            }
+        }));
         content.addView(Ui.destructive(Ui.button(this, R.string.uninstall, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
