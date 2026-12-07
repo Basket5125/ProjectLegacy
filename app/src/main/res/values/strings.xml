@@ -48,6 +48,13 @@
     <string name="cap_iptables_redirect">• redirect those connections (ports 443/80) to PLE with iptables or a small root helper;</string>
     <string name="cap_ca_trust">• install PLE\'s own certificate authority, generated on this phone, so the old app trusts PLE;</string>
     <string name="cap_vpn">• start a local VPN that only handles the intercepted addresses;</string>
+    <string name="cap_intercept_all_tls">• see and re-encrypt ALL HTTPS connections of every app on this phone (system-wide TLS upgrade);</string>
+    <string name="capname_intercept_all_tls">All HTTPS traffic</string>
+    <string name="all_traffic_warning">This tweak can see ALL your HTTPS traffic, from every app: passwords, messages, banking. PLE decrypts it on this phone only, to re-send it with modern encryption; nothing leaves the phone and only host names are logged. Install it only if you trust its author.</string>
+    <string name="all_traffic_checkbox">I understand this tweak can see all my HTTPS traffic</string>
+    <string name="all_traffic_modal_title">Give %1$s access to all network traffic?</string>
+    <string name="all_traffic_modal_text">%1$s will sit between every app and the internet. It can read and change everything those apps send and receive over HTTPS. Allow this only if you trust it. You can turn it off at any time.</string>
+    <string name="all_traffic_allow">Allow</string>
     <string name="cap_xposed">• use the Xposed bridge in the target app;</string>
     <string name="enable_explain_outro">Everything is undone when you disable the last tweak or use “Clean up system”.</string>
 

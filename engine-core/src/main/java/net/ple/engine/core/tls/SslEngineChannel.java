@@ -14,7 +14,9 @@ import javax.net.ssl.SSLException;
  * so the ClientHello can be inspected first). Network bytes come from {@code netIn} (which may start with bytes
  * already peeked by the caller); application data is exposed through {@link #input()} and {@link #output()}.
  *
- * <p>Not thread-safe: one connection thread reads and writes. Renegotiation requests during reads are serviced.
+ * <p>One reader thread and any number of writer threads may use it concurrently (all wrapping is serialized on
+ * a lock; TLSFix relays each direction on its own thread, ADR-0016). Renegotiation requests during reads are
+ * serviced.
  */
 public final class SslEngineChannel {
 
@@ -26,7 +28,8 @@ public final class SslEngineChannel {
     private ByteBuffer netOutBuf;
     private final byte[] readChunk;
     private boolean inboundClosed;
-    private boolean closed;
+    private volatile boolean closed;
+    private final Object writeLock = new Object();
 
     private final InputStream input = new AppInput();
     private final OutputStream output = new AppOutput();
@@ -65,6 +68,12 @@ public final class SslEngineChannel {
 
     /** Sends close_notify (best effort). The caller closes the socket. */
     public void close() {
+        synchronized (writeLock) {
+            closeLocked();
+        }
+    }
+
+    private void closeLocked() {
         if (closed) {
             return;
         }
@@ -114,6 +123,12 @@ public final class SslEngineChannel {
     }
 
     private void wrap(ByteBuffer src) throws IOException {
+        synchronized (writeLock) {
+            wrapLocked(src);
+        }
+    }
+
+    private void wrapLocked(ByteBuffer src) throws IOException {
         while (true) {
             netOutBuf.clear();
             SSLEngineResult r = engine.wrap(src, netOutBuf);

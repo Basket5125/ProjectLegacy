@@ -29,9 +29,14 @@ public interface EngineClient {
     /** Dry run of installing a {@code .ple}: verification, signature, installability, dependency plan. */
     void inspectFile(String path, Result<Model.InstallPreview> cb);
 
-    void installFile(String path, Result<String> cb);
+    /**
+     * @param allowAllTraffic the user confirmed twice that the tweak may see all HTTPS traffic; required for tweaks
+     *     with {@code allTraffic} (ADR-0016), otherwise the engine refuses
+     */
+    void installFile(String path, boolean allowAllTraffic, Result<String> cb);
 
-    void enable(String id, Result<String> cb);
+    /** @param allowAllTraffic as for {@link #installFile} */
+    void enable(String id, boolean allowAllTraffic, Result<String> cb);
 
     /** @param cascade also disable tweaks that depend on it (otherwise refused with the list of dependents) */
     void disable(String id, boolean cascade, Result<String> cb);
@@ -108,14 +113,14 @@ public interface EngineClient {
     void planInstall(String id, Result<List<String>> cb);
 
     /** Installs (and enables) the best compatible version with its dependencies. */
-    void installFromRepo(String id, Result<String> cb);
+    void installFromRepo(String id, boolean allowAllTraffic, Result<String> cb);
 
     /** Installed tweaks that can be upgraded now. */
     void checkUpdates(Result<List<Model.AvailableTweak>> cb);
 
-    void update(String id, Result<String> cb);
+    void update(String id, boolean allowAllTraffic, Result<String> cb);
 
-    void updateAll(Result<String> cb);
+    void updateAll(boolean allowAllTraffic, Result<String> cb);
 
     /** Releases the service binding. */
     void close();

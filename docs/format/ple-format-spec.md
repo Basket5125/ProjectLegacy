@@ -75,7 +75,7 @@ Nesting depth ≤ 32.
 | `sdkVersion` | int | yes | ≥ 1; version of the `sdk` API the tweak was built against |
 | `android` | object | no | `minSdk` int (default 9, ≥ 9), `maxSdk` int (absent = no upper bound), `minSdk ≤ maxSdk` — ADR-0010 |
 | `targets` | array | no | list of target apps (2.5) |
-| `intercept` | array | yes, ≥ 1 | intercepted hosts (2.6) |
+| `intercept` | array | yes, ≥ 1 (may be empty when `requires` lists `intercept_all_tls`) | intercepted hosts (2.6) |
 | `entryPoint` | string | yes | fully qualified name of a Java class implementing `net.ple.sdk.Tweak` |
 | `depends` | array | no | dependencies (2.7) |
 | `conflicts` | array | no | `{ "id": <id or virtual>, "version": <range, optional> }` |
@@ -165,7 +165,18 @@ as in Debian); a package does not conflict with itself.
 
 ### 2.9. Capabilities
 
-Known identifiers (formatVersion 1): `root`, `hosts`, `iptables_redirect`, `ca_trust`, `vpn`, `xposed`.
+Known identifiers (formatVersion 1):
+
+| Id | What it lets the engine do |
+|---|---|
+| `root` | run commands as root (through `su`) |
+| `hosts` | point intercepted hosts at `127.80.x.y` in the system hosts file |
+| `iptables_redirect` | redirect ports 443/80 of those addresses to the engine (ADR-0013) |
+| `ca_trust` | install PLE's CA in the system trust store |
+| `vpn` | VPN mode without root (ADR-0014) |
+| `xposed` | Xposed bridge (not available yet) |
+| `intercept_all_tls` | **system-wide TLS upgrade** (ADR-0016): every app's port-443 connection that no tweak handles is re-encrypted by the engine with TLS 1.2/1.3 and strict verification. Root mode only. Allowed only in packages signed by a trusted key; installing or enabling needs two explicit user confirmations and the request flag `allowAllTraffic`. A manifest that requires it may have an empty `intercept`. |
+
 An unknown identifier in `requires` → **error**; in `optional` → warning. The same identifier in `requires`
 and `optional` → error.
 

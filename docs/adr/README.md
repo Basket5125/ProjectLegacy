@@ -20,3 +20,4 @@ An accepted decision is not edited in substance — it is superseded by a new AD
 | [0013](0013-redirect-without-nat.md) | Redirection without NAT: root forwarder | accepted |
 | [0014](0014-vpn-mode.md) | VPN mode without root | accepted |
 | [0015](0015-optional-root-features.md) | Optional features and scoped root access for tweaks | accepted |
+| [0016](0016-system-wide-tls-upgrade.md) | System-wide TLS upgrade (TLSFix) | accepted |

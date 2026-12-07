@@ -3,6 +3,12 @@ package net.ple.engine.net;
 import android.content.Context;
 import android.os.Build;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.Socket;
+import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLPeerUnverifiedException;
+import javax.net.ssl.SSLSocket;
+import okhttp3.internal.tls.OkHostnameVerifier;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +49,8 @@ public final class UpstreamStack {
     private final Context context;
     private final EngineLogImpl log;
     private OkHttpClient client;
+    private SSLContext tlsContext;
+    private DnsResolver dnsResolver;
     private String provider = "not initialised";
     private String unavailableReason;
 
@@ -74,8 +82,83 @@ public final class UpstreamStack {
         transports.add(new UdpTransport(new InetSocketAddress("8.8.8.8", 53)));
         DnsResolver dns = new DnsResolver(transports, false, log, DnsResolver.systemClock());
         client = UpstreamClientFactory.create(tls.getSocketFactory(), trust, dns);
+        tlsContext = tls;
+        dnsResolver = dns;
         log.info("engine", "upstream stack ready (TLS: " + provider + ", bundled CA set, own DNS)");
         return client;
+    }
+
+    /**
+     * TLSFix upstream (ADR-0016): a raw TLS 1.2/1.3 connection to {@code host:port} through the engine's own DNS,
+     * chain verified against the bundled CA set during the handshake and the host name checked afterwards.
+     * Nothing is ever relaxed: any failure throws.
+     */
+    public Socket connectVerified(String host, int port, int timeoutMs) throws IOException {
+        SSLContext tls;
+        DnsResolver dns;
+        try {
+            client();
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException("upstream unavailable: " + e);
+        }
+        synchronized (this) {
+            tls = tlsContext;
+            dns = dnsResolver;
+        }
+        IOException last = null;
+        for (InetAddress a : dns.lookup(host)) {
+            Socket raw = new Socket();
+            try {
+                raw.connect(new InetSocketAddress(a, port), timeoutMs);
+                raw.setSoTimeout(timeoutMs);
+                raw.setTcpNoDelay(true);
+            } catch (IOException e) {
+                closeQuietly(raw);
+                last = e;
+                continue;
+            }
+            SSLSocket s = null;
+            try {
+                s = (SSLSocket) tls.getSocketFactory().createSocket(raw, host, port, true);
+                List<String> modern = new ArrayList<String>();
+                for (String p : s.getSupportedProtocols()) {
+                    if (p.equals("TLSv1.3") || p.equals("TLSv1.2")) {
+                        modern.add(p);
+                    }
+                }
+                if (modern.isEmpty()) {
+                    throw new SSLException("no TLS 1.2/1.3 available");
+                }
+                s.setEnabledProtocols(modern.toArray(new String[0]));
+                if (Conscrypt.isConscrypt(s)) {
+                    Conscrypt.setHostname(s, host);
+                }
+                s.startHandshake();
+                if (!OkHostnameVerifier.INSTANCE.verify(host, s.getSession())) {
+                    throw new SSLPeerUnverifiedException("certificate does not match " + host);
+                }
+                s.setSoTimeout(0);
+                return s;
+            } catch (IOException e) {
+                if (s != null) {
+                    closeQuietly(s);
+                }
+                closeQuietly(raw);
+                // A verification failure is final; only connection errors try the next address.
+                throw e;
+            }
+        }
+        throw last != null ? last : new IOException("no address for " + host);
+    }
+
+    private static void closeQuietly(Socket s) {
+        try {
+            s.close();
+        } catch (IOException ignored) {
+            // Best effort.
+        }
     }
 
     /** Which TLS provider the upstream uses, or why upstream is unavailable (for status/UI). */

@@ -186,14 +186,14 @@ public final class FakeEngineClient implements EngineClient {
     }
 
     @Override
-    public void installFile(String path, Result<String> cb) {
+    public void installFile(String path, boolean allowAllTraffic, Result<String> cb) {
         Model.TweakInfo t = tweak("net.example.from-file", "From File", "0.1.0", "disabled", Arrays.asList("root"), null);
         add(t);
         reply(cb, "installed " + t.id);
     }
 
     @Override
-    public void enable(String id, Result<String> cb) {
+    public void enable(String id, boolean allowAllTraffic, Result<String> cb) {
         TWEAKS.get(id).state = "enabled";
         TWEAKS.get(id).error = null;
         reply(cb, "enabled " + id);
@@ -470,7 +470,7 @@ public final class FakeEngineClient implements EngineClient {
     }
 
     @Override
-    public void installFromRepo(String id, Result<String> cb) {
+    public void installFromRepo(String id, boolean allowAllTraffic, Result<String> cb) {
         reply(cb, "install " + id + ": [INSTALL " + id + "]");
     }
 
@@ -480,12 +480,12 @@ public final class FakeEngineClient implements EngineClient {
     }
 
     @Override
-    public void update(String id, Result<String> cb) {
+    public void update(String id, boolean allowAllTraffic, Result<String> cb) {
         reply(cb, "update " + id + ": nothing to do");
     }
 
     @Override
-    public void updateAll(Result<String> cb) {
+    public void updateAll(boolean allowAllTraffic, Result<String> cb) {
         reply(cb, "update all: nothing to do");
     }
 

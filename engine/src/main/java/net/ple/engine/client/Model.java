@@ -45,6 +45,8 @@ public final class Model {
 
     /** One installed tweak (prompt §8.1–8.2). */
     public static final class TweakInfo {
+        /** Requires {@code intercept_all_tls}: installing or enabling needs two explicit confirmations (ADR-0016). */
+        public boolean allTraffic;
         public String id;
         public String name;
         public String version;
@@ -205,5 +207,7 @@ public final class Model {
         public String incompatibleReason;
         /** Dependency ids as declared by {@link #version}. */
         public List<String> depends = new ArrayList<String>();
+        /** Requires {@code intercept_all_tls}: installing needs two explicit confirmations (ADR-0016). */
+        public boolean allTraffic;
     }
 }
