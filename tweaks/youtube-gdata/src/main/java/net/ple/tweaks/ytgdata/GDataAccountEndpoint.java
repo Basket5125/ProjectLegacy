@@ -41,10 +41,46 @@ final class GDataAccountEndpoint implements Endpoint {
             }
         }
         // Signed out (always, in the tweak): the account's feeds are empty.
-        if ("users".equals(mode)) return atom(emptyFeed("Users", baseUrl));
+        // The account's profiles: YouTube 2.3.x picks one silently only when there is exactly one, otherwise it
+        // builds a chooser that throws "Must have at least two profiles" on an empty list.
+        if ("users".equals(mode)) return atom(oneProfileFeed(baseUrl));
         if ("GET".equals(method)) return atom(emptyFeed("", baseUrl));
         return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.UNAUTHORIZED,
                 "application/atom+xml; charset=utf-8", "Token invalid");
+    }
+
+    static String oneProfileFeed(String baseUrl) {
+        String b = XmlUtil.escape(baseUrl);
+        return "<?xml version='1.0' encoding='UTF-8'?><feed xmlns='http://www.w3.org/2005/Atom'"
+                + " xmlns:openSearch='http://a9.com/-/spec/opensearch/1.1/'"
+                + " xmlns:gd='http://schemas.google.com/g/2005'"
+                + " xmlns:yt='http://gdata.youtube.com/schemas/2007'"
+                + " xmlns:media='http://search.yahoo.com/mrss/'>"
+                + "<id>" + b + "/feeds/api/users</id>"
+                + "<updated>" + InnertubeEndpoint.utcNow() + "</updated>"
+                + "<title type='text'>Users</title>"
+                + "<openSearch:totalResults>1</openSearch:totalResults>"
+                + "<openSearch:startIndex>1</openSearch:startIndex>"
+                + "<openSearch:itemsPerPage>1</openSearch:itemsPerPage>"
+                + "<entry><id>" + b + "/feeds/api/users/default</id>"
+                + "<updated>" + InnertubeEndpoint.utcNow() + "</updated>"
+                + "<category scheme='http://schemas.google.com/g/2005#kind'"
+                + " term='http://gdata.youtube.com/schemas/2007#userProfile'/>"
+                + "<title type='text'>YouTube</title>"
+                + "<link rel='self' type='application/atom+xml' href='" + b + "/feeds/api/users/default'/>"
+                + "<author><name>YouTube</name><uri>" + b + "/feeds/api/users/default</uri></author>"
+                + "<yt:username>default</yt:username>"
+                + "<gd:feedLink rel='http://gdata.youtube.com/schemas/2007#user.uploads'"
+                + " href='" + b + "/feeds/api/users/default/uploads' countHint='0'/>"
+                + "<gd:feedLink rel='http://gdata.youtube.com/schemas/2007#user.favorites'"
+                + " href='" + b + "/feeds/api/users/default/favorites' countHint='0'/>"
+                + "<gd:feedLink rel='http://gdata.youtube.com/schemas/2007#user.playlists'"
+                + " href='" + b + "/feeds/api/users/default/playlists' countHint='0'/>"
+                + "<gd:feedLink rel='http://gdata.youtube.com/schemas/2007#user.subscriptions'"
+                + " href='" + b + "/feeds/api/users/default/subscriptions' countHint='0'/>"
+                + "<media:thumbnail url='http://s.ytimg.com/yts/img/no_thumbnail-vfl4t3-4R.jpg'/>"
+                + "<yt:statistics subscriberCount='0' totalUploadViews='0' viewCount='0'/>"
+                + "</entry></feed>";
     }
 
     static String emptyFeed(String title, String baseUrl) {
