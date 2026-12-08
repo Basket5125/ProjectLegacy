@@ -101,6 +101,11 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         register(ctx.router(), WWW, WWW_ROUTES);
         // Unmodified 4.x builds register the device at www.google.com before anything else; without an answer the app
         // does not start. Other www.google.com paths are forwarded to Google by the engine.
+        // YouTube 5.x asks an early InnerTube "player" (protobuf) on www.googleapis.com; only that path is handled,
+        // every other googleapis.com path goes to Google (other Google apps use the host).
+        register(ctx.router(), "www.googleapis.com", new Object[][] {
+            {"/youtubei/v1/player", new PlayerProtoEndpoint()},
+        });
         register(ctx.router(), "www.google.com", new Object[][] {
             {"/youtube/accounts/registerDevice", new RegisterDeviceEndpoint()},
         });

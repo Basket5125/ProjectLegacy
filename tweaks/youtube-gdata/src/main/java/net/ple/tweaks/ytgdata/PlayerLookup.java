@@ -735,7 +735,7 @@ public class PlayerLookup {
         }
     }
 
-    private static String playableFormatUrl(JSONObject format) {
+    static String playableFormatUrl(JSONObject format) {
         String url = format.optString("url", "");
         if (!url.isEmpty()) return url;
 
