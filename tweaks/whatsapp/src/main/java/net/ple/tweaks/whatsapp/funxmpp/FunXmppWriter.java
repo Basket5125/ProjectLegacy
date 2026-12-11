@@ -49,9 +49,16 @@ public final class FunXmppWriter {
         this.cipher = cipher;
     }
 
-    /** Writes the 4-byte magic and the opening stream-start stanza (unencrypted). */
+    /** Writes the 4-byte magic and the opening stream-start stanza (unencrypted), as the client does. */
     public void writeStreamStart(Map<String, String> attributes) throws IOException {
-        out.write(MAGIC);
+        writeStreamStart(attributes, true);
+    }
+
+    /** Writes the opening stream-start stanza; the server's reply carries no magic ({@code withMagic} false). */
+    public void writeStreamStart(Map<String, String> attributes, boolean withMagic) throws IOException {
+        if (withMagic) {
+            out.write(MAGIC);
+        }
         ByteArrayOutputStream payload = new ByteArrayOutputStream();
         writeListStart(payload, 1 + attributes.size() * 2);
         payload.write(STREAM_START);
@@ -170,7 +177,7 @@ public final class FunXmppWriter {
         o.write(bytes);
     }
 
-    static byte[] utf8(String s) {
+    public static byte[] utf8(String s) {
         try {
             return s.getBytes("UTF-8");
         } catch (java.io.UnsupportedEncodingException e) {

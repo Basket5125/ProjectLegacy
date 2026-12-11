@@ -30,10 +30,17 @@ public final class FunXmppReader {
 
     /** Reads the 4-byte magic and the opening stream-start stanza; returns its attributes. */
     public Map<String, String> readStreamStart() throws IOException {
-        byte[] magic = new byte[4];
-        readFully(in, magic);
-        if (magic[0] != FunXmppWriter.MAGIC[0] || magic[1] != FunXmppWriter.MAGIC[1]) {
-            throw new FunXmppException("Bad FunXMPP magic");
+        return readStreamStart(true);
+    }
+
+    /** Reads the opening stream-start stanza, preceded by the magic when {@code withMagic} (client side). */
+    public Map<String, String> readStreamStart(boolean withMagic) throws IOException {
+        if (withMagic) {
+            byte[] magic = new byte[4];
+            readFully(in, magic);
+            if (magic[0] != FunXmppWriter.MAGIC[0] || magic[1] != FunXmppWriter.MAGIC[1]) {
+                throw new FunXmppException("Bad FunXMPP magic");
+            }
         }
         byte[] payload = readFramePayload(false);
         ByteArrayInputStream p = new ByteArrayInputStream(payload);

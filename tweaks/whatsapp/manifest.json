@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "id": "net.ple.whatsapp",
   "name": "WhatsApp 2.11 Revival",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "author": {
     "name": "PLE"
   },
-  "description": "Brings the original WhatsApp 2.11 (2014) back to life by bridging its FunXMPP/WAUTH-2 protocol to a modern linked-device engine. Requires the WhatsappLegacy app to be installed: PLE runs its bundled engine (whatsmeow) unmodified as a companion device, shows a pairing code the user links from their main phone, and answers the old app's c.whatsapp.net / v.whatsapp.net traffic locally so 1:1 text works. Root mode only. WORK IN PROGRESS: this release ships the verified FunXMPP codec and WAUTH-2 keystream only; end-to-end messaging needs the engine raw-TCP and helper-exec capabilities described in ADR-0018.",
+  "description": "Brings the original WhatsApp 2.11.234 (2014) back to life. Requires the WhatsappLegacy app to be installed: PLE runs its bundled engine unmodified as a linked device (you link it from your main phone with a pairing code shown in a notification) and answers the old app on e1..e16.whatsapp.net locally, so 1:1 text works. Root mode only. Groups, media and calls are not supported yet.",
   "sdkVersion": 1,
   "android": {
     "minSdk": 9,
@@ -23,15 +23,163 @@
   ],
   "intercept": [
     {
-      "host": "c.whatsapp.net",
-      "schemes": ["https"],
-      "ports": [443],
+      "host": "e1.whatsapp.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
       "mode": "handle"
     },
     {
-      "host": "v.whatsapp.net",
-      "schemes": ["https"],
-      "ports": [443],
+      "host": "e2.whatsapp.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "e3.whatsapp.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "e4.whatsapp.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "e5.whatsapp.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "e6.whatsapp.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "e7.whatsapp.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "e8.whatsapp.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "e9.whatsapp.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "e10.whatsapp.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "e11.whatsapp.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "e12.whatsapp.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "e13.whatsapp.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "e14.whatsapp.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "e15.whatsapp.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "e16.whatsapp.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
       "mode": "handle"
     }
   ],
@@ -42,12 +190,40 @@
   ],
   "settings": [
     {
+      "key": "cc",
+      "type": "string",
+      "label": "Country calling code",
+      "maxLength": 4,
+      "default": "",
+      "description": "Digits only, e.g. 48 for Poland or 49 for Germany."
+    },
+    {
       "key": "phone",
       "type": "string",
-      "label": "Phone number (international, digits only)",
+      "label": "Phone number",
       "maxLength": 20,
       "default": "",
-      "description": "The number of the WhatsApp account you will link from your main phone, e.g. 49151... No leading + or spaces."
+      "description": "The number of the WhatsApp account on your main phone, without the country code, digits only."
+    }
+  ],
+  "features": [
+    {
+      "id": "clock-shift",
+      "label": "Run WhatsApp 2.11 on a 2014 clock",
+      "description": "WhatsApp 2.11.234 stops working after July 2014. With root, PLE sets the system property wrap.com.whatsapp so only WhatsApp starts with a small library that moves its clock back by whole weeks. Message times are corrected by the same amount. Disabling the tweak clears the property.",
+      "requires": [
+        "root"
+      ],
+      "withoutNote": "Without root, WhatsApp 2.11 says it is out of date and does not connect."
+    },
+    {
+      "id": "registration",
+      "label": "Sign WhatsApp 2.11 in without SMS",
+      "description": "With root, PLE writes the old app's own registration files (number and a password only PLE knows) into its data folder, so it skips the sign-up that can no longer work. Your real account stays on your main phone.",
+      "requires": [
+        "root"
+      ],
+      "withoutNote": "Without root, WhatsApp 2.11 stays on its sign-up screen."
     }
   ]
 }
