@@ -68,9 +68,12 @@ and runs in **root mode**. Architecture:
    crypto, not the real WhatsApp servers.
 3. **Registration without MITM.** Since `v.whatsapp.net` HTTPS is pinned, **do not** intercept it. Instead, in root
    mode, **pre-seed the old app's registration state** by writing its private files directly (like restoring a
-   backup, no app modification): the `com.whatsapp_preferences` `me` (cc/number/jabber_id), `registration_state=3`,
-   and the `files/pw` blob in the client's format (`com.whatsapp.nx`: `jabber_id || salt(4) || iv(16) ||
-   AES/OFB(pw)`, AES key = `PBKDF2(jabber_id, salt, 16, 16)`), with the `pw` the FunXMPP server will accept. The old
+   backup, no app modification): `files/me` (Java-serialised `com.whatsapp.App$Me` {cc, number, jabber_id},
+   `serialVersionUID -0x1b17522e531f9a56`), `com.whatsapp_preferences` `registration_state=2` (+ `cc`, `ph`; the app
+   then shows only the "your name" screen), and `files/pw` in the client's format (`com.whatsapp.nx`):
+   `00 01 || salt(4) || iv(16) || AES-128/OFB(pw20)`, AES key = `PBKDF2-HMAC-SHA1(utf8(c7.a + jabber_id), salt, 16,
+   128 bit)` where `c7.a` is a 20-char constant from the APK. The 20-byte `pw` is chosen by the tweak and is the
+   WAUTH-2 password (`rob.m`, user = `jabber_id`). The old
    app then boots straight into the registered state. (Alternative if file-seeding proves brittle: a tiny engine
    capability to DNAT `v.whatsapp.net` is useless given the pin, so file-seeding is the chosen path.)
 4. **Engine bridge.** At enable, extract `assets/engine-armv7` from the **installed** WhatsappLegacy APK
@@ -85,6 +88,17 @@ and runs in **root mode**. Architecture:
    receipts; outgoing `<message>` → `/send`; delivery/read receipts both ways; presence/ping locally. Media and
    groups are phase 2. Unknown stanzas → safe acks.
 
+7. **Build-expiry clock window (blocker).** 2.11.234 hard-codes `com.whatsapp.i.b = 2014-08-10`. `App.Sb()`
+   (`now > i.b`) makes `messaging/qb` refuse to connect (`not-allowed/software-expired`); `App.Ub()` shows "clock
+   wrong" when `now < i.b - 92 d` or `now > i.b + 365 d`. The unmodified app therefore only works with its clock in
+   **2014-05-10 … 2014-08-10**. Chosen approach: a **per-app clock shift**, not a device clock change. Root sets the
+   system property `wrap.com.whatsapp` to `LD_PRELOAD=<shim.so>`; Zygote then starts that one app through a wrapper
+   with a tiny native shim that offsets `gettimeofday`/`clock_gettime(CLOCK_REALTIME)`/`time` into the window
+   (offset re-based every ~80 days; the bridge maps `t` timestamps by the same offset). Verified on the Galaxy S4
+   4.4.2 user build: root can set `wrap.*` and Zygote honours it for the non-debuggable 2.11.234 (process ran
+   under `/system/bin/logwrapper`). Building the shim needs the Android NDK (r25 targets API 19 armv7), which is a
+   toolchain addition (ADR-0002) awaiting approval. Without it the old app cannot connect at all.
+
 ## Consequences
 
 - **Verified now (this change):** the FunXMPP codec (`funxmpp`: `Node`, `FunXmppReader`, `FunXmppWriter`, the
@@ -98,7 +112,8 @@ and runs in **root mode**. Architecture:
   1. raw-TCP stream interception capability (bypass TLS termination for declared hosts, give the tweak the socket);
   2. helper-binary exec capability + tweak access to an installed app's `sourceDir`;
   3. registration-state file pre-seeding (root) in the `nx` `pw` format;
-  4. the FunXMPP server loop + whatsmeow HTTP translation.
+  4. the FunXMPP server loop + whatsmeow HTTP translation;
+  5. the per-app clock-shift shim (needs the NDK) — without it 2.11.234 never connects (item 7).
 - **Not doing:** intercepting the pinned `v.whatsapp.net` HTTPS; copying WhatsappLegacy's binary/code into the repo
   or `.ple`; forging anti-abuse checks; using any account during development.
 - Per-tweak Android range `minSdk 9, maxSdk 19` (ADR-0010): 2.11 targets old Androids; the S4 4.4.2 (API 19) is the
