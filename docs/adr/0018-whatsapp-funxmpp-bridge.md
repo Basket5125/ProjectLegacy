@@ -1,0 +1,105 @@
+# ADR-0018: WhatsApp 2.11 revival via a FunXMPP ↔ linked-device bridge
+
+- **Status:** accepted (design); implementation in progress
+- **Date:** 2026-12-11
+- **Phase:** 5
+
+## Context
+
+The goal is to revive the **original, unmodified** WhatsApp Android 2.11.234 (2014) client so it can send and
+receive 1:1 text with a real account. WhatsApp's 2014 servers are long gone and the registration/login protocol
+is obsolete, so the old client cannot reach the live network on its own.
+
+`WhatsappLegacy.apk` (a community client) ships, in `assets/engine-armv7`, a Go binary built on **whatsmeow** that
+links to WhatsApp as a **companion (linked) device** using the current protocol. Its Java UI drives that binary
+over a local HTTP API. We reuse that binary **unmodified** (its licence is unknown — it is never copied into the
+repo or a `.ple`; it is read from the installed APK at runtime).
+
+The bridge therefore has two sides:
+
+- **Old-app side:** terminate the 2.11 client's traffic locally and speak its protocol (FunXMPP + WAUTH-2).
+- **Engine side:** run the whatsmeow binary as a linked device and drive it over its local HTTP API.
+
+### Findings from reverse-engineering WhatsApp 2.11.234 (`~/apkstopatch/com.whatsapp_2.11.234-48446`)
+
+Decompiled with jadx/apktool; string arrays are XOR-obfuscated (`com.whatsapp.a7` key `42 79 41 50 44`;
+`com.whatsapp.c7` URLs use XOR `0x12`). Protocol classes: `zv` (writer), `fkb` (reader), `rg`/`qg` (login
+driver), `rdb` (keystream), `a7` (token dictionaries).
+
+1. **Message stream is raw FunXMPP, not TLS.** `com.whatsapp.messaging.qb` opens a plain `Socket` to
+   `c.whatsapp.net:443` (and `e1..e16.whatsapp.net`) and wraps it in `zv`/`fkb` directly — **no SSL**. The engine
+   must hand the tweak the **raw decrypted-free TCP stream**, not an HTTP request. The frame format is a 3-byte
+   header (4-bit flag nibble — `0x8` = encrypted; 20-bit length) over a token-compressed stanza tree.
+2. **Token dictionaries** are `a7.a` (primary, 205 entries, single-byte tokens 3..204) and `a7.b` (secondary, 183
+   entries, two-byte token `0xEC lo`). Extracted verbatim into `FunXmppTokens`.
+3. **WAUTH-2** (`rg`/`rdb`): four 20-byte keys `key_i = PBKDF2-HMAC-SHA1(password, challenge || i, 2, 20)`,
+   `i=1..4`. Each direction has its own RC4 stream (drop 768) and HMAC-SHA1 key; a frame's MAC is the first 4
+   bytes of `HMAC(ciphertext || counter_be32)` with a per-direction frame counter. Server→client:
+   cipher key3 / MAC key4 / MAC after ciphertext. Client→server: cipher key1 / MAC key2 / MAC before ciphertext.
+   The login `<response>` blob is `mac4 || RC4(user || challenge || timestamp)`.
+4. **Registration (`v.whatsapp.net/v2/{exist,code,register}`) is HTTPS pinned to a private root.** `com.whatsapp.qf`
+   uses an `SSLSocketFactory` (`xb`) whose trust manager (`hb`) accepts **only** an embedded *ValiCert Class 2*
+   root (expired 2019-06-26). PLE's CA cannot forge a chain to it, so **registration cannot be MITMed** with
+   `ca_trust` — this rules out the "answer `exist/code/register`" plan for an unmodified APK over HTTPS.
+
+### WhatsappLegacy local HTTP API (from its `classes.dex` and `engine-armv7` strings)
+
+- Helper launch (`org.legacychat.local.EngineService`): `engine-armv7 -data <dir> -listen 127.0.0.1:<port>
+  -dns <csv>`; env `LEGACYCHAT_TOKEN=<64-hex>`, `SSL_CERT_FILE=<ca-bundle.crt>`, `GOMEMLIMIT=96MiB`,
+  `GOMAXPROCS=2`, `TMPDIR=<cache>`. Requires armeabi-v7a/arm64. Stdout is a line protocol: `ENGINE_READY`,
+  `NEW_MESSAGE <json>`, `CALL_UPDATE`/`CALL_EVENT`.
+- HTTP: `http://127.0.0.1:<port><path>`, header `Authorization: Bearer <token>`; JSON bodies POST, else GET.
+  Routes: `/pair` (`{phone}` → `{code}`), `/status` (`{paired,pairReady,...}`), `/chats`, `/contacts`,
+  `/messages?chat=<jid>`, `/send` (`{chat,text,replyTo?}`), `/history`, `/activity` (`{active}`), `/refresh`,
+  `/avatar?jid=`, `/presence?chat=`, plus media/calls/groups. Message JSON: `{id,sender,text,mine,ts,delivery,...}`.
+
+## Decision
+
+Build the tweak `net.ple.whatsapp` (`net.ple.tweaks.whatsapp`). It **requires WhatsappLegacy to be installed**
+and runs in **root mode**. Architecture:
+
+1. **Transport.** The old app's `c.whatsapp.net:443` stream is **raw FunXMPP**. DNAT it (per-host, `iptables_redirect`)
+   to an engine listener that does **not** do TLS and hands the tweak a bidirectional byte stream. This needs a
+   new engine capability — a **raw-TCP stream handler** — because the current `EngineServer` only terminates TLS
+   and serves HTTP/1.1 (SDK `Router`/`Handler` are request/response only). See "Consequences / engine work".
+2. **FunXMPP server.** The tweak speaks FunXMPP over that stream: stream-start, `<stream:features>` + `<challenge>`,
+   WAUTH-2 with a password **the tweak itself chose and remembers**, then presence/receipts/ping and
+   `<message><body>`. Because the tweak owns both the password and the server, it only has to match the *client's*
+   crypto, not the real WhatsApp servers.
+3. **Registration without MITM.** Since `v.whatsapp.net` HTTPS is pinned, **do not** intercept it. Instead, in root
+   mode, **pre-seed the old app's registration state** by writing its private files directly (like restoring a
+   backup, no app modification): the `com.whatsapp_preferences` `me` (cc/number/jabber_id), `registration_state=3`,
+   and the `files/pw` blob in the client's format (`com.whatsapp.nx`: `jabber_id || salt(4) || iv(16) ||
+   AES/OFB(pw)`, AES key = `PBKDF2(jabber_id, salt, 16, 16)`), with the `pw` the FunXMPP server will accept. The old
+   app then boots straight into the registered state. (Alternative if file-seeding proves brittle: a tiny engine
+   capability to DNAT `v.whatsapp.net` is useless given the pin, so file-seeding is the chosen path.)
+4. **Engine bridge.** At enable, extract `assets/engine-armv7` from the **installed** WhatsappLegacy APK
+   (`PackageManager.sourceDir`; no redistribution) into PLE's private dir, run it unmodified with the exact same
+   args/env WhatsappLegacy uses (so the server sees only WhatsappLegacy — no extra spoofing), keep it alive, stop
+   it on disable. Data dir is PLE-private (separate from WhatsappLegacy's). This needs a new engine capability —
+   **run a helper binary** (app-private `exec`, or `root` exec) — plus a way for a tweak to read the installed
+   APK's `sourceDir` (not in SDK 1 today).
+5. **Pairing.** Call the engine's `/pair`, show the code/QR to the user via `notifyUser`/status text. **The user
+   links it from their main phone** (WhatsApp → Linked devices). PLE never uses any account itself.
+6. **Translation.** Map FunXMPP contacts-sync → `/contacts`; incoming `NEW_MESSAGE` → `<message><body>` +
+   receipts; outgoing `<message>` → `/send`; delivery/read receipts both ways; presence/ping locally. Media and
+   groups are phase 2. Unknown stanzas → safe acks.
+
+## Consequences
+
+- **Verified now (this change):** the FunXMPP codec (`funxmpp`: `Node`, `FunXmppReader`, `FunXmppWriter`, the
+  extracted `FunXmppTokens`) and the WAUTH-2 keystream (`wauth`: `Rc4`, `Pbkdf2`, `KeyStream`), with JVM
+  known-answer tests (RC4, RFC 6070 PBKDF2) and codec round-trip tests. These are transport-independent and reused
+  whatever the engine wiring looks like.
+- **Needs confirmation against a live capture:** the WAUTH-2 direction→key mapping and MAC placement, the exact
+  handshake ordering, the challenge/nonce source, and the login-blob layout. Static RE is consistent but not
+  proof; a single recorded 2.11 handshake would settle it.
+- **Engine work still required for milestone 1 (1:1 text):**
+  1. raw-TCP stream interception capability (bypass TLS termination for declared hosts, give the tweak the socket);
+  2. helper-binary exec capability + tweak access to an installed app's `sourceDir`;
+  3. registration-state file pre-seeding (root) in the `nx` `pw` format;
+  4. the FunXMPP server loop + whatsmeow HTTP translation.
+- **Not doing:** intercepting the pinned `v.whatsapp.net` HTTPS; copying WhatsappLegacy's binary/code into the repo
+  or `.ple`; forging anti-abuse checks; using any account during development.
+- Per-tweak Android range `minSdk 9, maxSdk 19` (ADR-0010): 2.11 targets old Androids; the S4 4.4.2 (API 19) is the
+  reference device.

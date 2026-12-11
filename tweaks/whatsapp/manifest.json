@@ -1,0 +1,53 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.whatsapp",
+  "name": "WhatsApp 2.11 Revival",
+  "version": "0.0.1",
+  "author": {
+    "name": "PLE"
+  },
+  "description": "Brings the original WhatsApp 2.11 (2014) back to life by bridging its FunXMPP/WAUTH-2 protocol to a modern linked-device engine. Requires the WhatsappLegacy app to be installed: PLE runs its bundled engine (whatsmeow) unmodified as a companion device, shows a pairing code the user links from their main phone, and answers the old app's c.whatsapp.net / v.whatsapp.net traffic locally so 1:1 text works. Root mode only. WORK IN PROGRESS: this release ships the verified FunXMPP codec and WAUTH-2 keystream only; end-to-end messaging needs the engine raw-TCP and helper-exec capabilities described in ADR-0018.",
+  "sdkVersion": 1,
+  "android": {
+    "minSdk": 9,
+    "maxSdk": 19
+  },
+  "targets": [
+    {
+      "package": "com.whatsapp",
+      "versionCodes": {
+        "min": 48446,
+        "max": 48446
+      }
+    }
+  ],
+  "intercept": [
+    {
+      "host": "c.whatsapp.net",
+      "schemes": ["https"],
+      "ports": [443],
+      "mode": "handle"
+    },
+    {
+      "host": "v.whatsapp.net",
+      "schemes": ["https"],
+      "ports": [443],
+      "mode": "handle"
+    }
+  ],
+  "entryPoint": "net.ple.tweaks.whatsapp.WhatsappTweak",
+  "requires": [
+    "root",
+    "iptables_redirect"
+  ],
+  "settings": [
+    {
+      "key": "phone",
+      "type": "string",
+      "label": "Phone number (international, digits only)",
+      "maxLength": 20,
+      "default": "",
+      "description": "The number of the WhatsApp account you will link from your main phone, e.g. 49151... No leading + or spaces."
+    }
+  ]
+}
