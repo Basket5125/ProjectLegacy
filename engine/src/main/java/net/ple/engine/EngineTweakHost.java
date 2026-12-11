@@ -30,6 +30,57 @@ final class EngineTweakHost implements TweakHost {
     private final Map<String, CopyOnWriteArrayList<Entry>> observers =
             new ConcurrentHashMap<String, CopyOnWriteArrayList<Entry>>();
     private final Map<String, Long> lastNotice = new HashMap<String, Long>();
+    private final Map<String, Entry2> rawHandlers = new ConcurrentHashMap<String, Entry2>();
+
+    private static final class Entry2 {
+        final String tweakId;
+        final net.ple.sdk.RawStreamHandler handler;
+
+        Entry2(String tweakId, net.ple.sdk.RawStreamHandler handler) {
+            this.tweakId = tweakId;
+            this.handler = handler;
+        }
+    }
+
+    @Override
+    public void handleRawStream(String tweakId, String host, net.ple.sdk.RawStreamHandler handler) {
+        rawHandlers.put(host, new Entry2(tweakId, handler));
+        log.info(tweakId, "handling raw streams of " + host);
+    }
+
+    /** Engine-server hook: hands a non-TLS connection to the tweak that registered its host (ADR-0018). */
+    boolean serveRaw(String host, java.io.InputStream in, java.io.OutputStream out) throws java.io.IOException {
+        Entry2 e = rawHandlers.get(host.toLowerCase(Locale.US));
+        if (e == null) {
+            return false;
+        }
+        try {
+            e.handler.serve(host, in, out);
+        } catch (java.io.IOException ex) {
+            log.info(e.tweakId, "raw stream of " + host + " ended: " + ex);
+        } catch (RuntimeException ex) {
+            log.warn(e.tweakId, "raw stream handler failed", ex);
+        }
+        return true;
+    }
+
+    @Override
+    public java.io.File dataDir(String tweakId) {
+        java.io.File d = new java.io.File(context.getFilesDir(), "tweak-data/" + tweakId);
+        if (!d.isDirectory() && !d.mkdirs()) {
+            throw new IllegalStateException("cannot create " + d);
+        }
+        return d;
+    }
+
+    @Override
+    public String installedPackagePath(String packageName) {
+        try {
+            return context.getPackageManager().getApplicationInfo(packageName, 0).sourceDir;
+        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
+            return null;
+        }
+    }
 
     EngineTweakHost(Context context, EngineLogImpl log) {
         this.context = context;
@@ -64,6 +115,11 @@ final class EngineTweakHost implements TweakHost {
 
     /** Drops every observer of an unloaded tweak. */
     void forget(String tweakId) {
+        for (Map.Entry<String, Entry2> r : rawHandlers.entrySet()) {
+            if (r.getValue().tweakId.equals(tweakId)) {
+                rawHandlers.remove(r.getKey());
+            }
+        }
         for (List<Entry> list : observers.values()) {
             for (Entry e : list) {
                 if (e.tweakId.equals(tweakId)) {
