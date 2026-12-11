@@ -30,7 +30,8 @@ import net.ple.sdk.Logger;
 final class EngineHelper {
 
     /** WhatsappLegacy package names known to ship {@code assets/engine-armv7}. */
-    static final String[] LEGACY_PACKAGES = {"org.legacychat.local.mediatest.fix", "org.legacychat.local"};
+    static final String[] LEGACY_PACKAGES = {"org.legacychat.local.mediatest", "org.legacychat.local.mediatest.fix",
+        "org.legacychat.local"};
 
     interface Listener {
         void onReady();
