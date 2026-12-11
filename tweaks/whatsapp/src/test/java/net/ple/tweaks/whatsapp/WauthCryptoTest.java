@@ -52,12 +52,11 @@ class WauthCryptoTest {
     }
 
     /** Mirror of the client side: produce a client->server frame the engine's KeyStream must accept. */
-    private static byte[] clientToServerFrame(byte[] password, byte[] nonce, int counter, byte[] plaintext)
-            throws Exception {
-        byte[] k1 = key(password, nonce, 1);
+    private static byte[] clientToServerFrame(Rc4 clientOut, byte[] password, byte[] nonce, int counter,
+            byte[] plaintext) throws Exception {
         byte[] k2 = key(password, nonce, 2);
         byte[] ct = plaintext.clone();
-        new Rc4(k1, Rc4.DROP).process(ct, 0, ct.length);
+        clientOut.process(ct, 0, ct.length);
         javax.crypto.Mac m = javax.crypto.Mac.getInstance("HmacSHA1");
         m.init(new javax.crypto.spec.SecretKeySpec(k2, "HmacSHA1"));
         m.update(ct);
@@ -84,9 +83,11 @@ class WauthCryptoTest {
         KeyStream server = new KeyStream(password, nonce);
         byte[] plain0 = ascii("<iq type=\"get\"/>");
         byte[] plain1 = ascii("<presence/>");
-        assertArrayEquals(plain0, server.decode(clientToServerFrame(password, nonce, 0, plain0)));
+        // The client's RC4 stream continues across frames, like the real one.
+        Rc4 clientOut = new Rc4(key(password, nonce, 1), Rc4.DROP);
+        assertArrayEquals(plain0, server.decode(clientToServerFrame(clientOut, password, nonce, 0, plain0)));
         // Per-frame counter must advance on both ends or the MAC check fails on the next frame.
-        assertArrayEquals(plain1, server.decode(clientToServerFrame(password, nonce, 1, plain1)));
+        assertArrayEquals(plain1, server.decode(clientToServerFrame(clientOut, password, nonce, 1, plain1)));
     }
 
     @Test
@@ -94,7 +95,8 @@ class WauthCryptoTest {
         byte[] password = ascii("secret");
         byte[] nonce = hex("aabbccdd");
         KeyStream server = new KeyStream(password, nonce);
-        byte[] frame = clientToServerFrame(password, nonce, 0, ascii("hello"));
+        byte[] frame = clientToServerFrame(new Rc4(key(password, nonce, 1), Rc4.DROP), password, nonce, 0,
+                ascii("hello"));
         frame[frame.length - 1] ^= 0x01;
         assertThrows(FunXmppException.class, () -> server.decode(frame));
     }
