@@ -1,6 +1,6 @@
 # ADR-0018: WhatsApp 2.11 revival via a FunXMPP ↔ linked-device bridge
 
-- **Status:** accepted (design); implementation in progress
+- **Status:** accepted; milestone 1 implemented (0.1.0), end-to-end pending the user's pairing
 - **Date:** 2026-12-11
 - **Phase:** 5
 
@@ -96,8 +96,10 @@ and runs in **root mode**. Architecture:
    with a tiny native shim that offsets `gettimeofday`/`clock_gettime(CLOCK_REALTIME)`/`time` into the window
    (offset re-based every ~80 days; the bridge maps `t` timestamps by the same offset). Verified on the Galaxy S4
    4.4.2 user build: root can set `wrap.*` and Zygote honours it for the non-debuggable 2.11.234 (process ran
-   under `/system/bin/logwrapper`). Building the shim needs the Android NDK (r25 targets API 19 armv7), which is a
-   toolchain addition (ADR-0002) awaiting approval. Without it the old app cannot connect at all.
+   under `/system/bin/logwrapper`). The shim (`tweaks/whatsapp/native/pleclock.c`, NDK 25.2 per ADR-0002, embedded as
+   `ClockShim.java`) was verified on the S4: loaded via `WrapperInit`, the app's own log showed the shifted date.
+   The offset is whole weeks (weekday and time of day stay right) and is kept while the app's date stays inside
+   the window. Note: `files/pw` is the blob above wrapped as a Java-serialised `byte[]` (`nx.a([B,File)`).
 
 ## Consequences
 
@@ -108,12 +110,12 @@ and runs in **root mode**. Architecture:
 - **Needs confirmation against a live capture:** the WAUTH-2 direction→key mapping and MAC placement, the exact
   handshake ordering, the challenge/nonce source, and the login-blob layout. Static RE is consistent but not
   proof; a single recorded 2.11 handshake would settle it.
-- **Engine work still required for milestone 1 (1:1 text):**
-  1. raw-TCP stream interception capability (bypass TLS termination for declared hosts, give the tweak the socket);
-  2. helper-binary exec capability + tweak access to an installed app's `sourceDir`;
-  3. registration-state file pre-seeding (root) in the `nx` `pw` format;
-  4. the FunXMPP server loop + whatsmeow HTTP translation;
-  5. the per-app clock-shift shim (needs the NDK) — without it 2.11.234 never connects (item 7).
+- **Milestone 1 (1:1 text), implemented in 0.1.0:** raw-TCP streams for declared hosts (`e1..e16.whatsapp.net`,
+  SDK `handleRawStream`), `dataDir`/`installedPackagePath`, the engine-helper runner (`EngineHelper`), root seeding
+  (`Registration`, `OldAppSetup`, feature `registration`), the clock shift (feature `clock-shift`, property cleared
+  on disable, `t` mapped by the offset) and the FunXMPP server (`FunXmppServer`: login, `<message>` →
+  `/send` + `<ack class="message">`, `NEW_MESSAGE` → `<message><body>`, contact sync, ping, empty results for other
+  `iq`). Not yet: delivery receipts from the engine, groups, media, messages sent from the main phone.
 - **Not doing:** intercepting the pinned `v.whatsapp.net` HTTPS; copying WhatsappLegacy's binary/code into the repo
   or `.ple`; forging anti-abuse checks; using any account during development.
 - Per-tweak Android range `minSdk 9, maxSdk 19` (ADR-0010): 2.11 targets old Androids; the S4 4.4.2 (API 19) is the
