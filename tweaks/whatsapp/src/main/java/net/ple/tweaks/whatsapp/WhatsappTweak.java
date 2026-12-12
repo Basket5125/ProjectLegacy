@@ -139,7 +139,9 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         }
         if (ctx.isFeatureEnabled(FEATURE_CLOCK)) {
             try {
-                long chosen = OldAppSetup.chooseOffset(System.currentTimeMillis() / 1000, offset);
+                long nowSec = System.currentTimeMillis() / 1000;
+                long chosen = OldAppSetup.withZoneCorrection(nowSec,
+                        OldAppSetup.chooseOffset(nowSec, OldAppSetup.wholeWeeks(offset)));
                 OldAppSetup.installClockShift(ctx.root(FEATURE_CLOCK), ctx.dataDir(), chosen);
                 offset = chosen;
                 store.put("clockOffset", Long.toString(chosen));
@@ -179,6 +181,8 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
                     if (paired && !linked) {
                         context().log().info("whatsapp: linked to the main phone");
                         linked = true;
+                        // Once per enable: refreshes the old app's history (idempotent, see HistoryImport).
+                        importHistory(e);
                     } else if (!paired) {
                         linked = false;
                         long now = System.currentTimeMillis();
@@ -352,6 +356,86 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             }
         }
         return on;
+    }
+
+    private final java.util.Map<String, byte[]> avatars = new java.util.HashMap<String, byte[]>();
+
+    @Override
+    public byte[] avatar(String user, boolean preview) {
+        String key = user + (preview ? "/p" : "/i");
+        synchronized (avatars) {
+            if (avatars.containsKey(key)) {
+                return avatars.get(key);
+            }
+        }
+        byte[] out = null;
+        EngineHelper e = engine;
+        if (e != null && e.isReady()) {
+            try {
+                byte[] full = e.callBytes("/avatar?jid=" + java.net.URLEncoder.encode(user + FunXmppServer.USER_SUFFIX,
+                        "UTF-8"));
+                out = full == null || full.length == 0 ? null : preview ? Avatars.preview(full) : full;
+            } catch (IOException ex) {
+                context().log().debug("whatsapp: avatar: " + ex.getMessage());
+            }
+        }
+        synchronized (avatars) {
+            avatars.put(key, out);
+        }
+        return out;
+    }
+
+    /** Copies recent one-to-one history from the linked device into the old app's database (once). */
+    private void importHistory(EngineHelper e) {
+        TweakContext ctx = context();
+        if (!ctx.isFeatureEnabled(FEATURE_REGISTRATION)) {
+            return;
+        }
+        try {
+            Object chats = Json.parse(e.call("/chats", null));
+            java.util.Map<String, List<HistoryImport.Msg>> all =
+                    new java.util.LinkedHashMap<String, List<HistoryImport.Msg>>();
+            int total = 0;
+            if (chats instanceof List) {
+                for (Object c : (List<?>) chats) {
+                    String jid = Json.string(c, "jid");
+                    if (jid == null || !jid.endsWith(FunXmppServer.USER_SUFFIX)) {
+                        continue;
+                    }
+                    Object msgs = Json.parse(e.call("/messages?chat=" + java.net.URLEncoder.encode(jid, "UTF-8"), null));
+                    List<HistoryImport.Msg> list = new ArrayList<HistoryImport.Msg>();
+                    if (msgs instanceof List) {
+                        for (Object m : (List<?>) msgs) {
+                            String text = m instanceof java.util.Map ? HistoryImport.textOf((java.util.Map<?, ?>) m) : null;
+                            String id = Json.string(m, "id");
+                            long ts = Json.number(m, "ts");
+                            if (text != null && id != null && ts > 0) {
+                                list.add(new HistoryImport.Msg(id, Json.bool(m, "mine"), text, ts));
+                            }
+                        }
+                    }
+                    java.util.Collections.sort(list, new java.util.Comparator<HistoryImport.Msg>() {
+                        @Override
+                        public int compare(HistoryImport.Msg a, HistoryImport.Msg b) {
+                            return a.realSeconds < b.realSeconds ? -1 : a.realSeconds == b.realSeconds ? 0 : 1;
+                        }
+                    });
+                    if (!list.isEmpty()) {
+                        all.put(jid, list);
+                        total += list.size();
+                    }
+                }
+            }
+            int n = HistoryImport.run(ctx.root(FEATURE_REGISTRATION), ctx.dataDir(), all, offset);
+            ctx.log().info("whatsapp: history imported (" + n + " of " + total + " messages in " + all.size()
+                    + " chats); reopen WhatsApp");
+            ctx.notifyUser("WhatsApp 2.11: chat history ready",
+                    "Recent chats were copied into WhatsApp 2.11. Open it again to see them.", PAIR_HELP_URL);
+        } catch (IOException ex) {
+            ctx.log().warn("whatsapp: history import failed: " + ex.getMessage());
+        } catch (RuntimeException ex) {
+            ctx.log().warn("whatsapp: history import failed: " + ex);
+        }
     }
 
     @Override

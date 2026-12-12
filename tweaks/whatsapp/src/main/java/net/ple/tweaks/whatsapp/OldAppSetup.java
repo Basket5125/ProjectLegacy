@@ -48,6 +48,23 @@ final class OldAppSetup {
         return Math.max(0, weeks) * week;
     }
 
+    /** {@code offset} rounded to whole weeks (drops an earlier time-zone correction). */
+    static long wholeWeeks(long offset) {
+        long week = 7 * DAY;
+        return Math.round(offset / (double) week) * week;
+    }
+
+    /**
+     * Adds the difference between the zone offsets at the shifted and the real instant, so the app's local
+     * time of day matches the phone's even when daylight saving differs (summer 2014 vs a winter today).
+     */
+    static long withZoneCorrection(long realNowSeconds, long weeksOffset) {
+        java.util.TimeZone tz = java.util.TimeZone.getDefault();
+        long fakeOffset = tz.getOffset((realNowSeconds - weeksOffset) * 1000L) / 1000L;
+        long realOffset = tz.getOffset(realNowSeconds * 1000L) / 1000L;
+        return weeksOffset + (fakeOffset - realOffset);
+    }
+
     /** Installs the clock shim and points {@code wrap.com.whatsapp} at it; the app restarts on its next launch. */
     static void installClockShift(RootAccess root, File work, long offsetSeconds) throws IOException {
         File so = new File(work, "libpleclock.so");

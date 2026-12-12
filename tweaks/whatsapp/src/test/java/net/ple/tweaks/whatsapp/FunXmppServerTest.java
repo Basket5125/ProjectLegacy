@@ -103,6 +103,11 @@ class FunXmppServerTest {
     }
 
     static final class FakeBackend implements FunXmppServer.Backend {
+        @Override
+        public byte[] avatar(String jid, boolean preview) {
+            return null;
+        }
+
         final BlockingQueue<FunXmppServer.Session> sessions = new ArrayBlockingQueue<FunXmppServer.Session>(2);
         final List<String> sent = new ArrayList<String>();
         byte[] nonce;

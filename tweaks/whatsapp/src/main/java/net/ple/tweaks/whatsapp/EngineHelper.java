@@ -288,6 +288,37 @@ final class EngineHelper {
         }
     }
 
+    /** GETs raw bytes (an image) from the engine's local API; null on 404 / no content. */
+    byte[] callBytes(String path) throws IOException {
+        if (!ready) {
+            throw new IOException("engine helper not ready");
+        }
+        HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + port + path).openConnection();
+        c.setConnectTimeout(5000);
+        c.setReadTimeout(30000);
+        c.setRequestProperty("Authorization", "Bearer " + token);
+        try {
+            int code = c.getResponseCode();
+            if (code == 404 || code == 204) {
+                return null;
+            }
+            if (code >= 400) {
+                throw new IOException("engine " + path.replaceAll("\\?.*", "") + " -> HTTP " + code);
+            }
+            InputStream in = c.getInputStream();
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) {
+                buf.write(b, 0, n);
+            }
+            in.close();
+            return buf.toByteArray();
+        } finally {
+            c.disconnect();
+        }
+    }
+
     /** Calls the engine's local API; a non-null {@code jsonBody} makes it a POST. Returns the response body. */
     String call(String path, String jsonBody) throws IOException {
         if (!ready) {

@@ -50,6 +50,12 @@ final class FunXmppServer implements RawStreamHandler {
         /** For contact sync: which of these (full international digit) numbers are on WhatsApp. */
         List<String> registered(List<String> numbers);
 
+        /**
+         * Profile photo of {@code jid} (full international number, no suffix) as JPEG: a small square when
+         * {@code preview}, else the full image. Null when there is none.
+         */
+        byte[] avatar(String jid, boolean preview);
+
         /** Country calling code of the account, for numbers saved without one. */
         String countryCode();
 
@@ -203,12 +209,28 @@ final class FunXmppServer implements RawStreamHandler {
             if ("urn:xmpp:whatsapp:sync".equals(xmlns) && sync != null) {
                 reply.addChild(syncResult(sync));
             } else if ("w:profile:picture".equals(xmlns)) {
-                // No photo kept here: answer "not found" so the app shows its default picture.
-                reply.setAttr("type", "error");
-                Node error = Node.of("error");
-                error.setAttr("code", "404");
-                error.setAttr("text", "item-not-found");
-                reply.addChild(error);
+                String target = iq.attr("to");
+                Node asked = iq.child("picture");
+                boolean preview = asked != null && "preview".equals(asked.attr("type"));
+                String who = target == null ? user() : target.substring(0, Math.max(0, target.indexOf('@')));
+                byte[] jpeg = "get".equals(type) && who != null && who.length() > 0
+                        ? backend.avatar(who, preview) : null;
+                if (jpeg != null) {
+                    Node pic = new Node("picture", null, null, jpeg);
+                    pic.setAttr("type", preview ? "preview" : "image");
+                    pic.setAttr("id", Integer.toString(java.util.Arrays.hashCode(jpeg) & 0x7fffffff));
+                    if (target != null) {
+                        reply.setAttr("from", target);
+                    }
+                    reply.addChild(pic);
+                } else {
+                    // No photo: "not found" makes the app show its default picture.
+                    reply.setAttr("type", "error");
+                    Node error = Node.of("error");
+                    error.setAttr("code", "404");
+                    error.setAttr("text", "item-not-found");
+                    reply.addChild(error);
+                }
             } else if (first != null && !NO_BODY.contains(xmlns)) {
                 // Most GETs (privacy list, push config, server props, status...) require the asked-for element
                 // back in the result; 2.11 throws "failed require" without it. An empty copy is enough.
