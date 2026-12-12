@@ -480,8 +480,12 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         if (group && participant == null) {
             return;
         }
+        if (Json.bool(m, "photo") && text != null) {
+            text = text.replaceFirst("^\\[[^\\]]{1,20}\\]\\s*", "").trim(); // The engine's "[Photo] " label.
+        }
         if (Json.bool(m, "photo") || text == null || text.length() == 0) {
             if (deliverPhoto(s, m, jid, id, participant, seconds)) {
+                markHistoryDirty(); // The import stores the picture itself, so the old app shows it.
                 if (text == null || text.length() == 0) {
                     return;
                 }

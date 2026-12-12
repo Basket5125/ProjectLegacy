@@ -321,6 +321,19 @@ final class HistoryImport {
                 // The app's own "subject" notice rows without an author crash ConversationRowDivider.
                 db.delete("messages", "key_remote_jid LIKE '%@g.us' AND key_from_me=1 AND status=6 "
                         + "AND remote_resource IS NULL", null);
+                // A group list sync makes 2.11 add "subject" and "added" notices stamped with the current time,
+                // which lifts every group to the top of the chat list. Date them just before the group's first
+                // message (or the oldest stored message for an empty group).
+                db.execSQL("UPDATE messages SET timestamp = COALESCE((SELECT MIN(r.timestamp) FROM messages r "
+                        + "WHERE r.key_remote_jid = messages.key_remote_jid AND r.status <> 6 AND r.timestamp > 0), "
+                        + "(SELECT MIN(timestamp) FROM messages WHERE timestamp > 0)) - 1000 "
+                        + "WHERE key_remote_jid LIKE '%@g.us' AND status = 6 AND key_from_me = 1 "
+                        + "AND timestamp > COALESCE((SELECT MAX(r.timestamp) FROM messages r "
+                        + "WHERE r.key_remote_jid = messages.key_remote_jid AND r.status <> 6), 0)");
+                db.execSQL("UPDATE chat_list SET message_table_id = (SELECT _id FROM messages "
+                        + "WHERE messages.key_remote_jid = chat_list.key_remote_jid "
+                        + "ORDER BY timestamp DESC, _id DESC LIMIT 1) WHERE key_remote_jid LIKE '%@g.us' "
+                        + "AND EXISTS (SELECT 1 FROM messages WHERE messages.key_remote_jid = chat_list.key_remote_jid)");
                 // Groups the linked device gave no date for are dated by their oldest stored message.
                 Cursor first = db.rawQuery("SELECT key_remote_jid, MIN(timestamp) FROM messages "
                         + "WHERE key_remote_jid LIKE '%@g.us' AND timestamp > 0 GROUP BY key_remote_jid", null);
