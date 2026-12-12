@@ -121,6 +121,8 @@ public final class Engine {
     static final String MODE_ROOT = "root";
     static final String MODE_VPN = "vpn";
     static final String MODE_NONE = "none";
+    /** Engine-level setting of every tweak with targets: extra apps its interception also covers (ADR-0019). */
+    public static final String SCOPE_APPS_KEY = "ple.scopeApps";
     /** Android's media server (ADR-0019 {@code @mediaserver}). */
     private static final int MEDIA_SERVER_UID = 1013;
     private static final String KEY_PREFER_VPN = "mode.preferVpn";
@@ -1406,6 +1408,34 @@ public final class Engine {
             }
             out.add(v);
         }
+        if (isScoped(m)) {
+            Model.SettingValue v = new Model.SettingValue();
+            v.key = SCOPE_APPS_KEY;
+            v.type = "string";
+            v.label = "Also intercept for these apps";
+            v.description = "With root, only the tweak's own apps are redirected. Pick other apps that should be too.";
+            v.value = user.get(SCOPE_APPS_KEY);
+            out.add(v);
+        }
+        return out;
+    }
+
+    /** True if the tweak's interception is limited to its apps (it has targets and intercepts hosts). */
+    private static boolean isScoped(Manifest m) {
+        return !m.targets().isEmpty() && !m.intercept().isEmpty();
+    }
+
+    /** Packages (or {@code @mediaserver}) of a {@link #SCOPE_APPS_KEY} value; invalid entries are dropped. */
+    static List<String> scopeApps(String value) {
+        List<String> out = new ArrayList<String>();
+        if (value != null) {
+            for (String pkg : value.split("[,;\\s]+")) {
+                if (pkg.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")
+                        || net.ple.engine.caps.TlsFixCapability.MEDIA_SERVER.equals(pkg)) {
+                    out.add(pkg);
+                }
+            }
+        }
         return out;
     }
 
@@ -1413,6 +1443,20 @@ public final class Engine {
         Map<String, Setting> declared = new LinkedHashMap<String, Setting>();
         for (Setting s : m.settings()) {
             declared.put(s.key(), s);
+        }
+        if (values.containsKey(SCOPE_APPS_KEY) && isScoped(m)) {
+            Map<String, String> rest = new LinkedHashMap<String, String>(values);
+            String v = rest.remove(SCOPE_APPS_KEY);
+            StringBuilder clean = new StringBuilder();
+            for (String pkg : scopeApps(v)) {
+                clean.append(clean.length() > 0 ? "," : "").append(pkg);
+            }
+            tweaks.userSettings(m.id()).put(SCOPE_APPS_KEY, clean.length() == 0 ? null : clean.toString());
+            String msg = rest.isEmpty() ? "saved app scope of " + m.id() : doSetSettings(m, rest);
+            if (loaded.containsKey(m.id())) {
+                applySystem(); // ADR-0019: new uids for the iptables owner rules
+            }
+            return msg;
         }
         for (Map.Entry<String, String> e : values.entrySet()) {
             Setting s = declared.get(e.getKey());
@@ -2038,6 +2082,7 @@ public final class Engine {
                             apps.add(target.packageName());
                         }
                         apps.addAll(r.apps());
+                        apps.addAll(scopeApps(tweaks.userSettings(t.manifest.id()).get(SCOPE_APPS_KEY)));
                     }
                 }
             }

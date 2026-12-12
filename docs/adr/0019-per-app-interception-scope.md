@@ -21,6 +21,8 @@ In root mode with iptables, a host is intercepted only for the apps of the tweak
   allowed uid. Generic rules follow and send ports 443 and 80 to the passthrough ports 18445 and 18081.
 - `PassthroughServer` listens on those ports on every 127.80.x.y address. It finds the host from the local address,
   connects through the engine's own DNS, and pipes bytes unchanged. It does not decrypt, read or log traffic.
+- Every scoped tweak also gets an engine-level setting `ple.scopeApps`. In the tweak's details it opens the app
+  picker, so the user can add more apps to the scope. Saving it re-applies the iptables rules.
 - A host stays unscoped (intercepted for all apps) if any tweak intercepting it has no `targets`.
 - If the owner match is unavailable, `RedirectCapability` logs a warning and falls back to unscoped rules.
 - Forwarder and VPN modes stay unscoped.

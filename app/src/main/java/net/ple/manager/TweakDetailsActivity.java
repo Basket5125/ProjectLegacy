@@ -323,7 +323,8 @@ public final class TweakDetailsActivity extends BaseActivity {
         if ("secret".equals(s.type) && YouTubeLoginActivity.SETTING.equals(s.key)) {
             return youtubeSession(s);
         }
-        if ("includedApps".equals(s.key) && tweak != null && tweak.requires.contains("intercept_all_tls")) {
+        if ((s.key.equals("ple.scopeApps") || "includedApps".equals(s.key)) && tweak != null
+                && (s.key.equals("ple.scopeApps") || tweak.requires.contains("intercept_all_tls"))) {
             return appList(s, current);
         }
         if ("bool".equals(s.type)) {
