@@ -51,6 +51,63 @@ final class HistoryImport {
     }
 
     /** Shell lines copying {@code db} and its WAL side files (when present) to {@code to}, readable by us. */
+    private static final String PREFS = "/data/data/" + OldAppSetup.PACKAGE
+            + "/shared_prefs/" + OldAppSetup.PACKAGE + "_preferences.xml";
+
+    /**
+     * 2.11 keeps each group's members in its preferences ("pa-&lt;group&gt;": comma-separated jids). Members stored
+     * under their LID by earlier versions are switched to the person's number. True if the file changed.
+     */
+    static boolean fixMembers(File prefs, Map<String, String> lidPhones) throws IOException {
+        if (lidPhones.isEmpty()) {
+            return false;
+        }
+        byte[] raw = new byte[(int) prefs.length()];
+        java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(prefs));
+        try {
+            in.readFully(raw);
+        } finally {
+            in.close();
+        }
+        String xml = new String(raw, "UTF-8");
+        StringBuilder out = new StringBuilder(xml.length());
+        boolean changed = false;
+        int i = 0;
+        while (true) {
+            int start = xml.indexOf("<string name=\"pa-", i);
+            if (start < 0) {
+                break;
+            }
+            int open = xml.indexOf('>', start);
+            int close = open < 0 ? -1 : xml.indexOf("</string>", open);
+            if (close < 0) {
+                break;
+            }
+            out.append(xml, i, open + 1);
+            String[] jids = xml.substring(open + 1, close).split(",");
+            for (int k = 0; k < jids.length; k++) {
+                String pn = lidPhones.get(jids[k]);
+                if (pn != null) {
+                    jids[k] = pn;
+                    changed = true;
+                }
+                out.append(k == 0 ? "" : ",").append(jids[k]);
+            }
+            i = close;
+        }
+        out.append(xml.substring(i));
+        if (!changed) {
+            return false;
+        }
+        java.io.FileOutputStream w = new java.io.FileOutputStream(prefs);
+        try {
+            w.write(out.toString().getBytes("UTF-8"));
+        } finally {
+            w.close();
+        }
+        return true;
+    }
+
     private static String fetch(String db, File to) {
         String t = to.getAbsolutePath();
         return "{ cat " + db + " > '" + t + "' && chmod 666 '" + t + "'"
@@ -298,13 +355,17 @@ final class HistoryImport {
             long offsetSeconds) throws IOException {
         File copy = new File(work, "msgstore.db");
         File contacts = new File(work, "wa.db");
+        File prefs = new File(work, "prefs.xml");
+        prefs.delete();
         clean(copy);
         clean(contacts);
         // wa.db runs in WAL mode: committed rows may still sit in wa.db-wal, so the side files travel with it.
         RootAccess.Result r = root.run("am force-stop " + OldAppSetup.PACKAGE + "\n"
                 + "[ -f " + DB + " ] || exit 3\n"
                 + fetch(DB, copy) + "|| exit 6\n"
-                + "if [ -f " + CONTACTS_DB + " ]; then " + fetch(CONTACTS_DB, contacts) + "; fi\n", TIMEOUT);
+                + "if [ -f " + CONTACTS_DB + " ]; then " + fetch(CONTACTS_DB, contacts) + "; fi\n"
+                + "if [ -f " + PREFS + " ]; then cat " + PREFS + " > '" + prefs.getAbsolutePath() + "' && chmod 666 '"
+                + prefs.getAbsolutePath() + "'; fi\n", TIMEOUT);
         if (r.exitCode != 0) {
             throw new IOException("cannot copy msgstore.db (exit " + r.exitCode + ")");
         }
@@ -439,6 +500,7 @@ final class HistoryImport {
         if (haveContacts) {
             updateContacts(contacts, subjects, groupInfo, names, lidPhones, selfJid);
         }
+        boolean prefsChanged = prefs.isFile() && fixMembers(prefs, lidPhones);
         r = root.run("[ -d /data/data/" + OldAppSetup.PACKAGE + " ] || exit 3\n"
                 + "set -- $(ls -l " + DB + "); O=$2\n"
                 + "am force-stop " + OldAppSetup.PACKAGE + "\n"
@@ -447,7 +509,10 @@ final class HistoryImport {
                 + "chown $O:$O " + DB + " && chmod 660 " + DB + "\n"
                 + (haveContacts ? "cat '" + contacts.getAbsolutePath() + "' > " + CONTACTS_DB + " || exit 6\n"
                         + "rm -f " + CONTACTS_DB + "-journal " + CONTACTS_DB + "-wal " + CONTACTS_DB + "-shm\n"
-                        + "chown $O:$O " + CONTACTS_DB + " && chmod 660 " + CONTACTS_DB + "\n" : ""), TIMEOUT);
+                        + "chown $O:$O " + CONTACTS_DB + " && chmod 660 " + CONTACTS_DB + "\n" : "")
+                + (prefsChanged ? "cat '" + prefs.getAbsolutePath() + "' > " + PREFS + " || exit 6\n"
+                        + "chown $O:$O " + PREFS + " && chmod 660 " + PREFS + "\n" : ""), TIMEOUT);
+        prefs.delete();
         clean(copy);
         clean(contacts);
         if (r.exitCode != 0) {

@@ -746,8 +746,14 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             up = new String[] {null, name.endsWith(".aac") ? "audio" : "image",
                 token.substring(token.indexOf('-') + 1)};
         }
-        if (e == null || up == null) {
-            throw new IOException("unknown upload");
+        if (up == null) {
+            // From a version that kept no type/size in the URL: it can never be matched, and while unacknowledged
+            // it blocks the old app's send queue. Acknowledge and drop it.
+            context().log().info("whatsapp: dropped a stale media send");
+            return;
+        }
+        if (e == null) {
+            throw new IOException("linked device not running");
         }
         boolean audio = "audio".equals(up[1]);
         byte[] data = findSentFile(audio, parseLong(up[2]), up[0]);
@@ -774,8 +780,10 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         RootAccess root = context().root(FEATURE_REGISTRATION);
         String dirs = audio ? "'" + SD_MEDIA_ROOT + "/WhatsApp Voice Notes' '" + SD_MEDIA_ROOT + "/WhatsApp Audio'"
                 : "'" + SD_MEDIA_ROOT + "/WhatsApp Images'";
-        RootAccess.Result ls = root.run("ls -lR " + dirs + " 2>/dev/null", 20000L);
+        String voiceDir = "'" + SD_MEDIA_ROOT + "/WhatsApp Voice Notes'";
+        RootAccess.Result ls = root.run("ls -lR " + (audio ? voiceDir : dirs) + " 2>/dev/null", 20000L);
         List<String> candidates = new ArrayList<String>();
+        String newest = null;
         String dir = null;
         for (String line : ls.stdout.split("\n")) {
             line = line.trim();
@@ -791,7 +799,18 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             }
             // "-rw-rw-r-- media_rw media_rw 29892 2026-12-12 12:10 IMG-20140503-WA0004.jpg"
             String[] f = line.split("\\s+", 7);
-            if (f.length == 7 && f[3].equals(Long.toString(size)) && f[6].indexOf('\'') < 0) {
+            if (f.length != 7 || f[6].indexOf('\'') >= 0) {
+                continue;
+            }
+            if (audio) {
+                // 2.11 announces a voice note before recording ends (its size is a buffer size): take the newest.
+                String when = f[4] + " " + f[5];
+                if (newest == null || when.compareTo(newest) > 0) {
+                    newest = when;
+                    candidates.clear();
+                    candidates.add(dir + "/" + f[6]);
+                }
+            } else if (f[3].equals(Long.toString(size))) {
                 candidates.add(0, dir + "/" + f[6]);
             }
         }
