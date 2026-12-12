@@ -1,0 +1,523 @@
+package net.ple.tweaks.whatsapp;
+
+import android.content.ContentValues;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+
+import net.ple.sdk.RootAccess;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Copies recent chat history from the linked device into WhatsApp 2.11's own {@code databases/msgstore.db}.
+ * The 2014 protocol cannot replay messages sent from another device, so the rows are written directly:
+ * the app is stopped, its database copied to PLE's data folder, rows inserted (the unique key
+ * {@code (key_remote_jid, key_from_me, key_id)} makes re-imports no-ops), and the file copied back.
+ * One-to-one chats and groups; media become short text placeholders. Group subjects and the names of people
+ * who are not in the phone's contacts go into {@code wa.db} so the old app can show them.
+ */
+final class HistoryImport {
+
+    static final String DB = "/data/data/" + OldAppSetup.PACKAGE + "/databases/msgstore.db";
+    static final String CONTACTS_DB = "/data/data/" + OldAppSetup.PACKAGE + "/databases/wa.db";
+    private static final long TIMEOUT = 30000L;
+    /** Own messages with the same text this close in time are the same message. */
+    static final long DUPLICATE_WINDOW_MS = 2 * 3600 * 1000L;
+
+    /** One message as the engine's {@code /messages} returns it. */
+    static final class Msg {
+        final String id;
+        final boolean mine;
+        final String text;
+        final long realSeconds;
+        /** Group messages: the sender's old-style jid; null in one-to-one chats. */
+        final String participant;
+        /** A photo the old app can download, or null for a text (or a media placeholder). */
+        Media media;
+
+        Msg(String id, boolean mine, String text, long realSeconds, String participant) {
+            this.id = id;
+            this.mine = mine;
+            this.text = text;
+            this.realSeconds = realSeconds;
+            this.participant = participant;
+        }
+    }
+
+    private HistoryImport() {
+    }
+
+    /** Shell lines copying {@code db} and its WAL side files (when present) to {@code to}, readable by us. */
+    private static final String PREFS = "/data/data/" + OldAppSetup.PACKAGE
+            + "/shared_prefs/" + OldAppSetup.PACKAGE + "_preferences.xml";
+
+    /**
+     * 2.11 keeps each group's members in its preferences ("pa-&lt;group&gt;": comma-separated jids). Members stored
+     * under their LID by earlier versions are switched to the person's number. True if the file changed.
+     */
+    static boolean fixMembers(File prefs, Map<String, String> lidPhones) throws IOException {
+        if (lidPhones.isEmpty()) {
+            return false;
+        }
+        byte[] raw = new byte[(int) prefs.length()];
+        java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(prefs));
+        try {
+            in.readFully(raw);
+        } finally {
+            in.close();
+        }
+        String xml = new String(raw, "UTF-8");
+        StringBuilder out = new StringBuilder(xml.length());
+        boolean changed = false;
+        int i = 0;
+        while (true) {
+            int start = xml.indexOf("<string name=\"pa-", i);
+            if (start < 0) {
+                break;
+            }
+            int open = xml.indexOf('>', start);
+            int close = open < 0 ? -1 : xml.indexOf("</string>", open);
+            if (close < 0) {
+                break;
+            }
+            out.append(xml, i, open + 1);
+            String[] jids = xml.substring(open + 1, close).split(",");
+            for (int k = 0; k < jids.length; k++) {
+                String pn = lidPhones.get(jids[k]);
+                if (pn != null) {
+                    jids[k] = pn;
+                    changed = true;
+                }
+                out.append(k == 0 ? "" : ",").append(jids[k]);
+            }
+            i = close;
+        }
+        out.append(xml.substring(i));
+        if (!changed) {
+            return false;
+        }
+        java.io.FileOutputStream w = new java.io.FileOutputStream(prefs);
+        try {
+            w.write(out.toString().getBytes("UTF-8"));
+        } finally {
+            w.close();
+        }
+        return true;
+    }
+
+    private static String fetch(String db, File to) {
+        String t = to.getAbsolutePath();
+        return "{ cat " + db + " > '" + t + "' && chmod 666 '" + t + "'"
+                + " && for x in -wal -shm; do if [ -f " + db + "$x ]; then cat " + db + "$x > '" + t + "'$x"
+                + " && chmod 666 '" + t + "'$x; fi; done; } ";
+    }
+
+    private static void clean(File db) {
+        for (String x : new String[] {"", "-journal", "-wal", "-shm"}) {
+            new File(db.getPath() + x).delete();
+        }
+    }
+
+    /**
+     * Opens a copied database, folding any WAL content into the main file and switching to a rollback journal,
+     * so the single file written back is complete; the app's stale -wal/-shm are removed on write-back.
+     */
+    private static SQLiteDatabase openFlat(File file) {
+        SQLiteDatabase db = SQLiteDatabase.openDatabase(file.getAbsolutePath(), null, SQLiteDatabase.OPEN_READWRITE);
+        Cursor c = db.rawQuery("PRAGMA journal_mode=DELETE", null);
+        try {
+            c.moveToFirst();
+        } finally {
+            c.close();
+        }
+        return db;
+    }
+
+    /**
+     * Group subjects (as WhatsApp users, so groups list by name) and names of people not in the phone's contacts
+     * ({@code wa_name}, not a WhatsApp user, so they stay out of the contact picker).
+     */
+    private static void updateContacts(File file, Map<String, String> subjects, Map<String, String[]> groupInfo,
+            Map<String, String> names, Map<String, String> lidPhones, String selfJid) {
+        SQLiteDatabase db = openFlat(file);
+        try {
+            db.beginTransaction();
+            try {
+                for (String g : subjects.keySet()) {
+                    String legacy = GroupIds.legacy(g);
+                    if (legacy != null) {
+                        db.delete("wa_contacts", "jid=?", new String[] {legacy});
+                    }
+                }
+                for (Map.Entry<String, String> g : subjects.entrySet()) {
+                    ContentValues v = new ContentValues();
+                    v.put("display_name", g.getValue());
+                    if (db.update("wa_contacts", v, "jid=?", new String[] {g.getKey()}) == 0) {
+                        v.put("jid", g.getKey());
+                        v.put("is_whatsapp_user", 1);
+                        v.put("unseen_msg_count", 0);
+                        db.insert("wa_contacts", null, v);
+                    }
+                }
+                // 2.11 keeps a group's owner in number and its creation time (ms) in phone_label; without them
+                // the info screen says "created: unknown". Values the app wrote itself are kept.
+                for (Map.Entry<String, String[]> g : groupInfo.entrySet()) {
+                    String[] info = g.getValue();
+                    if (info[1] == null) {
+                        continue;
+                    }
+                    ContentValues meta = new ContentValues();
+                    meta.put("phone_label", info[1]);
+                    db.update("wa_contacts", meta, "jid=? AND (phone_label IS NULL OR phone_label='')",
+                            new String[] {g.getKey()});
+                    meta = new ContentValues();
+                    meta.put("number", info[0] != null ? info[0] : selfJid);
+                    db.update("wa_contacts", meta, "jid=? AND (number IS NULL OR number='')", new String[] {g.getKey()});
+                }
+                for (String lid : lidPhones.keySet()) {
+                    db.delete("wa_contacts", "jid=? AND raw_contact_id IS NULL", new String[] {lid});
+                }
+                for (Map.Entry<String, String> n : names.entrySet()) {
+                    ContentValues v = new ContentValues();
+                    v.put("wa_name", n.getValue());
+                    // 2.11 labels group senders by display_name only; people outside the phone book (and LIDs)
+                    // get the name their group shows, prefixed like WhatsApp marks push names.
+                    ContentValues named = new ContentValues(v);
+                    named.put("display_name", "~" + n.getValue());
+                    if (db.update("wa_contacts", named, "jid=? AND raw_contact_id IS NULL", new String[] {n.getKey()}) > 0
+                            || db.update("wa_contacts", v, "jid=?", new String[] {n.getKey()}) > 0) {
+                        continue;
+                    }
+                    named.put("jid", n.getKey());
+                    named.put("is_whatsapp_user", 0);
+                    named.put("unseen_msg_count", 0);
+                    db.insert("wa_contacts", null, named);
+                }
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+        } finally {
+            db.close();
+        }
+    }
+
+    /**
+     * A message typed in the old app comes back from the linked device under another id. Deletes the old app's
+     * own copy (same text, within {@link #DUPLICATE_WINDOW_MS}; its time may predate a clock-shift correction),
+     * but never a row that is itself a linked-device message, so repeated texts ("ok", "ok") all survive.
+     */
+    private static void dropLocalCopy(SQLiteDatabase db, String jid, Msg m, long appMillis,
+            java.util.Set<String> linkedIds) {
+        Cursor c = db.rawQuery("SELECT _id, key_id FROM messages WHERE key_remote_jid=? AND key_from_me=1 "
+                + "AND data=? AND timestamp BETWEEN ? AND ?", new String[] {jid, m.text,
+                Long.toString(appMillis - DUPLICATE_WINDOW_MS), Long.toString(appMillis + DUPLICATE_WINDOW_MS)});
+        try {
+            while (c.moveToNext()) {
+                if (!linkedIds.contains(c.getString(1))) {
+                    db.delete("messages", "_id=?", new String[] {Long.toString(c.getLong(0))});
+                    return; // one local copy per linked message
+                }
+            }
+        } finally {
+            c.close();
+        }
+    }
+
+    /** Text stored for a message: its text, or a placeholder for media the old app cannot show. */
+    /** An image served by the tweak: where it lives, its size and SHA-256 (base64), and a small JPEG preview. */
+    static final class Media {
+        final String url;
+        final String name;
+        final long size;
+        final String hash;
+        final byte[] thumb;
+        /** Where the old app finds the file already downloaded (its own storage path), or null. */
+        String localPath;
+
+        Media(String url, String name, long size, String hash, byte[] thumb) {
+            this.url = url;
+            this.name = name;
+            this.size = size;
+            this.hash = hash;
+            this.thumb = thumb;
+        }
+
+        void into(ContentValues v) {
+            v.putNull("data");
+            v.put("media_url", url);
+            v.put("media_mime_type", "image/jpeg");
+            v.put("media_wa_type", "1");
+            v.put("media_size", size);
+            v.put("media_name", name);
+            v.put("media_hash", hash);
+            v.put("raw_data", thumb);
+            v.put("media_size", size);
+            v.put("thumb_image", mediaData(size, localPath));
+        }
+
+        /**
+         * A Java-serialized {@code com.whatsapp.MediaData} for a not yet downloaded file: 2.11 keeps one per media
+         * row (column {@code thumb_image}) and its image row crashes without it. Fields in serialization order
+         * (primitives by name, then objects); the transient ones are not written.
+         */
+        static byte[] mediaData(long fileSize, String path) {
+            try {
+                java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                java.io.DataOutputStream o = new java.io.DataOutputStream(b);
+                o.writeShort(0xACED);
+                o.writeShort(5);
+                o.writeByte(0x73); // TC_OBJECT
+                o.writeByte(0x72); // TC_CLASSDESC
+                o.writeUTF("com.whatsapp.MediaData");
+                o.writeLong(-3211751283609594L);
+                o.writeByte(0x02); // SC_SERIALIZABLE
+                String[][] fields = {{"Z", "autodownloadRetryEnabled"}, {"I", "faceX"}, {"I", "faceY"},
+                    {"J", "fileSize"}, {"J", "progress"}, {"Z", "transcoded"}, {"Z", "transferred"},
+                    {"J", "trimFrom"}, {"J", "trimTo"}};
+                o.writeShort(fields.length + 1);
+                for (String[] f : fields) {
+                    o.writeByte(f[0].charAt(0));
+                    o.writeUTF(f[1]);
+                }
+                o.writeByte('L');
+                o.writeUTF("file");
+                o.writeByte(0x74); // TC_STRING
+                o.writeUTF("Ljava/io/File;");
+                o.writeByte(0x78); // TC_ENDBLOCKDATA
+                o.writeByte(0x70); // no superclass
+                o.writeBoolean(false); // autodownloadRetryEnabled
+                o.writeInt(0); // faceX
+                o.writeInt(0); // faceY
+                o.writeLong(fileSize);
+                o.writeLong(0); // progress
+                o.writeBoolean(false); // transcoded
+                o.writeBoolean(path != null); // transferred
+                o.writeLong(0); // trimFrom
+                o.writeLong(0); // trimTo
+                if (path == null) {
+                    o.writeByte(0x70); // file = null
+                } else { // java.io.File: field "path", then its writeObject's separator char
+                    o.writeByte(0x73);
+                    o.writeByte(0x72);
+                    o.writeUTF("java.io.File");
+                    o.writeLong(301077366599181567L);
+                    o.writeByte(0x03); // SC_SERIALIZABLE | SC_WRITE_METHOD
+                    o.writeShort(1);
+                    o.writeByte('L');
+                    o.writeUTF("path");
+                    o.writeByte(0x74);
+                    o.writeUTF("Ljava/lang/String;");
+                    o.writeByte(0x78);
+                    o.writeByte(0x70);
+                    o.writeByte(0x74);
+                    o.writeUTF(path);
+                    o.writeByte(0x77); // TC_BLOCKDATA
+                    o.writeByte(2);
+                    o.writeChar('/');
+                    o.writeByte(0x78);
+                }
+                o.flush();
+                return b.toByteArray();
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    static String textOf(Map<?, ?> m) {
+        Object t = m.get("text");
+        String text = t instanceof String ? ((String) t).trim() : "";
+        if (text.length() > 0) {
+            return text;
+        }
+        if (Boolean.TRUE.equals(m.get("photo"))) {
+            return "[Photo]";
+        }
+        if (Boolean.TRUE.equals(m.get("video"))) {
+            return "[Video]";
+        }
+        if (Boolean.TRUE.equals(m.get("audio"))) {
+            return "[Voice message]";
+        }
+        return null;
+    }
+
+    /**
+     * Writes {@code chats} (jid to messages, oldest first) into the app's database. Returns the number of rows
+     * inserted. {@code offsetSeconds} is the app's clock shift.
+     */
+    static int run(RootAccess root, File work, Map<String, List<Msg>> chats, Map<String, String> subjects,
+            Map<String, String[]> groupInfo, Map<String, String> names, Map<String, String> lidPhones, String selfJid,
+            long offsetSeconds) throws IOException {
+        File copy = new File(work, "msgstore.db");
+        File contacts = new File(work, "wa.db");
+        File prefs = new File(work, "prefs.xml");
+        prefs.delete();
+        clean(copy);
+        clean(contacts);
+        // wa.db runs in WAL mode: committed rows may still sit in wa.db-wal, so the side files travel with it.
+        RootAccess.Result r = root.run("am force-stop " + OldAppSetup.PACKAGE + "\n"
+                + "[ -f " + DB + " ] || exit 3\n"
+                + fetch(DB, copy) + "|| exit 6\n"
+                + "if [ -f " + CONTACTS_DB + " ]; then " + fetch(CONTACTS_DB, contacts) + "; fi\n"
+                + "if [ -f " + PREFS + " ]; then cat " + PREFS + " > '" + prefs.getAbsolutePath() + "' && chmod 666 '"
+                + prefs.getAbsolutePath() + "'; fi\n", TIMEOUT);
+        if (r.exitCode != 0) {
+            throw new IOException("cannot copy msgstore.db (exit " + r.exitCode + ")");
+        }
+        int inserted = 0;
+        SQLiteDatabase db = openFlat(copy);
+        try {
+            db.beginTransaction();
+            try {
+                for (String jid : chats.keySet()) {
+                    String legacy = GroupIds.legacy(jid);
+                    if (legacy != null) { // Rows from 0.1.20-0.1.21 that used the new-style group id.
+                        db.execSQL("UPDATE OR IGNORE messages SET key_remote_jid=? WHERE key_remote_jid=?",
+                                new Object[] {jid, legacy});
+                        db.delete("messages", "key_remote_jid=?", new String[] {legacy});
+                        db.delete("chat_list", "key_remote_jid=?", new String[] {legacy});
+                    }
+                }
+                // The app's own "subject" notice rows without an author crash ConversationRowDivider.
+                db.delete("messages", "key_remote_jid LIKE '%@g.us' AND key_from_me=1 AND status=6 "
+                        + "AND remote_resource IS NULL", null);
+                // Earlier versions filed group members under their LID ("lid@s.whatsapp.net"): move them to the
+                // person's number, so tapping a sender opens the real contact.
+                for (Map.Entry<String, String> l : lidPhones.entrySet()) {
+                    ContentValues v = new ContentValues();
+                    v.put("remote_resource", l.getValue());
+                    db.update("messages", v, "remote_resource=?", new String[] {l.getKey()});
+                }
+                // A group list sync makes 2.11 add "subject" and "added" notices stamped with the current time,
+                // which lifts every group to the top of the chat list. Date them just before the group's first
+                // message (or the oldest stored message for an empty group).
+                db.execSQL("UPDATE messages SET timestamp = COALESCE((SELECT MIN(r.timestamp) FROM messages r "
+                        + "WHERE r.key_remote_jid = messages.key_remote_jid AND r.status <> 6 AND r.timestamp > 0), "
+                        + "(SELECT MIN(timestamp) FROM messages WHERE timestamp > 0)) - 1000 "
+                        + "WHERE key_remote_jid LIKE '%@g.us' AND status = 6 AND key_from_me = 1 "
+                        + "AND timestamp > COALESCE((SELECT MAX(r.timestamp) FROM messages r "
+                        + "WHERE r.key_remote_jid = messages.key_remote_jid AND r.status <> 6), 0)");
+                db.execSQL("UPDATE chat_list SET message_table_id = (SELECT _id FROM messages "
+                        + "WHERE messages.key_remote_jid = chat_list.key_remote_jid "
+                        + "ORDER BY timestamp DESC, _id DESC LIMIT 1) WHERE key_remote_jid LIKE '%@g.us' "
+                        + "AND EXISTS (SELECT 1 FROM messages WHERE messages.key_remote_jid = chat_list.key_remote_jid)");
+                // Groups the linked device gave no date for are dated by their oldest stored message.
+                Cursor first = db.rawQuery("SELECT key_remote_jid, MIN(timestamp) FROM messages "
+                        + "WHERE key_remote_jid LIKE '%@g.us' AND timestamp > 0 GROUP BY key_remote_jid", null);
+                try {
+                    while (first.moveToNext()) {
+                        String[] info = groupInfo.get(first.getString(0));
+                        if (info == null) {
+                            groupInfo.put(first.getString(0), new String[] {null, Long.toString(first.getLong(1))});
+                        } else if (info[1] == null) {
+                            info[1] = Long.toString(first.getLong(1));
+                        }
+                    }
+                } finally {
+                    first.close();
+                }
+                for (Map.Entry<String, List<Msg>> chat : chats.entrySet()) {
+                    String jid = chat.getKey();
+                    long last = -1;
+                    java.util.Set<String> linkedIds = new java.util.HashSet<String>();
+                    for (Msg m : chat.getValue()) {
+                        linkedIds.add(m.id);
+                    }
+                    for (Msg m : chat.getValue()) {
+                        long appMillis = (m.realSeconds - offsetSeconds) * 1000L;
+                        if (m.mine) {
+                            dropLocalCopy(db, jid, m, appMillis, linkedIds);
+                        }
+                        ContentValues v = new ContentValues();
+                        v.put("key_remote_jid", jid);
+                        v.put("key_from_me", m.mine ? 1 : 0);
+                        v.put("key_id", m.id);
+                        v.put("status", m.mine ? 5 : 0); // 5 = delivered, 0 = received
+                        v.put("needs_push", 0);
+                        v.put("data", m.text);
+                        if (m.participant != null && !m.mine) {
+                            v.put("remote_resource", m.participant);
+                        }
+                        v.put("timestamp", appMillis);
+                        v.put("media_wa_type", "0");
+                        v.put("media_size", 0);
+                        v.put("media_duration", 0);
+                        v.put("origin", 0);
+                        v.put("latitude", 0.0);
+                        v.put("longitude", 0.0);
+                        v.put("received_timestamp", appMillis);
+                        v.put("send_timestamp", -1);
+                        v.put("receipt_server_timestamp", -1);
+                        v.put("receipt_device_timestamp", -1);
+                        if (m.media != null) {
+                            m.media.into(v);
+                        }
+                        long row = db.insertWithOnConflict("messages", null, v, SQLiteDatabase.CONFLICT_IGNORE);
+                        if (row > 0) {
+                            inserted++;
+                        } else if (m.media != null) {
+                            // Imported earlier as a "[Photo]" placeholder: turn it into the image.
+                            ContentValues up = new ContentValues();
+                            m.media.into(up);
+                            db.update("messages", up, "key_remote_jid=? AND key_from_me=? AND key_id=? AND (media_url IS NULL OR media_url LIKE 'http%://e1.whatsapp.net/ple/%')",
+                                    new String[] {jid, m.mine ? "1" : "0", m.id});
+                        }
+                    }
+                    Cursor c = db.rawQuery("SELECT _id FROM messages WHERE key_remote_jid=? "
+                            + "ORDER BY timestamp DESC, _id DESC LIMIT 1", new String[] {jid});
+                    try {
+                        if (c.moveToFirst()) {
+                            last = c.getLong(0);
+                        }
+                    } finally {
+                        c.close();
+                    }
+                    if (last > 0) {
+                        ContentValues cl = new ContentValues();
+                        cl.put("message_table_id", last);
+                        if (subjects.containsKey(jid)) {
+                            cl.put("subject", subjects.get(jid));
+                        }
+                        if (db.update("chat_list", cl, "key_remote_jid=?", new String[] {jid}) == 0) {
+                            cl.put("key_remote_jid", jid);
+                            db.insert("chat_list", null, cl);
+                        }
+                    }
+                }
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+        } finally {
+            db.close();
+        }
+        boolean haveContacts = contacts.isFile() && contacts.length() > 0;
+        if (haveContacts) {
+            updateContacts(contacts, subjects, groupInfo, names, lidPhones, selfJid);
+        }
+        boolean prefsChanged = prefs.isFile() && fixMembers(prefs, lidPhones);
+        r = root.run("[ -d /data/data/" + OldAppSetup.PACKAGE + " ] || exit 3\n"
+                + "set -- $(ls -l " + DB + "); O=$2\n"
+                + "am force-stop " + OldAppSetup.PACKAGE + "\n"
+                + "cat '" + copy.getAbsolutePath() + "' > " + DB + " || exit 6\n"
+                + "rm -f " + DB + "-journal " + DB + "-wal " + DB + "-shm\n"
+                + "chown $O:$O " + DB + " && chmod 660 " + DB + "\n"
+                + (haveContacts ? "cat '" + contacts.getAbsolutePath() + "' > " + CONTACTS_DB + " || exit 6\n"
+                        + "rm -f " + CONTACTS_DB + "-journal " + CONTACTS_DB + "-wal " + CONTACTS_DB + "-shm\n"
+                        + "chown $O:$O " + CONTACTS_DB + " && chmod 660 " + CONTACTS_DB + "\n" : "")
+                + (prefsChanged ? "cat '" + prefs.getAbsolutePath() + "' > " + PREFS + " || exit 6\n"
+                        + "chown $O:$O " + PREFS + " && chmod 660 " + PREFS + "\n" : ""), TIMEOUT);
+        prefs.delete();
+        clean(copy);
+        clean(contacts);
+        if (r.exitCode != 0) {
+            throw new IOException("cannot write msgstore.db back (exit " + r.exitCode + ")");
+        }
+        return inserted;
+    }
+}

@@ -321,5 +321,19 @@ class EdgeTest {
         public boolean notifyUser(String title, String text, String url) {
             return false;
         }
+
+        @Override
+        public void handleRawStream(String host, net.ple.sdk.RawStreamHandler handler) {
+        }
+
+        @Override
+        public java.io.File dataDir() {
+            return new java.io.File(System.getProperty("java.io.tmpdir"));
+        }
+
+        @Override
+        public String installedPackagePath(String packageName) {
+            return null;
+        }
     }
 }

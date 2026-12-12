@@ -50,6 +50,7 @@ public final class EngineServer {
         private CertificateSource certificates;
         private HostAddressMap hostMap;
         private RequestDispatcher dispatcher;
+        private RawStreamDispatcher rawStreams;
         private EngineLog log;
         private HttpLimits limits = HttpLimits.DEFAULT;
         private int workers = 8;
@@ -79,6 +80,12 @@ public final class EngineServer {
 
         public Builder dispatcher(RequestDispatcher d) {
             this.dispatcher = d;
+            return this;
+        }
+
+        /** Optional: where non-TLS connections on the TLS port go (ADR-0018). */
+        public Builder rawStreams(RawStreamDispatcher d) {
+            this.rawStreams = d;
             return this;
         }
 
@@ -324,6 +331,14 @@ public final class EngineServer {
                 host = cfg.hostMap != null ? cfg.hostMap.hostFor(local) : null;
                 break;
             default:
+                String rawHost = cfg.hostMap != null ? cfg.hostMap.hostFor(local) : null;
+                if (cfg.rawStreams != null && rawHost != null) {
+                    socket.setSoTimeout(0);
+                    InputStream rawIn = new SequenceInputStream(new ByteArrayInputStream(buf, 0, len), raw);
+                    if (cfg.rawStreams.serve(rawHost, rawIn, rawOut)) {
+                        return;
+                    }
+                }
                 cfg.log.log(EngineLog.Level.WARN, "engine", "Not a TLS ClientHello on TLS port from "
                         + socket.getRemoteSocketAddress() + ": " + hello.problem(), null);
                 return;

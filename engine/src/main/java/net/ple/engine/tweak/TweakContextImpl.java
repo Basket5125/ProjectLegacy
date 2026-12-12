@@ -120,6 +120,31 @@ final class TweakContextImpl implements TweakContext {
     }
 
     @Override
+    public void handleRawStream(String hostName, net.ple.sdk.RawStreamHandler handler) {
+        if (hostName == null || handler == null) {
+            throw new IllegalArgumentException("host and handler are required");
+        }
+        String h = hostName.toLowerCase(Locale.US);
+        for (InterceptRule r : manifest.intercept()) {
+            if (!r.isWildcard() && r.host().toLowerCase(Locale.US).equals(h)) {
+                host.handleRawStream(manifest.id(), h, handler);
+                return;
+            }
+        }
+        throw new IllegalArgumentException("Host '" + hostName + "' is not declared in manifest.json intercept");
+    }
+
+    @Override
+    public java.io.File dataDir() {
+        return host.dataDir(manifest.id());
+    }
+
+    @Override
+    public String installedPackagePath(String packageName) {
+        return host.installedPackagePath(packageName);
+    }
+
+    @Override
     public boolean notifyUser(String title, String text, String url) {
         if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) {
             throw new IllegalArgumentException("notifyUser needs an http(s) URL");

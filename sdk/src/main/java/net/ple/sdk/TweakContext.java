@@ -51,4 +51,20 @@ public interface TweakContext {
      * the call was rate-limited or the notification could not be shown.
      */
     boolean notifyUser(String title, String text, String url);
+
+    /**
+     * Takes over connections to a declared, non-wildcard {@code host} whose first bytes are not a TLS ClientHello
+     * (ADR-0018): the engine hands the raw byte stream to {@code handler} instead of closing it. TLS connections to
+     * the same host still go to the {@link Router}. Throws {@link IllegalArgumentException} for an undeclared host.
+     */
+    void handleRawStream(String host, RawStreamHandler handler);
+
+    /** A private, persistent directory for this tweak's files (created on first use). */
+    java.io.File dataDir();
+
+    /**
+     * The path of an installed app's APK ({@code ApplicationInfo.sourceDir}), or {@code null} if the package is not
+     * installed. Lets a tweak read files of an app the user installed without redistributing them (ADR-0018).
+     */
+    String installedPackagePath(String packageName);
 }

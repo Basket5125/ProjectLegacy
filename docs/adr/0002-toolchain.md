@@ -30,6 +30,7 @@ no Kotlin classes in the APK.
 | animal-sniffer (pure-Java modules) | `ru.vyarus.animalsniffer` 2.0.1 + `android-api-level-9:2.3.1_r2` |
 | JVM tests | JUnit 6.1.3 (Jupiter); JUnit 4.13.2 available via the vintage engine |
 | Gradle build scripts | Kotlin DSL (build only — app code is Java) |
+| Android NDK (tweak-side native shims only, ADR-0018) | **25.2.9519653**, `armv7a-linux-androideabi19-clang`; not part of the Gradle build — run `tweaks/<id>/native/build.sh`, which embeds the `.so` as generated Java |
 
 Settings resulting from the spike:
 

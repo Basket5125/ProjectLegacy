@@ -2118,6 +2118,13 @@ public final class Engine {
                     }
                 })
                 .dispatcher(new RequestDispatcher(routes, invoker, unmatched(), log))
+                .rawStreams(new net.ple.engine.core.server.RawStreamDispatcher() {
+                    @Override
+                    public boolean serve(String host, java.io.InputStream in, java.io.OutputStream out)
+                            throws IOException {
+                        return tweakHost.serveRaw(host, in, out);
+                    }
+                })
                 .log(log);
         InetAddress loopback = InetAddress.getByName("127.0.0.1");
         b.tlsEndpoint(new InetSocketAddress(loopback, TLS_PORT));

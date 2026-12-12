@@ -114,6 +114,8 @@ public final class Iptables {
         for (String ip : sorted) {
             shell.runChecked(cmd(dnatRule(ip, 443, tlsPort)), TIMEOUT);
             shell.runChecked(cmd(dnatRule(ip, 80, httpPort)), TIMEOUT);
+            // XMPP-style clients (WhatsApp 2.x) try 5222 before 443; the listener on tlsPort tells raw streams apart.
+            shell.runChecked(cmd(dnatRule(ip, XMPP_PORT, tlsPort)), TIMEOUT);
         }
         if (!isSynced(sorted, tlsPort, httpPort)) {
             throw new RootShellException(RootShellException.Kind.COMMAND_FAILED,
@@ -163,6 +165,8 @@ public final class Iptables {
             }
         }
     }
+
+    static final int XMPP_PORT = 5222;
 
     static String dnatRule(String ip, int port, int toPort) {
         return "-A " + CHAIN + " -d " + ip + "/32 -p tcp --dport " + port + " -j DNAT --to-destination " + ip + ":"
@@ -269,6 +273,7 @@ public final class Iptables {
         out.add("iptables -t nat -I OUTPUT 1 -j " + CHAIN);
         out.add("per host <ip>: iptables -t nat " + dnatRule("<ip>", 443, tlsPort));
         out.add("per host <ip>: iptables -t nat " + dnatRule("<ip>", 80, httpPort));
+        out.add("per host <ip>: iptables -t nat " + dnatRule("<ip>", XMPP_PORT, tlsPort));
         return out;
     }
 }
