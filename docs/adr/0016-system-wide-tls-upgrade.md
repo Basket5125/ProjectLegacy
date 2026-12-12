@@ -44,14 +44,18 @@ and in root mode a `nat` table chain with per-host DNAT (ADR-0013).
 3. **Precedence:** tweak hosts already resolve to `127.80.x.y` through the hosts file and are DNATed by
    `PLE_OUTPUT`; `PLE_TLSFIX` returns early for `127.0.0.0/8`. An app that bypasses the hosts file but sends a tweak
    host in SNI still reaches the tweak (raw relay above). TLSFix is the fallback for everything else.
-4. **Exclusions** (`RETURN` rules before the catch-all, `-m owner --uid-owner`, verified on the Galaxy S4):
-   - PLE's own uid, always — the engine's upstream sockets are never redirected (no loops);
+4. **Selection (allowlist, since tlsfix 0.2.0)** — only connections of the apps the user selected are
+   redirected (`-m owner --uid-owner <uid> -j DNAT`, one rule per selected uid, verified on the Galaxy S4).
+   The selection is the tweak setting `includedApps` (package names, resolved to uids by the engine, re-applied
+   on save), edited in the manager with a list of all installed apps. The pseudo entry `@mediaserver` selects
+   Android's media server (uid 1013), which opens the HTTPS links of streamed video and audio. Never redirected,
+   even when selected (`RETURN` rules first):
+   - PLE's own uid — the engine's upstream sockets are never redirected (no loops);
    - uid 0 (root daemons, PLE's own `su` helpers);
-   - loopback, RFC 1918 and link-local destinations (LAN devices often use self-signed certificates);
-   - the package names in the tweak setting `excludedApps` (resolved to uids by the engine; re-applied on save).
-   Apps with their own trust store or certificate pinning (Firefox, some banking apps)
-   reject the PLE leaf and fail while TLSFix is on — the log says "app refused the PLE certificate"; the user
-   excludes them.
+   - loopback, RFC 1918 and link-local destinations (LAN devices often use self-signed certificates).
+   With nothing selected the chain holds only `RETURN` rules. Apps with their own trust store or certificate
+   pinning (Firefox, some banking apps) reject the PLE leaf — the log says "app refused the PLE certificate";
+   the user leaves them unselected. (Before 0.2.0 every app was redirected except an `excludedApps` list.)
 5. **Clients without SNI and non-TLS traffic on 443** are not decrypted. The engine reads the original destination
    from the kernel's conntrack table (`/proc/net/nf_conntrack`, through the root shell — Java has no
    `SO_ORIGINAL_DST` and PLE has no native code) and relays the raw TCP stream there unchanged. If the destination

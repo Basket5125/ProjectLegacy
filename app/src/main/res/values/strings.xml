@@ -334,4 +334,12 @@
     <string name="youtube_sign_out">Sign out of YouTube</string>
     <string name="youtube_signed_in">Signed in to YouTube</string>
     <string name="youtube_signed_out">Signed out of YouTube</string>
+    <string name="pick_apps_title">Apps</string>
+    <string name="pick_apps_open">Choose apps</string>
+    <string name="pick_apps_open_count">Choose apps (%d selected)</string>
+    <string name="pick_apps_filter">Search apps</string>
+    <string name="pick_apps_loading">Loading apps…</string>
+    <string name="pick_apps_count">%d selected</string>
+    <string name="pick_apps_media_server">Media server</string>
+    <string name="pick_apps_media_server_note">Plays streamed video and audio of old apps</string>
 </resources>

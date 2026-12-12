@@ -1442,7 +1442,7 @@ public final class Engine {
             stop(m.id());
             start(m);
             if (m.requires().contains(TlsFixCapability.ID)) {
-                applySystem(); // re-applies the TLSFix exclusions (ADR-0016)
+                applySystem(); // re-applies the TLSFix app selection (ADR-0016)
             }
         }
         return "saved " + changed + " setting(s) of " + m.id();
@@ -2026,7 +2026,7 @@ public final class Engine {
         // Unmatched paths of a host go to the real server unless a handle rule claims the whole host (ADR-0009).
         Set<String> passthrough = net.ple.engine.core.route.PassthroughPolicy.passthroughHosts(interceptedRules);
         if (tlsFix != null) {
-            tlsFix.setExcludedPackages(tlsFixExclusions());
+            tlsFix.setIncludedPackages(tlsFixSelection());
         }
         for (Capability c : capabilities) {
             if (needed.contains(c.id()) && !activeInProcess.contains(c.id())) {
@@ -2069,21 +2069,22 @@ public final class Engine {
         state.save();
     }
 
-    /** Packages listed in the {@code excludedApps} setting of every enabled TLSFix tweak (ADR-0016). */
-    private Set<String> tlsFixExclusions() throws IOException {
+    /** Packages selected in the {@code includedApps} setting of every enabled TLSFix tweak (ADR-0016). */
+    private Set<String> tlsFixSelection() throws IOException {
         Set<String> out = new LinkedHashSet<String>();
         for (TweakManager.Loaded t : loaded.values()) {
             if (!t.manifest.requires().contains(TlsFixCapability.ID)) {
                 continue;
             }
             for (Model.SettingValue v : settingValues(t.manifest)) {
-                if (!"excludedApps".equals(v.key)) {
+                if (!"includedApps".equals(v.key)) {
                     continue;
                 }
                 String value = v.value != null ? v.value : v.defaultValue;
                 if (value != null) {
                     for (String pkg : value.split("[,;\\s]+")) {
-                        if (pkg.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")) {
+                        if (pkg.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")
+                                || net.ple.engine.caps.TlsFixCapability.MEDIA_SERVER.equals(pkg)) {
                             out.add(pkg);
                         }
                     }

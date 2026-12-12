@@ -1,12 +1,12 @@
 {
   "formatVersion": 1,
   "id": "net.ple.tlsfix",
-  "name": "TLSFix: modern HTTPS for all apps",
-  "version": "0.1.0",
+  "name": "TLSFix: modern HTTPS for selected apps",
+  "version": "0.2.1",
   "author": {
     "name": "PLE"
   },
-  "description": "System-wide TLS upgrade (ADR-0016). Every app's HTTPS connection goes through PLE, which opens a fresh TLS 1.2/1.3 connection to the real server and verifies its certificate strictly against an up-to-date set of root certificates. Sites that refuse the phone's old TLS 1.0, and certificates from newer root CAs, work again. A server with a bad certificate is never let through. Root mode only. Apps with their own certificate list or pinning (e.g. Firefox, some banking apps) fail while this is on: add them to the excluded apps.",
+  "description": "TLS upgrade for the apps you select (ADR-0016). Their HTTPS connections go through PLE, which opens a fresh TLS 1.2/1.3 connection to the real server and verifies its certificate strictly against an up-to-date set of root certificates. Sites that refuse the phone's old TLS 1.0, and certificates from newer root CAs, work again. A server with a bad certificate is never let through. Root mode only. Only the selected apps are touched; don't select apps with their own certificate list or pinning (e.g. Firefox, some banking apps), they fail through PLE. Select 'Media server' for streamed video and audio of old apps.",
   "sdkVersion": 1,
   "android": {
     "minSdk": 9
@@ -19,12 +19,12 @@
   ],
   "settings": [
     {
-      "key": "excludedApps",
+      "key": "includedApps",
       "type": "string",
-      "label": "Excluded apps",
+      "label": "Apps that use TLSFix",
       "maxLength": 4096,
       "default": "",
-      "description": "Package names (comma-separated) whose traffic is never touched, e.g. apps with certificate pinning. PLE itself is always excluded."
+      "description": "Only the selected apps get TLSFix; nothing is touched until you select some. PLE itself never goes through it."
     }
   ]
 }

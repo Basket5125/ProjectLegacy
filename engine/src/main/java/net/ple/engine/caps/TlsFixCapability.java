@@ -22,7 +22,7 @@ import net.ple.root.TlsFixIptables;
 /**
  * {@code intercept_all_tls} (ADR-0016, "TLSFix"): system-wide TLS upgrade in root mode. Runs a
  * {@link TlsFixServer} on {@code 127.0.0.1:18444} and the {@code PLE_TLSFIX} nat chain that sends every other
- * port-443 connection there, excluding PLE's own uid, root and the apps the user excluded.
+ * port-443 connection of the apps the user selected there (never PLE's own uid or root).
  */
 public final class TlsFixCapability implements Capability {
 
@@ -45,7 +45,7 @@ public final class TlsFixCapability implements Capability {
     private final EngineLogImpl log;
     private final Mode mode;
     private volatile Map<String, String> tweakHosts = Collections.emptyMap();
-    private Set<String> excludedPackages = Collections.emptySet();
+    private Set<String> includedPackages = Collections.emptySet();
     private TlsFixServer server;
 
     public TlsFixCapability(Context context, RootAccess root, CertificateSource certificates, UpstreamStack upstream,
@@ -63,9 +63,16 @@ public final class TlsFixCapability implements Capability {
         return ID;
     }
 
-    /** Package names whose traffic is never redirected (tweak setting {@code excludedApps}). */
-    public void setExcludedPackages(Set<String> packages) {
-        this.excludedPackages = new LinkedHashSet<String>(packages);
+    /**
+     * Pseudo package of the selection list for Android's media server (uid 1013): it, not the app, opens the HTTPS
+     * links of streamed video and audio, so it needs TLSFix for those to play.
+     */
+    public static final String MEDIA_SERVER = "@mediaserver";
+    private static final int MEDIA_UID = 1013;
+
+    /** Package names whose port-443 traffic goes through TLSFix (tweak setting {@code includedApps}). */
+    public void setIncludedPackages(Set<String> packages) {
+        this.includedPackages = new LinkedHashSet<String>(packages);
     }
 
     @Override
@@ -107,8 +114,9 @@ public final class TlsFixCapability implements Capability {
                     }, log, MAX_CONNECTIONS);
             server.start();
         }
-        ipt.apply(PORT, excludedUids());
-        log.info(ID, "TLSFix active: port 443 of all apps except " + excludedPackages + " goes through PLE");
+        ipt.apply(PORT, includedUids(), neverUids());
+        log.info(ID, includedPackages.isEmpty() ? "TLSFix active, but no app is selected"
+                : "TLSFix active for " + includedPackages);
     }
 
     @Override
@@ -136,20 +144,28 @@ public final class TlsFixCapability implements Capability {
         }
         tweakHosts = copy;
         if (server != null) {
-            new TlsFixIptables(root.shell(), "iptables").apply(PORT, excludedUids());
+            new TlsFixIptables(root.shell(), "iptables").apply(PORT, includedUids(), neverUids());
         }
     }
 
-    /** PLE's own uid plus the uids of the excluded packages that are installed. */
-    private Set<Integer> excludedUids() {
+    /** Never redirected, even if selected: PLE itself, so the engine's upstream sockets don't loop back. */
+    private static Set<Integer> neverUids() {
+        return Collections.singleton(android.os.Process.myUid());
+    }
+
+    /** The uids of the selected packages that are installed (and of the media server, if selected). */
+    private Set<Integer> includedUids() {
         Set<Integer> uids = new java.util.TreeSet<Integer>();
-        uids.add(android.os.Process.myUid());
         PackageManager pm = context.getPackageManager();
-        for (String pkg : excludedPackages) {
+        for (String pkg : includedPackages) {
+            if (MEDIA_SERVER.equals(pkg)) {
+                uids.add(MEDIA_UID);
+                continue;
+            }
             try {
                 uids.add(pm.getApplicationInfo(pkg, 0).uid);
             } catch (PackageManager.NameNotFoundException e) {
-                log.warn(ID, "excluded app not installed: " + pkg, null);
+                log.warn(ID, "selected app not installed: " + pkg, null);
             }
         }
         return uids;

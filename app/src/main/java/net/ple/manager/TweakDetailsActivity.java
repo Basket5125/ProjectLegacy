@@ -323,6 +323,9 @@ public final class TweakDetailsActivity extends BaseActivity {
         if ("secret".equals(s.type) && YouTubeLoginActivity.SETTING.equals(s.key)) {
             return youtubeSession(s);
         }
+        if ("includedApps".equals(s.key) && tweak != null && tweak.requires.contains("intercept_all_tls")) {
+            return appList(s, current);
+        }
         if ("bool".equals(s.type)) {
             final CheckBox box = Ui.toggle(this);
             box.setChecked("true".equals(current));
@@ -408,10 +411,33 @@ public final class TweakDetailsActivity extends BaseActivity {
         });
     }
 
+    /** A package-list setting is edited in the app picker, which saves it itself. */
+    private View appList(final Model.SettingValue s, final String current) {
+        int count = 0;
+        if (current != null) {
+            for (String p : current.split("[,;\\s]+")) {
+                if (p.length() > 0) {
+                    count++;
+                }
+            }
+        }
+        Button b = Ui.button(this, R.string.pick_apps_open, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivityForResult(new Intent(TweakDetailsActivity.this, AppPickerActivity.class)
+                        .putExtra(AppPickerActivity.EXTRA_TWEAK, tweak.id)
+                        .putExtra(AppPickerActivity.EXTRA_KEY, s.key)
+                        .putExtra(AppPickerActivity.EXTRA_VALUE, current), 2);
+            }
+        });
+        b.setText(getString(R.string.pick_apps_open_count, count));
+        return b;
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == 1 && resultCode == RESULT_OK) {
+        if ((requestCode == 1 || requestCode == 2) && resultCode == RESULT_OK) {
             reload();
         }
     }

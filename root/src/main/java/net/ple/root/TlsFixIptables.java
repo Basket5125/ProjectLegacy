@@ -7,20 +7,22 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * The {@code PLE_TLSFIX} chain of the {@code nat} table (ADR-0016): every outgoing TCP connection to port 443 that
- * no earlier rule handled is sent to the engine's TLSFix port on {@code 127.0.0.1}, except
+ * The {@code PLE_TLSFIX} chain of the {@code nat} table (ADR-0016): outgoing TCP connections to port 443 of the
+ * apps the user selected (by uid) are sent to the engine's TLSFix port on {@code 127.0.0.1}. Never redirected:
  * <ul>
  *   <li>loopback and private (RFC 1918, link-local) destinations — tweak hosts ({@code 127.80.x.y}) are handled
  *       by {@code PLE_OUTPUT}; LAN devices often use self-signed certificates,</li>
- *   <li>root (uid 0) and the excluded uids, which always include PLE's own uid so the engine's upstream sockets
- *       are never redirected back to itself.</li>
+ *   <li>root (uid 0) and the "never" uids, which always include PLE's own uid so the engine's upstream sockets
+ *       are never redirected back to itself — even if such a uid is selected.</li>
  * </ul>
+ * With no app selected the chain holds only the RETURN rules: TLSFix touches nothing.
  * <pre>
  * iptables -t nat -N PLE_TLSFIX
  * iptables -t nat -A OUTPUT -j PLE_TLSFIX                (after PLE_OUTPUT, exactly once)
  * iptables -t nat -A PLE_TLSFIX -d 127.0.0.0/8 -j RETURN  (and 10/8, 172.16/12, 192.168/16, 169.254/16)
- * iptables -t nat -A PLE_TLSFIX -m owner --uid-owner 0 -j RETURN   (and every excluded uid)
- * iptables -t nat -A PLE_TLSFIX -p tcp --dport 443 -j DNAT --to-destination 127.0.0.1:18444
+ * iptables -t nat -A PLE_TLSFIX -m owner --uid-owner 0 -j RETURN   (and every "never" uid)
+ * iptables -t nat -A PLE_TLSFIX -p tcp --dport 443 -m owner --uid-owner 10123 -j DNAT --to-destination 127.0.0.1:18444
+ *                                                        (one per selected uid)
  * </pre>
  */
 public final class TlsFixIptables {
@@ -43,8 +45,11 @@ public final class TlsFixIptables {
         return Iptables.classify(shell.run(cmd("-L OUTPUT -n"), TIMEOUT)) == Iptables.Support.AVAILABLE;
     }
 
-    /** Builds the chain for {@code port} with the given uid exclusions (root is always excluded) and jumps to it. */
-    public void apply(int port, Set<Integer> excludedUids) throws RootShellException {
+    /**
+     * Builds the chain for {@code port}: connections of {@code includedUids} are redirected, {@code neverUids} and
+     * root never are; then jumps to it.
+     */
+    public void apply(int port, Set<Integer> includedUids, Set<Integer> neverUids) throws RootShellException {
         if (port < 1 || port > 65535) {
             throw new IllegalArgumentException("Bad port " + port);
         }
@@ -53,7 +58,7 @@ public final class TlsFixIptables {
             throw failed("create chain", created);
         }
         shell.runChecked(cmd("-F " + CHAIN), TIMEOUT);
-        for (String rule : rules(port, excludedUids)) {
+        for (String rule : rules(port, includedUids, neverUids)) {
             shell.runChecked(cmd(rule), TIMEOUT);
         }
         int jumps = countJumps(shell.runChecked(cmd("-L OUTPUT -n"), TIMEOUT).stdout());
@@ -69,24 +74,38 @@ public final class TlsFixIptables {
     }
 
     /** Rules of the chain, in order (iptables arguments after {@code -t nat}). */
-    static List<String> rules(int port, Set<Integer> excludedUids) {
+    static List<String> rules(int port, Set<Integer> includedUids, Set<Integer> neverUids) {
         List<String> out = new ArrayList<String>();
         for (String net : BYPASS) {
             out.add("-A " + CHAIN + " -d " + net + " -j RETURN");
         }
-        Set<Integer> uids = new TreeSet<Integer>(excludedUids);
-        uids.add(0);
-        for (int uid : uids) {
-            if (uid < 0) {
-                throw new IllegalArgumentException("Bad uid " + uid);
-            }
+        Set<Integer> never = new TreeSet<Integer>(neverUids);
+        never.add(0);
+        for (int uid : never) {
+            check(uid);
             out.add("-A " + CHAIN + " -m owner --uid-owner " + uid + " -j RETURN");
         }
-        out.add("-A " + CHAIN + " -p tcp --dport 443 -j DNAT --to-destination 127.0.0.1:" + port);
+        for (int uid : new TreeSet<Integer>(includedUids)) {
+            check(uid);
+            if (never.contains(uid)) {
+                continue;
+            }
+            out.add("-A " + CHAIN + " -p tcp --dport 443 -m owner --uid-owner " + uid
+                    + " -j DNAT --to-destination 127.0.0.1:" + port);
+        }
         return out;
     }
 
-    /** True if OUTPUT jumps to the chain once and the chain ends with our DNAT rule. */
+    private static void check(int uid) {
+        if (uid < 0) {
+            throw new IllegalArgumentException("Bad uid " + uid);
+        }
+    }
+
+    /**
+     * True if OUTPUT jumps to the chain once and the chain is ours: its loopback RETURN rule is there, and every DNAT
+     * rule in it goes to {@code port} (none at all when no app is selected).
+     */
     public boolean isActive(int port) throws RootShellException {
         CommandResult output = shell.run(cmd("-L OUTPUT -n"), TIMEOUT);
         if (!output.isSuccess() || countJumps(output.stdout()) != 1) {
@@ -96,12 +115,16 @@ public final class TlsFixIptables {
         if (!chain.isSuccess()) {
             return false;
         }
+        boolean ours = false;
         for (String line : chain.stdout()) {
-            if (line.contains("DNAT") && line.contains("dpt:443") && line.contains("to:127.0.0.1:" + port)) {
-                return true;
+            if (line.contains("RETURN") && line.contains("127.0.0.0/8")) {
+                ours = true;
+            }
+            if (line.contains("DNAT") && !(line.contains("dpt:443") && line.contains("to:127.0.0.1:" + port))) {
+                return false;
             }
         }
-        return false;
+        return ours;
     }
 
     /** Removes every jump and the chain; missing pieces are not errors. */

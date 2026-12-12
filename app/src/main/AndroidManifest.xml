@@ -117,6 +117,7 @@
         </activity>
         <activity android:name=".LogActivity" />
         <activity android:name=".YouTubeLoginActivity" />
+        <activity android:name=".AppPickerActivity" android:windowSoftInputMode="stateHidden" />
         <!-- `ple install` over adb: callable by the adb shell and root only (checked in code by calling uid). -->
         <provider
             android:name=".ShellInstallProvider"
