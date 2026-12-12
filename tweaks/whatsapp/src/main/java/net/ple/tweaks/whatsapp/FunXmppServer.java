@@ -440,6 +440,12 @@ final class FunXmppServer implements RawStreamHandler {
          */
         void deliverImage(String id, String fromJid, String participant, String pushName, String url, long size,
                 String fileHash, byte[] thumb, long realSeconds) throws IOException {
+            deliverMedia("image", id, fromJid, participant, pushName, url, size, fileHash, thumb, 0, realSeconds);
+        }
+
+        /** Like {@link #deliverImage}, for {@code type} "image" or "video" ({@code seconds} long). */
+        void deliverMedia(String type, String id, String fromJid, String participant, String pushName, String url,
+                long size, String fileHash, byte[] thumb, long seconds, long realSeconds) throws IOException {
             Node m = Node.of("message");
             m.setAttr("from", fromJid);
             if (participant != null) {
@@ -452,8 +458,12 @@ final class FunXmppServer implements RawStreamHandler {
                 m.setAttr("notify", pushName);
             }
             Node media = new Node("media", null, null, thumb);
-            media.setAttr("type", "image");
+            media.setAttr("type", type);
             media.setAttr("url", url);
+            if (seconds > 0) {
+                media.setAttr("seconds", Long.toString(seconds));
+                media.setAttr("duration", Long.toString(seconds));
+            }
             media.setAttr("file", url.substring(url.lastIndexOf('/') + 1));
             media.setAttr("size", Long.toString(size));
             // No "mimetype": 2.11 uses it verbatim as the file extension ("IMG-...-WA0000.image/jpeg"), so

@@ -511,7 +511,19 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         if (group && participant == null) {
             return;
         }
-        if (Json.bool(m, "photo") && text != null) {
+        if (Json.bool(m, "video")) {
+            if (text != null) {
+                text = text.replaceFirst("^\\[[^\\]]{1,20}\\]\\s*", "").trim(); // The engine's "[Video] " label.
+            }
+            if (deliverVideo(s, m, jid, id, participant, seconds)) {
+                if (text == null || text.length() == 0) {
+                    return;
+                }
+                id = id + "-c";
+            } else if (text == null || text.length() == 0) {
+                text = "[video: open WhatsApp on your main phone]";
+            }
+        } else         if (Json.bool(m, "photo") && text != null) {
             text = text.replaceFirst("^\\[[^\\]]{1,20}\\]\\s*", "").trim(); // The engine's "[Photo] " label.
         }
         if (Json.bool(m, "photo") || text == null || text.length() == 0) {
@@ -530,6 +542,59 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         } else {
             s.deliverText(id, jid, Json.string(m, "pushName"), text, seconds);
         }
+    }
+
+    private static final long MAX_VIDEO_BYTES = 16L * 1024 * 1024;
+
+    /** Sends a video message the old app downloads from this tweak; false if the video cannot be had. */
+    private boolean deliverVideo(FunXmppServer.Session s, Object m, String chat, String id, String participant,
+            long seconds) throws IOException {
+        EngineHelper e = engine;
+        if (e == null) {
+            return false;
+        }
+        String q = "?chat=" + java.net.URLEncoder.encode(chat, "UTF-8") + "&id=" + java.net.URLEncoder.encode(id, "UTF-8");
+        String name = sha256Hex(net.ple.tweaks.whatsapp.funxmpp.FunXmppWriter.utf8(chat + "|" + id)).substring(0, 32)
+                + ".mp4";
+        File f = new File(mediaDir(), name);
+        byte[] mp4;
+        if (f.isFile() && f.length() > 0) {
+            mp4 = readFile(f);
+        } else {
+            mp4 = e.callBytes("/video" + q);
+            if (mp4 == null || mp4.length == 0 || mp4.length > MAX_VIDEO_BYTES) {
+                return false;
+            }
+            java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+            try {
+                out.write(mp4);
+            } finally {
+                out.close();
+            }
+            trimMedia(mediaDir());
+        }
+        byte[] thumb = null;
+        try {
+            byte[] t = e.callBytes("/thumb" + q);
+            if (t != null && t.length > 0) {
+                thumb = Avatars.thumbnail(t, 100);
+            }
+        } catch (IOException ex) {
+            // Not every video has a stored preview; a frame of the file is used instead.
+        }
+        long length = 0;
+        if (android.os.Build.VERSION.SDK_INT >= 10) {
+            long[] len = new long[1];
+            byte[] frame = VideoFrames.firstFrame(f, len);
+            length = len[0];
+            if (thumb == null && frame != null) {
+                thumb = frame;
+            }
+        }
+        s.deliverMedia("video", id, group(chat) ? GroupIds.toOld(chat) : chat, participant,
+                Json.string(m, "pushName"), "http://" + MEDIA_HOST + "/ple/m/" + name, mp4.length,
+                B64.encode(sha256(mp4)), thumb, Math.max(length, 1), seconds);
+        return true;
     }
 
     /** Sends a photo message as an image the old app downloads from this tweak; false if it is not a photo. */
@@ -702,19 +767,20 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     }
 
     private net.ple.sdk.Response serveMedia(String name) throws IOException {
-        if (name == null || !name.matches("[0-9a-f]{32}\\.jpg")) {
+        if (name == null || !name.matches("[0-9a-f]{32}\\.(jpg|mp4)")) {
             return net.ple.sdk.Response.status(404);
         }
         File f = new File(mediaDir(), name);
         if (!f.isFile()) {
             return net.ple.sdk.Response.status(404);
         }
+        boolean video = name.endsWith(".mp4");
         byte[] jpeg = readFile(f);
         // 2.11 checks the download against the hash in X-WA-Metadata ("key=value;" pairs), as the 2014 media
         // servers sent it; without it every download fails with "hash mismatch". "filetype" becomes the saved
         // file's extension, so it is "jpg", not a MIME type.
-        return net.ple.sdk.Response.bytes(200, "image/jpeg", jpeg).header("X-WA-Metadata",
-                "filehash=" + B64.encode(sha256(jpeg)) + ";filetype=jpg;");
+        return net.ple.sdk.Response.bytes(200, video ? "video/mp4" : "image/jpeg", jpeg).header("X-WA-Metadata",
+                "filehash=" + B64.encode(sha256(jpeg)) + ";filetype=" + (video ? "mp4" : "jpg") + ";");
     }
 
 
@@ -728,7 +794,8 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         }
         uploads.put(token.toString() + "-" + size, new String[] {hash, type, Long.toString(size)});
         // Type and size travel in the name too, so a send retried after a restart can still be matched.
-        return "http://" + MEDIA_HOST + "/ple/s/" + token + "-" + size + ("audio".equals(type) ? ".aac" : ".jpg");
+        return "http://" + MEDIA_HOST + "/ple/s/" + token + "-" + size
+                + ("audio".equals(type) ? ".aac" : "video".equals(type) ? ".mp4" : ".jpg");
     }
 
     /**
@@ -743,7 +810,7 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         String token = name.indexOf('.') > 0 ? name.substring(0, name.indexOf('.')) : name;
         String[] up = uploads.get(token);
         if (up == null && token.indexOf('-') > 0) {
-            up = new String[] {null, name.endsWith(".aac") ? "audio" : "image",
+            up = new String[] {null, name.endsWith(".aac") ? "audio" : name.endsWith(".mp4") ? "video" : "image",
                 token.substring(token.indexOf('-') + 1)};
         }
         if (up == null) {
@@ -756,7 +823,8 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             throw new IOException("linked device not running");
         }
         boolean audio = "audio".equals(up[1]);
-        byte[] data = findSentFile(audio, parseLong(up[2]), up[0]);
+        byte[] data = findSentFile(audio ? "WhatsApp Voice Notes" : "video".equals(up[1]) ? "WhatsApp Video"
+                : "WhatsApp Images", audio, parseLong(up[2]), up[0]);
         if (data == null) {
             throw new IOException("sent file not found on the SD card");
         }
@@ -766,6 +834,8 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             e.postBytes("/send-media?chat=" + chat + "&kind=audio&seconds=" + m4a.seconds, m4a.m4a);
         } else if ("image".equals(up[1])) {
             e.postBytes("/send-media?chat=" + chat + "&kind=photo", data);
+        } else if ("video".equals(up[1])) {
+            e.postBytes("/send-media?chat=" + chat + "&kind=video", data);
         } else {
             throw new IOException("unsupported media type " + up[1]);
         }
@@ -776,12 +846,9 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     private static final String SD_MEDIA_ROOT = "/data/media/0/WhatsApp/Media";
 
     /** The file 2.11 just sent: newest first among files of {@code size} bytes whose SHA-256 is {@code hash}. */
-    private byte[] findSentFile(boolean audio, long size, String hash) throws IOException {
+    private byte[] findSentFile(String folder, boolean audio, long size, String hash) throws IOException {
         RootAccess root = context().root(FEATURE_REGISTRATION);
-        String dirs = audio ? "'" + SD_MEDIA_ROOT + "/WhatsApp Voice Notes' '" + SD_MEDIA_ROOT + "/WhatsApp Audio'"
-                : "'" + SD_MEDIA_ROOT + "/WhatsApp Images'";
-        String voiceDir = "'" + SD_MEDIA_ROOT + "/WhatsApp Voice Notes'";
-        RootAccess.Result ls = root.run("ls -lR " + (audio ? voiceDir : dirs) + " 2>/dev/null", 20000L);
+        RootAccess.Result ls = root.run("ls -lR '" + SD_MEDIA_ROOT + "/" + folder + "' 2>/dev/null", 20000L);
         List<String> candidates = new ArrayList<String>();
         String newest = null;
         String dir = null;
