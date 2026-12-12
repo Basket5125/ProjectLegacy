@@ -1,0 +1,93 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.accuweather",
+  "name": "AccuWeather Revival (app + Samsung weather widget)",
+  "version": "0.2.4",
+  "author": {
+    "name": "PLE"
+  },
+  "description": "Brings the old AccuWeather app (3.0.x) and the Samsung TouchWiz AccuWeather weather widget (WeatherWidgetDaemon) back with free Open-Meteo data: current conditions, hourly and 15-day forecast, and city search. The app's retired weather-data.asp feed and its Locations API are answered by PLE; the place name for the phone's position comes from BigDataCloud's free reverse geocoding. The retired video (Brightcove) and news feeds are answered empty, so their failure no longer stops the weather update. The radar map is rebuilt from free sources: a CARTO base map with RainViewer radar frames (no satellite layer).",
+  "sdkVersion": 1,
+  "android": {
+    "minSdk": 9
+  },
+  "targets": [
+    {
+      "package": "com.accuweather.android"
+    },
+    {
+      "package": "com.sec.android.daemonapp"
+    },
+    {
+      "package": "com.sec.android.widgetapp.ap.hero.accuweather"
+    }
+  ],
+  "intercept": [
+    {
+      "host": "accuwxandroidv3.accu-weather.com",
+      "schemes": [
+        "http"
+      ],
+      "paths": [
+        "/widget/accuwxandroidv3/weather-data.asp"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "api.accuweather.com",
+      "schemes": [
+        "http"
+      ],
+      "paths": [
+        "/locations/v1/"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "api.brightcove.com",
+      "schemes": [
+        "http"
+      ],
+      "paths": [
+        "/services/library"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "rss.accuweather.com",
+      "schemes": [
+        "http"
+      ],
+      "paths": [
+        "/adc2010/rss/news/newsstory.xml"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "vortex.accuweather.com",
+      "schemes": [
+        "http"
+      ],
+      "paths": [
+        "/widget/googlemaps/androidv3/maps_v3.asp",
+        "/tiles/client/",
+        "/ple/"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "samsungmobile.accu-weather.com",
+      "schemes": [
+        "http"
+      ],
+      "paths": [
+        "/widget/samsungmobile/"
+      ],
+      "mode": "handle"
+    }
+  ],
+  "entryPoint": "net.ple.tweaks.accuweather.AccuWeatherTweak",
+  "requires": [
+    "ca_trust"
+  ]
+}
