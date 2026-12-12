@@ -286,9 +286,46 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     }
 
     @Override
-    public void onNewMessage(String json) {
+    public void onNewMessage(final String json) {
         context().log().info("whatsapp: new message event (" + describe(json) + ", session "
                 + (session != null ? "open" : "closed") + ")");
+        if (mediaLabel(json)) {
+            // "[Photo] ..." arrives before the engine has stored the media: give it a moment, so the old app gets
+            // the picture rather than the label.
+            Thread later = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Thread.sleep(MEDIA_SETTLE_MS);
+                    } catch (InterruptedException ex) {
+                        return;
+                    }
+                    enqueue(json);
+                }
+            }, "ple-whatsapp-media");
+            later.setDaemon(true);
+            later.start();
+            return;
+        }
+        enqueue(json);
+    }
+
+    private static final long MEDIA_SETTLE_MS = 3000L;
+
+    /** An id-less event whose text is the engine's media label, such as "[Foto] caption". */
+    private static boolean mediaLabel(String json) {
+        try {
+            Object m = Json.parse(json);
+            String text = Json.string(m, "text");
+            return Json.string(m, "id") == null && text != null && text.matches("(?s)^\\[[^\\]]{1,20}\\].*");
+        } catch (IOException ex) {
+            return false;
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
+    private void enqueue(String json) {
         synchronized (pending) {
             pending.add(json);
             while (pending.size() > MAX_QUEUED) {
@@ -524,6 +561,14 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             }
         }
         HistoryImport.Media media = cachePhoto(e, chat, id);
+        if (media == null) {
+            try {
+                Thread.sleep(MEDIA_SETTLE_MS); // The linked device may still be fetching it.
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+            media = cachePhoto(e, chat, id);
+        }
         if (media == null) {
             return false;
         }
