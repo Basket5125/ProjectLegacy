@@ -68,9 +68,15 @@ final class OldAppSetup {
         run(root, "setprop " + WRAP_PROPERTY + " \"\"\nam force-stop " + PACKAGE + "\n", "clock shift removal");
     }
 
-    /** True when {@code files/me} already exists (the app is registered, by us or by an earlier seed). */
+    /**
+     * True when {@code files/me} and {@code files/pw} exist and the preferences still say the number is verified
+     * ({@code registration_state} 2 or later). The app drops back to state 1 when the user re-enters the number,
+     * and then the seed must be written again.
+     */
     static boolean isRegistered(RootAccess root) throws IOException {
-        RootAccess.Result r = root.run("[ -s " + FILES + "/me ] && [ -s " + FILES + "/pw ] && echo yes", TIMEOUT);
+        RootAccess.Result r = root.run("[ -s " + FILES + "/me ] && [ -s " + FILES + "/pw ] && grep -q "
+                + "'name=\"registration_state\" value=\"[2-9]\"' " + APP_DIR + "/shared_prefs/" + PACKAGE
+                + "_preferences.xml && echo yes", TIMEOUT);
         return r.stdout != null && r.stdout.trim().equals("yes");
     }
 
@@ -94,7 +100,7 @@ final class OldAppSetup {
                 + copy(me, FILES + "/me", "600")
                 + copy(pw, FILES + "/pw", "600")
                 + copy(pref, APP_DIR + "/shared_prefs/" + PACKAGE + "_preferences.xml", "660")
-                + "rm -f " + FILES + "/dns_cache\n";
+                + "rm -f " + FILES + "/dns_cache " + APP_DIR + "/shared_prefs/RegisterPhone.xml\n";
         try {
             run(root, script, "registration seed");
         } finally {
