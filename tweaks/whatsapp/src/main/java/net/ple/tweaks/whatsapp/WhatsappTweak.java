@@ -1006,8 +1006,9 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             } finally {
                 c.close();
             }
+            context().log().info("whatsapp: LID map: " + lidPhones.size() + " numbers");
         } catch (RuntimeException ex) {
-            context().log().debug("whatsapp: LID map: " + ex.getMessage());
+            context().log().warn("whatsapp: LID map unreadable: " + ex);
         } finally {
             if (db != null) {
                 db.close();
@@ -1214,6 +1215,13 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             context().log().debug("whatsapp: group members: " + ex.getMessage());
             return out;
         }
+        int unresolved = 0;
+        for (String p : out) {
+            if (lids.contains(p.substring(0, p.indexOf('@')))) {
+                unresolved++;
+            }
+        }
+        context().log().info("whatsapp: group members: " + out.size() + " (" + unresolved + " without a known number)");
         synchronized (members) {
             members.put(groupJid, out);
         }
