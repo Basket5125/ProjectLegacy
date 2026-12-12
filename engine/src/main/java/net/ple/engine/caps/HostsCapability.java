@@ -71,6 +71,9 @@ public final class HostsCapability implements Capability {
         for (Map.Entry<String, String> e : hosts.entrySet()) {
             if (!e.getKey().startsWith("*.")) {
                 entries.put(e.getKey(), e.getValue());
+                // Fully qualified form too: some apps (WhatsApp 2.11) resolve "host." and bionic's hosts
+                // lookup does not strip the trailing dot.
+                entries.put(e.getKey() + ".", e.getValue());
             }
         }
         HostsInstaller.Result r = entries.isEmpty() ? installer().removeBlock() : installer().apply(entries);

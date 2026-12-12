@@ -119,7 +119,7 @@ final class FunXmppServer implements RawStreamHandler {
             if (auth.data() != null && auth.data().length > 0 && resume != null) {
                 keys = new KeyStream(password, resume);
                 try {
-                    keys.decode(auth.data());
+                    keys.decodeAuth(auth.data());
                 } catch (FunXmppException e) {
                     backend.log("whatsapp: resumed login rejected");
                     writer.writeNode(failure());
@@ -135,7 +135,7 @@ final class FunXmppServer implements RawStreamHandler {
                 }
                 keys = new KeyStream(password, nonce);
                 try {
-                    keys.decode(response.data());
+                    keys.decodeAuth(response.data());
                 } catch (FunXmppException e) {
                     backend.log("whatsapp: login rejected (wrong password)");
                     writer.writeNode(failure());

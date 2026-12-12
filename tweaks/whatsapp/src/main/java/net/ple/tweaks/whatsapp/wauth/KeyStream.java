@@ -54,28 +54,39 @@ public final class KeyStream implements MessageCipher {
         return Pbkdf2.derive(password, salt, 2, 20);
     }
 
+    /** Server to client: the 4-byte MAC comes first, then the ciphertext (as the 2014 clients read it). */
     @Override
     public byte[] encode(byte[] plaintext) {
         byte[] ciphertext = plaintext.clone();
         outCipher.process(ciphertext, 0, ciphertext.length);
         byte[] mac = mac(outMacKey, outCounter++, ciphertext);
         byte[] wire = new byte[ciphertext.length + 4];
-        System.arraycopy(ciphertext, 0, wire, 0, ciphertext.length);
-        System.arraycopy(mac, 0, wire, ciphertext.length, 4);
+        System.arraycopy(mac, 0, wire, 0, 4);
+        System.arraycopy(ciphertext, 0, wire, 4, ciphertext.length);
         return wire;
     }
 
+    /** Client to server stream frames: the ciphertext comes first and the 4-byte MAC is appended. */
     @Override
     public byte[] decode(byte[] onWire) throws FunXmppException {
+        return decode(onWire, onWire.length - 4, 0);
+    }
+
+    /** The login {@code response} (and a resumed {@code auth}) carries its MAC first, unlike stream frames. */
+    public byte[] decodeAuth(byte[] onWire) throws FunXmppException {
+        return decode(onWire, 0, 4);
+    }
+
+    private byte[] decode(byte[] onWire, int macOffset, int dataOffset) throws FunXmppException {
         if (onWire.length < 4) {
             throw new FunXmppException("Encrypted frame too short");
         }
         int clen = onWire.length - 4;
         byte[] ciphertext = new byte[clen];
-        System.arraycopy(onWire, 4, ciphertext, 0, clen);
+        System.arraycopy(onWire, dataOffset, ciphertext, 0, clen);
         byte[] expected = mac(inMacKey, inCounter++, ciphertext);
         for (int i = 0; i < 4; i++) {
-            if (onWire[i] != expected[i]) {
+            if (onWire[macOffset + i] != expected[i]) {
                 throw new FunXmppException("MAC mismatch on incoming frame");
             }
         }

@@ -63,9 +63,10 @@ class WauthCryptoTest {
         m.update(new byte[] {(byte) (counter >>> 24), (byte) (counter >>> 16), (byte) (counter >>> 8),
                 (byte) counter});
         byte[] mac = m.doFinal();
-        byte[] wire = new byte[4 + ct.length];
-        System.arraycopy(mac, 0, wire, 0, 4);
-        System.arraycopy(ct, 0, wire, 4, ct.length);
+        // Client stream frames carry the MAC after the ciphertext.
+        byte[] wire = new byte[ct.length + 4];
+        System.arraycopy(ct, 0, wire, 0, ct.length);
+        System.arraycopy(mac, 0, wire, ct.length, 4);
         return wire;
     }
 

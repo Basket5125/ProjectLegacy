@@ -47,8 +47,8 @@ class FunXmppServerTest {
             inMac = key(pw, nonce, 4);
         }
 
-        @Override
-        public byte[] encode(byte[] plain) {
+        /** The login response: MAC first. */
+        byte[] encodeAuth(byte[] plain) {
             byte[] c = plain.clone();
             out.process(c, 0, c.length);
             byte[] wire = new byte[c.length + 4];
@@ -57,12 +57,24 @@ class FunXmppServerTest {
             return wire;
         }
 
+        /** Stream frames: MAC after the ciphertext. */
+        @Override
+        public byte[] encode(byte[] plain) {
+            byte[] c = plain.clone();
+            out.process(c, 0, c.length);
+            byte[] wire = new byte[c.length + 4];
+            System.arraycopy(c, 0, wire, 0, c.length);
+            System.arraycopy(mac(outMac, outCounter++, c), 0, wire, c.length, 4);
+            return wire;
+        }
+
+        /** Server frames: MAC first. */
         @Override
         public byte[] decode(byte[] wire) throws FunXmppException {
-            byte[] c = Arrays.copyOf(wire, wire.length - 4);
+            byte[] c = Arrays.copyOfRange(wire, 4, wire.length);
             byte[] m = mac(inMac, inCounter++, c);
             for (int i = 0; i < 4; i++) {
-                if (m[i] != wire[c.length + i]) {
+                if (m[i] != wire[i]) {
                     throw new FunXmppException("bad server mac");
                 }
             }
@@ -180,7 +192,7 @@ class FunXmppServerTest {
         Node challenge = r.readNode();
         assertEquals("challenge", challenge.tag());
         ClientCipher c = new ClientCipher(PW, challenge.data());
-        byte[] blob = c.encode(FunXmppWriter.utf8("48500100200" + "nonce" + "1400000000"));
+        byte[] blob = c.encodeAuth(FunXmppWriter.utf8("48500100200" + "nonce" + "1400000000"));
         w.writeNode(new Node("response", null, null, blob));
         r.enableEncryption(c);
         w.enableEncryption(c);
