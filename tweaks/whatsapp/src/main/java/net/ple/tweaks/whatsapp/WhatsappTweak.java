@@ -70,9 +70,9 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     /** Texts sent from the old app whose delivery ticks are still to come. */
     private final List<Outgoing> outgoing = new ArrayList<Outgoing>();
     private Thread receipts;
-    /** Upload token to the chat type the old app asked for, then the uploaded file. */
-    private final java.util.Map<String, File> uploads =
-            java.util.Collections.synchronizedMap(new java.util.HashMap<String, File>());
+    /** Media the old app is about to send: token to {hash (base64 SHA-256), type, size}. */
+    private final java.util.Map<String, String[]> uploads =
+            java.util.Collections.synchronizedMap(new java.util.HashMap<String, String[]>());
 
     /** One text the old app sent: its id there and, once matched, the linked device's id for it. */
     private static final class Outgoing {
@@ -107,12 +107,6 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             @Override
             public net.ple.sdk.Response handle(net.ple.sdk.Request r) throws Exception {
                 return serveMedia(r.pathParam("name"));
-            }
-        });
-        ctx.router().post(MEDIA_HOST, "/ple/up/{token}", new net.ple.sdk.Handler() {
-            @Override
-            public net.ple.sdk.Response handle(net.ple.sdk.Request r) throws Exception {
-                return receiveUpload(r);
             }
         });
         if (cc.length() == 0 || phone.length() < 4) {
@@ -732,72 +726,95 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         for (byte b : t) {
             token.append(Integer.toHexString((b & 0xff) | 0x100).substring(1));
         }
-        uploads.put(token.toString(), null);
-        return "http://" + MEDIA_HOST + "/ple/up/" + token;
+        uploads.put(token.toString() + "-" + size, new String[] {hash, type, Long.toString(size)});
+        // Type and size travel in the name too, so a send retried after a restart can still be matched.
+        return "http://" + MEDIA_HOST + "/ple/s/" + token + "-" + size + ("audio".equals(type) ? ".aac" : ".jpg");
     }
 
-    /** Takes the old app's upload (multipart or raw), keeps the file, and answers like the 2014 media server. */
-    private net.ple.sdk.Response receiveUpload(net.ple.sdk.Request r) throws IOException {
-        String token = r.pathParam("token");
-        if (token == null || !uploads.containsKey(token)) {
-            return net.ple.sdk.Response.status(404);
-        }
-        java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
-        java.io.InputStream in = r.body();
-        byte[] chunk = new byte[16384];
-        int n;
-        while ((n = in.read(chunk)) > 0) {
-            buf.write(chunk, 0, n);
-            if (buf.size() > 16 * 1024 * 1024) {
-                return net.ple.sdk.Response.status(413);
-            }
-        }
-        String ctype = r.header("content-type");
-        context().log().info("whatsapp: upload received (" + buf.size() + " bytes, " + ctype + ")");
-        byte[] file = Multipart.firstFile(buf.toByteArray(), ctype);
-        File f = new File(mediaDir(), "up-" + token);
-        java.io.FileOutputStream out = new java.io.FileOutputStream(f);
-        try {
-            out.write(file);
-        } finally {
-            out.close();
-        }
-        uploads.put(token, f);
-        String url = "http://" + MEDIA_HOST + "/ple/up/" + token;
-        String json = "{\"name\":\"" + token + ".jpg\",\"url\":\"" + url + "\",\"size\":" + file.length
-                + ",\"mimetype\":\"image/jpeg\",\"filehash\":\"" + B64.encode(sha256(file))
-                + "\",\"type\":\"image\"}";
-        return net.ple.sdk.Response.json(json);
-    }
-
+    /**
+     * The old app's media upload is pinned to WhatsApp's 2014 certificate, so the tweak answers "duplicate" and
+     * the app sends the message without uploading. The file itself is on the SD card (2.11 keeps a copy of all it
+     * sends): found by size and SHA-256, then sent through the linked device.
+     */
     @Override
     public void sendMedia(String id, String jid, String type, String url) throws IOException {
         EngineHelper e = engine;
-        String token = url == null ? null : url.substring(url.lastIndexOf('/') + 1);
-        File f = token == null ? null : uploads.get(token);
-        if (e == null || f == null || !f.isFile()) {
+        String name = url == null ? "" : url.substring(url.lastIndexOf('/') + 1);
+        String token = name.indexOf('.') > 0 ? name.substring(0, name.indexOf('.')) : name;
+        String[] up = uploads.get(token);
+        if (up == null && token.indexOf('-') > 0) {
+            up = new String[] {null, name.endsWith(".aac") ? "audio" : "image",
+                token.substring(token.indexOf('-') + 1)};
+        }
+        if (e == null || up == null) {
             throw new IOException("unknown upload");
         }
-        String chat = toEngineJid(jid);
-        String kind = "image".equals(type) ? "photo" : "video".equals(type) ? "video" : "document";
-        java.io.FileInputStream in = new java.io.FileInputStream(f);
-        byte[] data;
-        try {
-            data = new byte[(int) f.length()];
-            int off = 0;
-            while (off < data.length) {
-                int r = in.read(data, off, data.length - off);
-                if (r < 0) {
-                    break;
+        boolean audio = "audio".equals(up[1]);
+        byte[] data = findSentFile(audio, parseLong(up[2]), up[0]);
+        if (data == null) {
+            throw new IOException("sent file not found on the SD card");
+        }
+        String chat = java.net.URLEncoder.encode(toEngineJid(jid), "UTF-8");
+        if (audio) {
+            AdtsToM4a.Result m4a = AdtsToM4a.convert(data);
+            e.postBytes("/send-media?chat=" + chat + "&kind=audio&seconds=" + m4a.seconds, m4a.m4a);
+        } else if ("image".equals(up[1])) {
+            e.postBytes("/send-media?chat=" + chat + "&kind=photo", data);
+        } else {
+            throw new IOException("unsupported media type " + up[1]);
+        }
+        uploads.remove(token);
+        context().log().info("whatsapp: sent " + up[1] + " (" + data.length + " bytes)");
+    }
+
+    private static final String SD_MEDIA_ROOT = "/data/media/0/WhatsApp/Media";
+
+    /** The file 2.11 just sent: newest first among files of {@code size} bytes whose SHA-256 is {@code hash}. */
+    private byte[] findSentFile(boolean audio, long size, String hash) throws IOException {
+        RootAccess root = context().root(FEATURE_REGISTRATION);
+        String dirs = audio ? "'" + SD_MEDIA_ROOT + "/WhatsApp Voice Notes' '" + SD_MEDIA_ROOT + "/WhatsApp Audio'"
+                : "'" + SD_MEDIA_ROOT + "/WhatsApp Images'";
+        RootAccess.Result ls = root.run("ls -lR " + dirs + " 2>/dev/null", 20000L);
+        List<String> candidates = new ArrayList<String>();
+        String dir = null;
+        for (String line : ls.stdout.split("\n")) {
+            line = line.trim();
+            if (line.endsWith(":") && line.startsWith("/")) {
+                dir = line.substring(0, line.length() - 1);
+                while (dir.endsWith("/")) {
+                    dir = dir.substring(0, dir.length() - 1);
                 }
-                off += r;
+                continue;
+            }
+            if (dir == null || !line.startsWith("-")) {
+                continue;
+            }
+            // "-rw-rw-r-- media_rw media_rw 29892 2026-12-12 12:10 IMG-20140503-WA0004.jpg"
+            String[] f = line.split("\\s+", 7);
+            if (f.length == 7 && f[3].equals(Long.toString(size)) && f[6].indexOf('\'') < 0) {
+                candidates.add(0, dir + "/" + f[6]);
+            }
+        }
+        File tmp = new File(mediaDir(), "sent.tmp");
+        try {
+            for (String path : candidates) {
+                tmp.delete();
+                RootAccess.Result r = root.run("cat '" + path + "' > '" + tmp.getAbsolutePath() + "' && chmod 666 '"
+                        + tmp.getAbsolutePath() + "'", 20000L);
+                if (r.exitCode != 0 || !tmp.isFile()) {
+                    continue;
+                }
+                byte[] data = readFile(tmp);
+                // A voice note's announced hash does not always match the stored file; a single file of exactly
+                // the announced size is taken as it.
+                if (hash == null || hash.equals(B64.encode(sha256(data))) || candidates.size() == 1) {
+                    return data;
+                }
             }
         } finally {
-            in.close();
+            tmp.delete();
         }
-        e.postBytes("/send-media?chat=" + java.net.URLEncoder.encode(chat, "UTF-8") + "&kind=" + kind, data);
-        uploads.remove(token);
-        f.delete();
+        return null;
     }
 
     /** Old-style jid as the linked device knows it: groups back to their real id, LIDs back to "@lid". */

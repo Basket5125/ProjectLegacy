@@ -297,8 +297,16 @@ final class FunXmppServer implements RawStreamHandler {
                         parseLongOr(first.attr("size"), 0));
                 backend.log("whatsapp: media upload requested (" + first.attr("type") + ", "
                         + first.attr("size") + " bytes)");
-                Node media = Node.of("media");
+                // "duplicate": the server already has this file, so 2.11 skips its (certificate-pinned) upload and
+                // sends the message straight away; the tweak picks the file up from the SD card.
+                String mediaType = first.attr("type");
+                Node media = Node.of("duplicate");
+                media.setAttr("type", mediaType);
+                media.setAttr("mimetype", "audio".equals(mediaType) ? "audio/aac" : "video".equals(mediaType) ? "video/mp4"
+                        : "image/jpeg");
                 media.setAttr("url", url);
+                media.setAttr("size", first.attr("size") != null ? first.attr("size") : "0");
+                media.setAttr("duration", first.attr("duration") != null ? first.attr("duration") : "0");
                 reply.addChild(media);
             } else if (first != null && !NO_BODY.contains(xmlns)) {
                 // Most GETs (privacy list, push config, server props, status...) require the asked-for element
