@@ -204,6 +204,11 @@ public final class UpstreamStack {
                 SSLContext ctx = SSLContext.getInstance("TLS", Conscrypt.newProvider());
                 ctx.init(null, new TrustManager[] {trust}, null);
                 provider = "conscrypt " + probe.detail();
+                if (Build.VERSION.SDK_INT < PLATFORM_TLS12_SDK) {
+                    // The platform SSLEngine is TLS 1.0 only before API 20; apps with a modern TLS stack
+                    // (Cronet in Google Play services) refuse it, so the local side uses Conscrypt too.
+                    net.ple.engine.core.tls.TlsContexts.setServerProvider(Conscrypt.newProvider());
+                }
                 return ctx;
             } catch (Exception e) {
                 log.warn("engine", "Conscrypt passed the probe but failed to initialise", e);

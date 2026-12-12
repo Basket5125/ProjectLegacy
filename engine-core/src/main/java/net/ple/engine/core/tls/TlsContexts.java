@@ -18,6 +18,9 @@ public final class TlsContexts {
 
     private static final String[] WANTED_PROTOCOLS = {"TLSv1", "TLSv1.1", "TLSv1.2"};
 
+    /** Provider for server contexts (null: the platform default), set once the engine knows a better one. */
+    private static volatile java.security.Provider serverProvider;
+
     private final CertificateSource certificates;
     private final ConcurrentHashMap<String, SSLContext> contexts = new ConcurrentHashMap<String, SSLContext>();
 
@@ -44,20 +47,27 @@ public final class TlsContexts {
         return engine;
     }
 
+    /** Server contexts created from now on use {@code provider} (e.g. Conscrypt for TLS 1.2 on Android 4.x). */
+    public static void setServerProvider(java.security.Provider provider) {
+        serverProvider = provider;
+    }
+
     /** Drops cached contexts, e.g. after the CA was regenerated. */
     public void clear() {
         contexts.clear();
     }
 
     SSLContext contextFor(String host) throws Exception {
-        SSLContext ctx = contexts.get(host);
+        java.security.Provider provider = serverProvider;
+        String key = provider == null ? host : host + "|" + provider.getName();
+        SSLContext ctx = contexts.get(key);
         if (ctx != null) {
             return ctx;
         }
         ServerCredentials creds = certificates.credentialsFor(host);
-        ctx = SSLContext.getInstance("TLS");
+        ctx = provider == null ? SSLContext.getInstance("TLS") : SSLContext.getInstance("TLS", provider);
         ctx.init(new KeyManager[] {new FixedKeyManager(creds)}, null, null);
-        SSLContext prev = contexts.putIfAbsent(host, ctx);
+        SSLContext prev = contexts.putIfAbsent(key, ctx);
         return prev != null ? prev : ctx;
     }
 
