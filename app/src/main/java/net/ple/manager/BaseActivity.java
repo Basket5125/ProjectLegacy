@@ -288,11 +288,17 @@ abstract class BaseActivity extends Activity {
     protected abstract void reload();
 
     /** Enable shows what will change in the system first (prompt §8); disable offers a cascade if refused. */
+    /** Tweaks with an enable/disable under way: their rows show a spinner instead of the toggle. */
+    protected final java.util.Set<String> busyTweaks = new java.util.HashSet<String>();
+
     protected void setEnabled(final Model.TweakInfo t, boolean enable) {
         if (!enable) {
+            busyTweaks.add(t.id);
             engine.disable(t.id, false, cascadeOnDependents(new Runnable() {
                 @Override
                 public void run() {
+                    busyTweaks.add(t.id);
+                    reload();
                     engine.disable(t.id, true, done());
                 }
             }));
@@ -301,6 +307,8 @@ abstract class BaseActivity extends Activity {
         Runnable doEnable = new Runnable() {
             @Override
             public void run() {
+                busyTweaks.add(t.id);
+                reload();
                 engine.enable(t.id, t.allTraffic, done());
             }
         };
@@ -337,13 +345,25 @@ abstract class BaseActivity extends Activity {
     }
 
     private EngineClient.Result<String> done() {
-        return result(new Ok<String>() {
+        return new EngineClient.Result<String>() {
             @Override
-            public void run(String m) {
-                Ui.toast(BaseActivity.this, m);
-                reload();
+            public void ok(String m) {
+                busyTweaks.clear();
+                if (!destroyed) {
+                    Ui.toast(BaseActivity.this, m);
+                    reload();
+                }
             }
-        });
+
+            @Override
+            public void error(String message) {
+                busyTweaks.clear();
+                if (!destroyed) {
+                    Ui.error(BaseActivity.this, message);
+                    reload();
+                }
+            }
+        };
     }
 
     private EngineClient.Result<String> cascadeOnDependents(Runnable cascade) {
@@ -360,6 +380,7 @@ abstract class BaseActivity extends Activity {
         return new EngineClient.Result<String>() {
             @Override
             public void ok(String m) {
+                busyTweaks.clear();
                 if (!destroyed) {
                     Ui.toast(BaseActivity.this, m);
                     after.run();
@@ -368,6 +389,7 @@ abstract class BaseActivity extends Activity {
 
             @Override
             public void error(String message) {
+                busyTweaks.clear();
                 if (destroyed) {
                     return;
                 }

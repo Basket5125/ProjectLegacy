@@ -91,18 +91,26 @@ public final class MainActivity extends BaseActivity {
 
     /** One row per tweak: icon, name, "version · author · requests" (or the error), pill toggle on the right. */
     private View tweakRow(final Model.TweakInfo t) {
-        CheckBox toggle = Ui.toggle(this);
+        final CheckBox toggle = Ui.toggle(this);
         toggle.setChecked("enabled".equals(t.state));
         toggle.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
-            public void onCheckedChanged(CompoundButton b, boolean checked) {
-                setEnabled(t, checked);
+            public void onCheckedChanged(CompoundButton b, final boolean checked) {
+                // Swapped after the click is handled: a spinner until the list is rebuilt.
+                toggle.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        Ui.busy(toggle);
+                        setEnabled(t, checked);
+                    }
+                });
             }
         });
+        View right = busyTweaks.contains(t.id) ? Ui.spinner(this) : toggle;
         String line = t.error != null ? t.error
                 : getString(R.string.tweak_card_meta, t.version, t.author != null ? t.author : "?")
                         + (t.requestCount > 0 ? " · " + getString(R.string.requests_count, t.requestCount) : "");
-        return Ui.listRow(this, t.iconPath, t.name, line, t.error != null ? Ui.RED : 0, toggle,
+        return Ui.listRow(this, t.iconPath, t.name, line, t.error != null ? Ui.RED : 0, right,
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {

@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import net.ple.engine.client.EngineClient;
 import net.ple.engine.client.Model;
 
 /** Tweak details (prompt §8.2): info, targets, capabilities, settings form from the manifest, link to the log screen, uninstall. */
@@ -313,7 +314,7 @@ public final class TweakDetailsActivity extends BaseActivity {
         box.addView(Ui.button(this, R.string.save, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                save();
+                save(Ui.busy(v));
             }
         }));
     }
@@ -443,7 +444,7 @@ public final class TweakDetailsActivity extends BaseActivity {
         }
     }
 
-    private void save() {
+    private void save(final Runnable idle) {
         Map<String, String> values = new HashMap<String, String>();
         for (Map.Entry<String, Field> e : fields.entrySet()) {
             String v = e.getValue().value();
@@ -451,12 +452,19 @@ public final class TweakDetailsActivity extends BaseActivity {
                 values.put(e.getKey(), v);
             }
         }
-        engine.setSettings(tweak.id, values, result(new Ok<String>() {
+        engine.setSettings(tweak.id, values, new EngineClient.Result<String>() {
             @Override
-            public void run(String m) {
+            public void ok(String m) {
+                idle.run();
                 Ui.toast(TweakDetailsActivity.this, getString(R.string.settings_saved));
                 reload();
             }
-        }));
+
+            @Override
+            public void error(String message) {
+                idle.run();
+                Ui.error(TweakDetailsActivity.this, message);
+            }
+        });
     }
 }

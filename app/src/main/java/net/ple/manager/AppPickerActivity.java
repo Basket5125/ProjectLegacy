@@ -115,7 +115,7 @@ public class AppPickerActivity extends Activity {
         root.addView(Ui.button(this, R.string.save, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                save();
+                save(Ui.busy(v));
             }
         }));
         setContentView(root);
@@ -182,7 +182,7 @@ public class AppPickerActivity extends Activity {
         adapter.notifyDataSetChanged();
     }
 
-    private void save() {
+    private void save(final Runnable idle) {
         StringBuilder value = new StringBuilder();
         for (String pkg : selected) {
             if (value.length() > 0) {
@@ -210,6 +210,7 @@ public class AppPickerActivity extends Activity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
+                        idle.run();
                         Ui.toast(AppPickerActivity.this, message);
                     }
                 });

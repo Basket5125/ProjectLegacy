@@ -487,6 +487,48 @@ final class Ui {
         return v;
     }
 
+    /** Small indeterminate spinner, for a control whose action is under way. */
+    static android.widget.ProgressBar spinner(Context c) {
+        android.widget.ProgressBar p = new android.widget.ProgressBar(c, null, android.R.attr.progressBarStyleSmall);
+        p.setIndeterminate(true);
+        return p;
+    }
+
+    /**
+     * Puts a spinner where {@code v} is (same place and size) until the returned Runnable puts {@code v} back, so a
+     * slow engine call does not look like a frozen screen. Does nothing visible if {@code v} is not laid out.
+     */
+    static Runnable busy(final View v) {
+        final android.view.ViewParent parent = v.getParent();
+        if (!(parent instanceof android.view.ViewGroup)) {
+            return new Runnable() {
+                @Override
+                public void run() { }
+            };
+        }
+        final android.view.ViewGroup group = (android.view.ViewGroup) parent;
+        final android.view.ViewGroup.LayoutParams lp = v.getLayoutParams();
+        final android.widget.FrameLayout slot = new android.widget.FrameLayout(v.getContext());
+        slot.setMinimumWidth(v.getWidth());
+        slot.setMinimumHeight(v.getHeight());
+        slot.addView(spinner(v.getContext()), new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        final int index = group.indexOfChild(v);
+        group.removeViewAt(index);
+        group.addView(slot, index, lp);
+        return new Runnable() {
+            @Override
+            public void run() {
+                int at = group.indexOfChild(slot);
+                if (at >= 0) {
+                    group.removeViewAt(at);
+                    group.addView(v, at, lp);
+                }
+            }
+        };
+    }
+
     static CheckBox toggle(Context c) {
         return PillSwitch.style(new CheckBox(c));
     }
