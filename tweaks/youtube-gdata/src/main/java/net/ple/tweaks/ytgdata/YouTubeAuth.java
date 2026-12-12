@@ -33,8 +33,9 @@ final class YouTubeAuth {
     private static final String STORE_EMAIL = "auth_email";
     private static final String STORE_CHANNEL = "auth_channel";
     private static final String STORE_PHOTO = "auth_photo";
+    private static final String STORE_NAME = "auth_name";
     /** Hash of the cookie string the cached account info was derived from, so a new session re-reads the account. */
-    private static final String STORE_SESSION_HASH = "auth_session_hash";
+    private static final String STORE_SESSION_HASH = "auth_session_hash2";
 
     private static volatile String cookieHeader = "";
     private static volatile String sapisid = "";
@@ -44,6 +45,7 @@ final class YouTubeAuth {
     private static volatile String accountEmail = "";
     private static volatile String ownChannel = "";
     private static volatile String accountPhoto = "";
+    private static volatile String accountName = "";
 
     private YouTubeAuth() {
     }
@@ -101,7 +103,7 @@ final class YouTubeAuth {
             sapisid = "";
             sessionHash = "";
             accountLoaded = true;
-            datasyncId = accountEmail = ownChannel = accountPhoto = "";
+            datasyncId = accountEmail = ownChannel = accountPhoto = accountName = "";
             return;
         }
         if (!found.containsKey("SAPISID")) {
@@ -135,9 +137,10 @@ final class YouTubeAuth {
             accountEmail = nullToEmpty(store.get(STORE_EMAIL));
             ownChannel = nullToEmpty(store.get(STORE_CHANNEL));
             accountPhoto = nullToEmpty(store.get(STORE_PHOTO));
+            accountName = nullToEmpty(store.get(STORE_NAME));
             accountLoaded = true;
         } else {
-            datasyncId = accountEmail = ownChannel = accountPhoto = "";
+            datasyncId = accountEmail = ownChannel = accountPhoto = accountName = "";
             accountLoaded = false;
         }
     }
@@ -186,9 +189,15 @@ final class YouTubeAuth {
                 if (email.isEmpty()) {
                     email = emailLike(menu);
                 }
-                String photo = find(menu, "accountPhoto");
+                String photo = thumbnail(menu, "accountPhoto");
                 if (!photo.isEmpty()) {
                     accountPhoto = photo;
+                }
+                // The menu's "Your channel" item links to the account's own channel.
+                java.util.regex.Matcher channel = java.util.regex.Pattern
+                        .compile("\"browseId\":\"(UC[A-Za-z0-9_-]{22})\"").matcher(menu.toString());
+                if (channel.find()) {
+                    ownChannel = channel.group(1);
                 }
             } catch (Exception e) {
                 Log.w("YouTubeAuth", "account menu failed: " + e);
@@ -196,8 +205,12 @@ final class YouTubeAuth {
             if (email.isEmpty()) {
                 email = listAccountsEmail();
             }
+            if (ownChannel.isEmpty()) {
+                ownChannel = lookUpOwnChannel(config);
+            }
             datasyncId = datasync;
             accountEmail = email;
+            accountName = name.contains("@") ? "" : name;
             if (name.contains("@") && accountEmail.isEmpty()) {
                 accountEmail = name;
             }
@@ -208,12 +221,69 @@ final class YouTubeAuth {
                 store.put(STORE_DATASYNC, datasyncId);
                 store.put(STORE_EMAIL, accountEmail);
                 store.put(STORE_PHOTO, accountPhoto);
+                store.put(STORE_NAME, accountName);
+                store.put(STORE_CHANNEL, ownChannel);
             }
             Log.i("YouTubeAuth", "signed-in YouTube session ready" + (accountEmail.isEmpty() ? "" : " for an account"));
     }
 
+    /** The account's display name; its email when the name is not known. */
     static String accountName() {
-        return accountEmail;
+        return accountName.isEmpty() ? accountEmail : accountName;
+    }
+
+    /** The last (largest) thumbnail url of the first {key: {thumbnails: [...]}} in the tree, "" when none. */
+    private static String thumbnail(Object node, String key) {
+        if (node instanceof org.json.JSONObject) {
+            org.json.JSONObject object = (org.json.JSONObject) node;
+            org.json.JSONObject value = object.optJSONObject(key);
+            org.json.JSONArray thumbs = value == null ? null : value.optJSONArray("thumbnails");
+            if (thumbs != null && thumbs.length() > 0) {
+                String url = thumbs.optJSONObject(thumbs.length() - 1).optString("url", "");
+                if (!url.isEmpty()) {
+                    return InnertubeEndpoint.absoluteUrl(url);
+                }
+            }
+            java.util.Iterator<String> names = object.keys();
+            while (names.hasNext()) {
+                String found = thumbnail(object.opt(names.next()), key);
+                if (!found.isEmpty()) {
+                    return found;
+                }
+            }
+        } else if (node instanceof org.json.JSONArray) {
+            org.json.JSONArray array = (org.json.JSONArray) node;
+            for (int i = 0; i < array.length(); i++) {
+                String found = thumbnail(array.opt(i), key);
+                if (!found.isEmpty()) {
+                    return found;
+                }
+            }
+        }
+        return "";
+    }
+
+    /** The account's own channel id from its handle (accounts_list, then resolve_url); "" when it has none. */
+    private static String lookUpOwnChannel(Config config) {
+        try {
+            org.json.JSONObject accounts = InnertubeEndpoint.request("account/accounts_list",
+                    InnertubeEndpoint.context(config), config);
+            java.util.regex.Matcher handle = java.util.regex.Pattern
+                    .compile("\"isSelected\":true.*?\"channelHandle\":\\{\"simpleText\":\"(@[^\"]+)\"")
+                    .matcher(accounts.toString());
+            if (!handle.find()) {
+                return "";
+            }
+            org.json.JSONObject resolved = InnertubeEndpoint.request("navigation/resolve_url",
+                    InnertubeEndpoint.context(config).put("url", "https://www.youtube.com/" + handle.group(1)),
+                    config);
+            java.util.regex.Matcher id = java.util.regex.Pattern
+                    .compile("\"browseId\":\"(UC[A-Za-z0-9_-]{22})\"").matcher(resolved.toString());
+            return id.find() ? id.group(1) : "";
+        } catch (Exception e) {
+            Log.w("YouTubeAuth", "own channel lookup failed: " + e);
+            return "";
+        }
     }
 
     static String datasyncId() {

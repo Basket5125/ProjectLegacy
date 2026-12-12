@@ -703,6 +703,9 @@ public class ChannelEndpoint implements Endpoint {
      * (users/default): it also links the feeds only the account itself has (watch later,
      * history, new subscription videos). The view count comes from the channel's About panel.
      */
+    /** YouTube's stock "no thumbnail" image, for a channel without an avatar. */
+    static final String NO_THUMBNAIL = "http://s.ytimg.com/yts/img/no_thumbnail-vfl4t3-4R.jpg";
+
     static String channelEntry(ChannelInfo info, String baseUrl, boolean own) {
         return channelEntry(info, baseUrl, own, true);
     }
@@ -769,7 +772,9 @@ public class ChannelEndpoint implements Endpoint {
                 .append("<yt:channelId>").append(safeId).append("</yt:channelId>")
                 .append("<yt:channelStatistics subscriberCount='").append(subscribers)
                 .append("' viewCount='").append(views).append("'/>");
-        if (!info.avatar.isEmpty()) xml.append("<media:thumbnail url='").append(XmlUtil.escape(info.avatar)).append("'/>");
+        // Always a thumbnail: YouTube 5.x's guide loads the profile's thumbnail Uri unchecked and crashes on none.
+        xml.append("<media:thumbnail url='").append(XmlUtil.escape(info.avatar.isEmpty() ? NO_THUMBNAIL : info.avatar))
+                .append("'/>");
         // YouTube 2.3.4 shows the text of yt:username as the channel's title (the proxy wrote the
         // id there). The display name is written instead and resolved back by ChannelNames when
         // the app builds /feeds/api/users/<name> links from it.

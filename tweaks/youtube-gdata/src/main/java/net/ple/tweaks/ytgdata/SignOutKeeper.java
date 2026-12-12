@@ -17,6 +17,9 @@ import net.ple.sdk.TweakContext;
  * signed out in the app: YouTube is stopped, {@code user_account}/{@code user_identity} are dropped and
  * {@code user_signed_out=true} is added. It runs only while YouTube is signed in, so a later manual sign-in is
  * left alone until the next start of the tweak. Turning the feature off removes the flag again, if PLE set it.
+ *
+ * <p>Once the user has signed in to YouTube in PLE, the app's sign-in is answered by {@link GmsAuthHandler}, so the
+ * feature does the opposite: it removes its flag and lets the app sign in to the phone's account.
  */
 final class SignOutKeeper {
 
@@ -72,6 +75,17 @@ final class SignOutKeeper {
         }
         KeyValueStore store = ctx.storage();
         try {
+            if (enable && YouTubeAuth.signedIn()) {
+                // Signed in to YouTube in PLE: the app's own sign-in works (GmsAuthHandler), so it may sign in.
+                if (store.get(MARKER) != null) {
+                    RootAccess.Result r = root.run(revertScript(), TIMEOUT_MS);
+                    if (r.exitCode == 0) {
+                        store.remove(MARKER);
+                        log.info("PLE holds a YouTube session: YouTube may sign in to the phone's account again");
+                    }
+                }
+                return;
+            }
             if (enable) {
                 RootAccess.Result r = root.run(signOutScript(), TIMEOUT_MS);
                 if (r.exitCode == 0) {

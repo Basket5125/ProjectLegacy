@@ -69,12 +69,15 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         {"/complete/search", new InnertubeEndpoint("suggestions")},
         {"/get_video", new VideoRedirectEndpoint()},
         {"/getraw", new VideoRedirectEndpoint()},
-        // The proxy's account routes (GDataAccountEndpoint), answered signed out; another channel's favorites are read.
+        // The account routes (GDataAccountEndpoint): answered from the PLE YouTube session for an app that sends the
+        // token GmsAuthHandler issued, signed out otherwise.
         {"/feeds/api/users", new GDataAccountEndpoint("users")},
         {"/feeds/api/users/default", new GDataAccountEndpoint("profile")},
         {"/feeds/api/users/default/*", new GDataAccountEndpoint("feed")},
         {"/feeds/api/users/default/*/*", new GDataAccountEndpoint("feed")},
         {"/feeds/api/users/*/favorites", new GDataAccountEndpoint("favorites")},
+        {"/feeds/api/videos/*/ratings", new GDataAccountEndpoint("ratings")},
+        {"/feeds/api/playlists/*/*", new GDataAccountEndpoint("playlist")},
         {"/feeds/api/users/*/icon", new StubEndpoint()},
     };
 
@@ -111,6 +114,8 @@ public final class YouTubeGDataTweak extends AbstractTweak {
             {"/youtubei/v1/player", new PlayerProtoEndpoint()},
             {"/youtube/v3/*", new DataApiV3Endpoint()},
         });
+        // Google Play services' token endpoint: YouTube's own sign-in, answered from the PLE session (GmsAuthHandler).
+        ctx.router().route("POST", GmsAuthHandler.HOST, GmsAuthHandler.PATH, new GmsAuthHandler());
         register(ctx.router(), "www.google.com", new Object[][] {
             {"/youtube/accounts/registerDevice", new RegisterDeviceEndpoint()},
         });
@@ -143,6 +148,14 @@ public final class YouTubeGDataTweak extends AbstractTweak {
                 router.route(m, host, sdkPattern, handler);
             }
         }
+    }
+
+    /** The Authorization scheme only (never the credential), for the request log: "no auth" when absent. */
+    static String authScheme(NanoHTTPD.IHTTPSession session) {
+        String auth = session.getHeaders().get("authorization");
+        if (auth == null || auth.trim().isEmpty()) return "no auth";
+        String scheme = auth.trim().split("[\\s=]", 2)[0];
+        return scheme.length() > 20 ? "auth" : scheme;
     }
 
     /** Proxy "*" segments become SDK {pN} parameters. */
@@ -179,11 +192,23 @@ public final class YouTubeGDataTweak extends AbstractTweak {
                 pathParams[i] = request.pathParam("p" + i);
             }
             long started = System.currentTimeMillis();
-            NanoHTTPD.Response r = endpoint.handle(new Session(request), pathParams, Config.get(), Ctx.INSTANCE);
+            Session session = new Session(request);
+            // A GData request without the token GmsAuthHandler issued is the app signed out: nothing of the account
+            // may be read for it (the proxy's rule). Other hosts decide this themselves.
+            boolean gdata = GDATA.equalsIgnoreCase(stripPort(request.host()))
+                    || TRUEHOSTING.equalsIgnoreCase(stripPort(request.host()));
+            boolean authorized = gdata && GDataAccountEndpoint.authorized(session);
+            if (gdata) YouTubeAuth.setAnonymous(!authorized);
+            NanoHTTPD.Response r;
+            try {
+                r = endpoint.handle(session, pathParams, Config.get(), Ctx.INSTANCE);
+            } finally {
+                if (gdata) YouTubeAuth.setAnonymous(false);
+            }
             // One line per request (no headers, no query values beyond the path): what the old app asked for.
             Log.i("req", request.method() + " " + request.host() + request.path() + " -> "
                     + (r == null ? 404 : r.status.getRequestStatus()) + " " + (System.currentTimeMillis() - started)
-                    + "ms");
+                    + "ms" + (gdata ? (authorized ? " [account]" : " [" + authScheme(session) + "]") : ""));
             return convert(r);
         }
     }
@@ -263,6 +288,17 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         @Override
         public String getUri() {
             return request.path();
+        }
+
+        @Override
+        public java.io.InputStream getInputStream() {
+            java.io.InputStream in = null;
+            try {
+                in = request.body();
+            } catch (java.io.IOException e) {
+                Log.i("req", "body unreadable: " + e);
+            }
+            return in != null ? in : new java.io.ByteArrayInputStream(new byte[0]);
         }
     }
 

@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.youtube-gdata",
   "name": "YouTube (GData) Revival",
-  "version": "0.1.17",
+  "version": "0.1.23",
   "author": {
     "name": "PLE"
   },
@@ -41,6 +41,16 @@
       ],
       "paths": [
         "/youtube/accounts/"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "android.googleapis.com",
+      "schemes": [
+        "https"
+      ],
+      "paths": [
+        "/auth"
       ],
       "mode": "handle"
     },
