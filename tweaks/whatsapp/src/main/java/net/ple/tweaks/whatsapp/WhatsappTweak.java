@@ -717,9 +717,10 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         }
         byte[] jpeg = readFile(f);
         // 2.11 checks the download against the hash in X-WA-Metadata ("key=value;" pairs), as the 2014 media
-        // servers sent it; without it every download fails with "hash mismatch".
+        // servers sent it; without it every download fails with "hash mismatch". "filetype" becomes the saved
+        // file's extension, so it is "jpg", not a MIME type.
         return net.ple.sdk.Response.bytes(200, "image/jpeg", jpeg).header("X-WA-Metadata",
-                "filehash=" + B64.encode(sha256(jpeg)) + ";filetype=image/jpeg;");
+                "filehash=" + B64.encode(sha256(jpeg)) + ";filetype=jpg;");
     }
 
 
