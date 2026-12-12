@@ -114,18 +114,19 @@ final class FunXmppServer implements RawStreamHandler {
                 writer.writeNode(failure());
                 return false;
             }
-            KeyStream keys;
+            KeyStream keys = null;
             byte[] resume = backend.resumeNonce();
             if (auth.data() != null && auth.data().length > 0 && resume != null) {
-                keys = new KeyStream(password, resume);
+                KeyStream resumed = new KeyStream(password, resume);
                 try {
-                    keys.decodeAuth(auth.data());
+                    resumed.decodeAuth(auth.data());
+                    keys = resumed;
                 } catch (FunXmppException e) {
-                    backend.log("whatsapp: resumed login rejected");
-                    writer.writeNode(failure());
-                    return false;
+                    // Like the real server: an unusable resume blob just means a fresh challenge.
+                    backend.log("whatsapp: resumed login not accepted; sending a fresh challenge");
                 }
-            } else {
+            }
+            if (keys == null) {
                 byte[] nonce = new byte[20];
                 random.nextBytes(nonce);
                 writer.writeNode(new Node("challenge", null, null, nonce));
