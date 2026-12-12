@@ -956,6 +956,65 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     }
 
     /** "n@lid" becomes "n@s.whatsapp.net" (remembered for the way back); phone jids pass through. */
+    private final java.util.Map<String, String> lidPhones = new java.util.HashMap<String, String>();
+    private long lidPhonesRead;
+    private static final long LID_MAP_REFRESH_MS = 60000L;
+
+    /** The phone number behind a LID, from the linked device's own session store; null if unknown. */
+    private String phoneOfLid(String lid) {
+        synchronized (lidPhones) {
+            long now = System.currentTimeMillis();
+            if (now - lidPhonesRead > LID_MAP_REFRESH_MS) {
+                lidPhonesRead = now;
+                readLidMap();
+            }
+            return lidPhones.get(lid);
+        }
+    }
+
+    /** Old-style jids: "lid@s.whatsapp.net" (as earlier versions stored LIDs) to the number's jid. */
+    private java.util.Map<String, String> lidJidsToPhones() {
+        phoneOfLid("");
+        java.util.Map<String, String> out = new java.util.HashMap<String, String>();
+        synchronized (lidPhones) {
+            for (java.util.Map.Entry<String, String> e : lidPhones.entrySet()) {
+                out.put(e.getKey() + FunXmppServer.USER_SUFFIX, e.getValue() + FunXmppServer.USER_SUFFIX);
+            }
+        }
+        return out;
+    }
+
+    private void readLidMap() {
+        File f = new File(new File(context().dataDir(), "engine"), "session.db");
+        if (!f.isFile()) {
+            return;
+        }
+        android.database.sqlite.SQLiteDatabase db = null;
+        try {
+            db = android.database.sqlite.SQLiteDatabase.openDatabase(f.getPath(), null,
+                    android.database.sqlite.SQLiteDatabase.OPEN_READONLY
+                            | android.database.sqlite.SQLiteDatabase.NO_LOCALIZED_COLLATORS);
+            android.database.Cursor c = db.rawQuery("SELECT lid, pn FROM whatsmeow_lid_map", null);
+            try {
+                while (c.moveToNext()) {
+                    String lid = c.getString(0);
+                    String pn = c.getString(1);
+                    if (lid != null && pn != null && pn.matches("[0-9]{6,20}")) {
+                        lidPhones.put(lid, pn);
+                    }
+                }
+            } finally {
+                c.close();
+            }
+        } catch (RuntimeException ex) {
+            context().log().debug("whatsapp: LID map: " + ex.getMessage());
+        } finally {
+            if (db != null) {
+                db.close();
+            }
+        }
+    }
+
     private String oldJid(String jid) {
         if (jid == null || jid.length() == 0) {
             return null;
@@ -965,6 +1024,10 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             String user = jid.substring(0, at);
             int colon = user.indexOf(':');
             user = colon > 0 ? user.substring(0, colon) : user;
+            String phone = phoneOfLid(user);
+            if (phone != null) {
+                return phone + FunXmppServer.USER_SUFFIX; // The person's real number, so it matches contacts.
+            }
             lids.add(user);
             return user + FunXmppServer.USER_SUFFIX;
         }
@@ -1271,7 +1334,7 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
                 names = new java.util.HashMap<String, String>(lidNames);
             }
             RootAccess root = ctx.root(FEATURE_REGISTRATION);
-            int n = HistoryImport.run(root, ctx.dataDir(), all, subjects, groupInfo, names,
+            int n = HistoryImport.run(root, ctx.dataDir(), all, subjects, groupInfo, names, lidJidsToPhones(),
                     ctx.storage().get("seededJid") + FunXmppServer.USER_SUFFIX, offset);
             ctx.log().info("whatsapp: history imported (" + n + " of " + total + " messages in " + all.size()
                     + " chats)");

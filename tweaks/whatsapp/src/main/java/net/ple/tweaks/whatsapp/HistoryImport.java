@@ -84,7 +84,7 @@ final class HistoryImport {
      * ({@code wa_name}, not a WhatsApp user, so they stay out of the contact picker).
      */
     private static void updateContacts(File file, Map<String, String> subjects, Map<String, String[]> groupInfo,
-            Map<String, String> names, String selfJid) {
+            Map<String, String> names, Map<String, String> lidPhones, String selfJid) {
         SQLiteDatabase db = openFlat(file);
         try {
             db.beginTransaction();
@@ -119,6 +119,9 @@ final class HistoryImport {
                     meta = new ContentValues();
                     meta.put("number", info[0] != null ? info[0] : selfJid);
                     db.update("wa_contacts", meta, "jid=? AND (number IS NULL OR number='')", new String[] {g.getKey()});
+                }
+                for (String lid : lidPhones.keySet()) {
+                    db.delete("wa_contacts", "jid=? AND raw_contact_id IS NULL", new String[] {lid});
                 }
                 for (Map.Entry<String, String> n : names.entrySet()) {
                     ContentValues v = new ContentValues();
@@ -291,7 +294,8 @@ final class HistoryImport {
      * inserted. {@code offsetSeconds} is the app's clock shift.
      */
     static int run(RootAccess root, File work, Map<String, List<Msg>> chats, Map<String, String> subjects,
-            Map<String, String[]> groupInfo, Map<String, String> names, String selfJid, long offsetSeconds) throws IOException {
+            Map<String, String[]> groupInfo, Map<String, String> names, Map<String, String> lidPhones, String selfJid,
+            long offsetSeconds) throws IOException {
         File copy = new File(work, "msgstore.db");
         File contacts = new File(work, "wa.db");
         clean(copy);
@@ -321,6 +325,13 @@ final class HistoryImport {
                 // The app's own "subject" notice rows without an author crash ConversationRowDivider.
                 db.delete("messages", "key_remote_jid LIKE '%@g.us' AND key_from_me=1 AND status=6 "
                         + "AND remote_resource IS NULL", null);
+                // Earlier versions filed group members under their LID ("lid@s.whatsapp.net"): move them to the
+                // person's number, so tapping a sender opens the real contact.
+                for (Map.Entry<String, String> l : lidPhones.entrySet()) {
+                    ContentValues v = new ContentValues();
+                    v.put("remote_resource", l.getValue());
+                    db.update("messages", v, "remote_resource=?", new String[] {l.getKey()});
+                }
                 // A group list sync makes 2.11 add "subject" and "added" notices stamped with the current time,
                 // which lifts every group to the top of the chat list. Date them just before the group's first
                 // message (or the oldest stored message for an empty group).
@@ -426,7 +437,7 @@ final class HistoryImport {
         }
         boolean haveContacts = contacts.isFile() && contacts.length() > 0;
         if (haveContacts) {
-            updateContacts(contacts, subjects, groupInfo, names, selfJid);
+            updateContacts(contacts, subjects, groupInfo, names, lidPhones, selfJid);
         }
         r = root.run("[ -d /data/data/" + OldAppSetup.PACKAGE + " ] || exit 3\n"
                 + "set -- $(ls -l " + DB + "); O=$2\n"
