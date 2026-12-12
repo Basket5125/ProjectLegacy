@@ -25,7 +25,7 @@ final class FunXmppServer implements RawStreamHandler {
     static final String SERVER = "s.whatsapp.net";
     /** GETs answered with a bare result (a pong / ack): echoing their element is unnecessary. */
     static final java.util.Set<String> NO_BODY = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "w:p", "urn:xmpp:ping", "w:stats", "urn:xmpp:whatsapp:dirty"));
+            "w:p", "urn:xmpp:ping", "w:stats", "urn:xmpp:whatsapp:dirty", "w:g"));
     static final String USER_SUFFIX = "@" + SERVER;
 
     interface Backend {
