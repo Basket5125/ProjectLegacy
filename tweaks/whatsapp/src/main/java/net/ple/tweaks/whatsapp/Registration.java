@@ -96,7 +96,8 @@ final class Registration {
     }
 
     /**
-     * Sets {@code registration_state=2} (the app then asks only for the user's name) plus {@code cc}/{@code ph} in
+     * Sets {@code registration_state=2} (the app then asks only for the user's name) plus {@code cc}/{@code ph} and
+     * {@code registration_jid} (RegisterName sends the app back to phone verification when it is missing) in
      * {@code shared_prefs/com.whatsapp_preferences.xml}, keeping every other preference. {@code xml} may be empty.
      */
     static String preferences(String xml, String cc, String number) {
@@ -107,6 +108,7 @@ final class Registration {
         entries = removeEntry(entries, "registration_state");
         entries = removeEntry(entries, "cc");
         entries = removeEntry(entries, "ph");
+        entries = removeEntry(entries, "registration_jid");
         StringBuilder sb = new StringBuilder("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>");
         sb.append(entries);
         if (!entries.endsWith("\n")) {
@@ -115,6 +117,7 @@ final class Registration {
         sb.append("    <int name=\"registration_state\" value=\"2\" />\n");
         sb.append("    <string name=\"cc\">").append(cc).append("</string>\n");
         sb.append("    <string name=\"ph\">").append(number).append("</string>\n");
+        sb.append("    <string name=\"registration_jid\">").append(cc).append(number).append("</string>\n");
         sb.append("</map>\n");
         return sb.toString();
     }
