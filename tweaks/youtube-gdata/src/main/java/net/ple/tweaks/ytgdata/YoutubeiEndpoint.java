@@ -214,6 +214,10 @@ public class YoutubeiEndpoint implements Endpoint {
      */
     private static String signedInEmail(Config config) {
         // The tweak keeps the signed-in account's details in YouTubeAuth (cookie session, ADR-0015).
+        // The app looks up the Android account by this name, so the phone's account named in the
+        // settings wins; YouTube no longer tells the session's email.
+        String device = config.getString("device_account", "").trim();
+        if (!device.isEmpty()) return device;
         YouTubeAuth.ensureAccount(config);
         return YouTubeAuth.accountEmail();
     }
@@ -1444,10 +1448,15 @@ public class YoutubeiEndpoint implements Endpoint {
         // These apps switch to the file with only sound the moment the screen goes off, so it
         // is made ready here, while the video is still being asked for.
         AudioWarmup.prepare(videoId, config, player);
-        // A progressive MP4 the phone can fetch: the link of this player answer when googlevideo
-        // accepts it, else the sources of the 5.x path (WEB client, then an instance's single file).
-        List<PlayerProtoEndpoint.Format> direct = PlayerProtoEndpoint.playable(
-                PlayerProtoEndpoint.fromPlayer(player), "app");
+        // A progressive MP4 the phone can fetch: the WEB client's link first (googlevideo refuses the
+        // app client's link today), else the sources of the 5.x path (app client, instance file).
+        List<PlayerProtoEndpoint.Format> direct = new ArrayList<PlayerProtoEndpoint.Format>();
+        try {
+            direct = PlayerProtoEndpoint.playable(PlayerProtoEndpoint.fromPlayer(
+                    PlayerLookup.fetch(videoId, config, null)), "web");
+        } catch (Exception e) {
+            Log.w(TAG, "WEB lookup failed for " + videoId + ": " + e);
+        }
         if (direct.isEmpty()) direct = PlayerProtoEndpoint.lookup(videoId, config);
         String url = direct.isEmpty() ? null : direct.get(0).url;
         // Which qualities the app offers and which one it starts with. 360p comes straight from

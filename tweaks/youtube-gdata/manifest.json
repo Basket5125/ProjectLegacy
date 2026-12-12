@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.youtube-gdata",
   "name": "YouTube (GData) Revival",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": {
     "name": "PLE"
   },
@@ -195,6 +195,13 @@
       "label": "Region (gl)",
       "default": "PL",
       "maxLength": 8
+    },
+    {
+      "key": "device_account",
+      "type": "string",
+      "label": "Google account on this phone (email, YouTube 12 sign-in)",
+      "default": "",
+      "maxLength": 128
     },
     {
       "key": "playback_mode",
