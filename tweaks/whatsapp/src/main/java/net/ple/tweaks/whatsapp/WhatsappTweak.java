@@ -715,8 +715,13 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         if (!f.isFile()) {
             return net.ple.sdk.Response.status(404);
         }
-        return net.ple.sdk.Response.stream(200, "image/jpeg", new java.io.FileInputStream(f), f.length());
+        byte[] jpeg = readFile(f);
+        // 2.11 checks the download against the hash in X-WA-Metadata ("key=value;" pairs), as the 2014 media
+        // servers sent it; without it every download fails with "hash mismatch".
+        return net.ple.sdk.Response.bytes(200, "image/jpeg", jpeg).header("X-WA-Metadata",
+                "filehash=" + B64.encode(sha256(jpeg)) + ";filetype=image/jpeg;");
     }
+
 
     @Override
     public String uploadUrl(String hash, String type, long size) {
