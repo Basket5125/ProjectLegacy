@@ -1,0 +1,47 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.gmaps",
+  "name": "Google Maps Kill Switch Bypass",
+  "version": "0.1.5",
+  "author": {
+    "name": "PLE"
+  },
+  "description": "Lets old Google Maps 7.x start again. Google now answers these versions' client-parameters request with a kill-switch page (KillSwitchFragment) that covers the app. Requests to the Maps server (/glm/mmap on clients4.google.com or www.google.com) are forwarded to Google unchanged; in the answer, only the kill-switch page address is removed. A kill switch the app has already saved is cleared on the next start. Works without root.",
+  "sdkVersion": 1,
+  "android": {
+    "minSdk": 9
+  },
+  "targets": [
+    {
+      "package": "com.google.android.apps.maps"
+    }
+  ],
+  "intercept": [
+    {
+      "host": "clients4.google.com",
+      "schemes": [
+        "http",
+        "https"
+      ],
+      "paths": [
+        "/glm/mmap"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "www.google.com",
+      "schemes": [
+        "http",
+        "https"
+      ],
+      "paths": [
+        "/glm/mmap"
+      ],
+      "mode": "handle"
+    }
+  ],
+  "entryPoint": "net.ple.tweaks.gmaps.GoogleMapsTweak",
+  "requires": [
+    "ca_trust"
+  ]
+}
