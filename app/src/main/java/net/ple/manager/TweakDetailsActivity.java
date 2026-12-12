@@ -1,10 +1,14 @@
 package net.ple.manager;
 
 import android.content.Intent;
+import android.graphics.Typeface;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -63,36 +67,19 @@ public final class TweakDetailsActivity extends BaseActivity {
         tweak = t;
         setTitle(t.name);
         content.removeAllViews();
-        content.addView(Ui.header(this, t.name + "  " + t.version));
-        content.addView(Ui.secondary(this, t.id + " · " + (t.author != null ? t.author : "?")));
-        content.addView(Ui.row(this, Ui.stateChip(this, t.state)));
+        content.addView(hero(t));
+        content.addView(stats(t));
+        content.addView(actions(t));
         if (t.error != null) {
-            TextView err = Ui.secondary(this, t.error);
-            err.setTextColor(Ui.RED);
-            content.addView(err);
+            content.addView(Ui.warning(this, t.error));
         }
-        String max = t.maxSdk == Integer.MAX_VALUE ? getString(R.string.android_range_open) : String.valueOf(t.maxSdk);
-        content.addView(Ui.text(this, getString(R.string.android_range, t.minSdk, max)));
         if (t.remoteEndpoint != null) {
             content.addView(Ui.warning(this, getString(R.string.remote_warning, t.remoteEndpoint)));
         }
         if (t.description != null && t.description.length() > 0) {
-            content.addView(Ui.header(this, getString(R.string.section_description)));
-            content.addView(Ui.text(this, t.description));
+            content.addView(Ui.header(this, getString(R.string.section_about)));
+            content.addView(about(t.description));
         }
-        List<String> targets = new ArrayList<String>();
-        for (Model.Target target : t.targets) {
-            targets.add(target.packageName + ": " + (target.installed
-                    ? getString(R.string.target_installed, target.installedVersionCode,
-                            target.versionMatches ? "" : getString(R.string.target_version_mismatch))
-                    : getString(R.string.target_missing)));
-        }
-        Ui.list(content, R.string.section_targets, targets);
-        Ui.list(content, R.string.section_depends, t.depends);
-        Ui.list(content, R.string.section_requires, t.requires);
-        Ui.list(content, R.string.section_intercepts, t.intercepts);
-        content.addView(Ui.header(this, getString(R.string.section_signature)));
-        content.addView(Ui.text(this, signature(this, t)));
         if (!t.features.isEmpty()) {
             FeatureViews.add(this, content, t.features, new FeatureViews.Toggle() {
                 @Override
@@ -119,6 +106,25 @@ public final class TweakDetailsActivity extends BaseActivity {
             }
         }));
 
+        content.addView(Ui.header(this, getString(R.string.section_info)));
+        String max = t.maxSdk == Integer.MAX_VALUE ? getString(R.string.android_range_open) : String.valueOf(t.maxSdk);
+        infoRow(R.string.info_version, t.version);
+        infoRow(R.string.info_author, t.author != null ? t.author : "?");
+        infoRow(R.string.info_id, t.id);
+        infoRow(R.string.info_android, getString(R.string.android_range, t.minSdk, max));
+        infoRow(R.string.section_signature, signature(this, t));
+        List<String> targets = new ArrayList<String>();
+        for (Model.Target target : t.targets) {
+            targets.add(target.packageName + ": " + (target.installed
+                    ? getString(R.string.target_installed, target.installedVersionCode,
+                            target.versionMatches ? "" : getString(R.string.target_version_mismatch))
+                    : getString(R.string.target_missing)));
+        }
+        infoList(R.string.section_targets, targets);
+        infoList(R.string.section_depends, t.depends);
+        infoList(R.string.section_requires, t.requires);
+        infoList(R.string.section_intercepts, t.intercepts);
+
         content.addView(Ui.header(this, getString(R.string.section_actions)));
         content.addView(Ui.secondaryButton(this, R.string.log_open, new View.OnClickListener() {
             @Override
@@ -138,7 +144,72 @@ public final class TweakDetailsActivity extends BaseActivity {
                 }));
             }
         }));
-        content.addView(Ui.destructive(Ui.button(this, R.string.uninstall, new View.OnClickListener() {
+    }
+
+    /** Play-store style top: big icon, name, author, id. */
+    private View hero(Model.TweakInfo t) {
+        LinearLayout row = Ui.horizontal(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 8));
+        android.widget.ImageView icon = Ui.tweakIcon(this, t.iconPath, 72);
+        row.addView(icon);
+        LinearLayout text = Ui.vertical(this);
+        text.setPadding(Ui.dp(this, 16), 0, 0, 0);
+        TextView name = Ui.text(this, t.name);
+        name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        text.addView(name);
+        TextView author = Ui.text(this, t.author != null ? t.author : t.id);
+        author.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        author.setTextColor(Ui.TEAL);
+        author.setTypeface(Typeface.DEFAULT_BOLD);
+        text.addView(author);
+        LinearLayout chips = Ui.horizontal(this);
+        chips.setPadding(0, Ui.dp(this, 4), 0, 0);
+        chips.addView(Ui.stateChip(this, t.state));
+        text.addView(chips);
+        row.addView(text, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.setTag(Ui.FREE);
+        return row;
+    }
+
+    /** Row of three facts with thin dividers, like a store page's rating/size/age row. */
+    private View stats(Model.TweakInfo t) {
+        LinearLayout row = Ui.horizontal(this);
+        row.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 8));
+        String max = t.maxSdk == Integer.MAX_VALUE ? "+" : "–" + t.maxSdk;
+        stat(row, t.version, getString(R.string.stat_version), false);
+        stat(row, t.minSdk + max, getString(R.string.stat_android), true);
+        stat(row, String.valueOf(t.requestCount), getString(R.string.stat_requests), true);
+        row.setTag(Ui.FREE);
+        return row;
+    }
+
+    private void stat(LinearLayout row, String value, String label, boolean divider) {
+        if (divider) {
+            View line = new View(this);
+            line.setBackgroundColor(Ui.BORDER);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, Ui.dp(this, 1)),
+                    Ui.dp(this, 28));
+            lp.gravity = Gravity.CENTER_VERTICAL;
+            row.addView(line, lp);
+        }
+        LinearLayout cell = Ui.vertical(this);
+        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView v = Ui.text(this, value);
+        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setGravity(Gravity.CENTER_HORIZONTAL);
+        v.setSingleLine(true);
+        cell.addView(v);
+        TextView l = Ui.caption(this, label);
+        l.setGravity(Gravity.CENTER_HORIZONTAL);
+        cell.addView(l);
+        row.addView(cell, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+    }
+
+    /** Uninstall next to the main action: open the target app when one is installed, else the log. */
+    private View actions(final Model.TweakInfo t) {
+        Button uninstall = Ui.secondaryButton(this, R.string.uninstall, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 uninstall(t, new Runnable() {
@@ -148,7 +219,71 @@ public final class TweakDetailsActivity extends BaseActivity {
                     }
                 });
             }
-        })));
+        });
+        uninstall.setTextColor(Ui.RED);
+        Intent launch = null;
+        for (Model.Target target : t.targets) {
+            if (target.installed && launch == null) {
+                launch = getPackageManager().getLaunchIntentForPackage(target.packageName);
+            }
+        }
+        final Intent open = launch;
+        Button primary = open != null
+                ? Ui.button(this, R.string.open_app, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        startActivity(open);
+                    }
+                })
+                : Ui.button(this, R.string.log_open, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        openLog(t);
+                    }
+                });
+        LinearLayout row = Ui.buttonRow(this, uninstall, primary);
+        row.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 8));
+        row.setTag(Ui.FREE);
+        return row;
+    }
+
+    private void openLog(Model.TweakInfo t) {
+        startActivity(new Intent(this, LogActivity.class).putExtra(LogActivity.EXTRA_ID, t.id)
+                .putExtra(LogActivity.EXTRA_NAME, t.name));
+    }
+
+    /** Description folded to four lines; a tap shows all of it. */
+    private View about(String description) {
+        final TextView d = Ui.text(this, description);
+        d.setMaxLines(4);
+        d.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        d.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.setMaxLines(Integer.MAX_VALUE);
+                d.setEllipsize(null);
+            }
+        });
+        return d;
+    }
+
+    private void infoRow(int label, String value) {
+        LinearLayout row = Ui.vertical(this);
+        row.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
+        row.addView(Ui.caption(this, getString(label)));
+        row.addView(Ui.text(this, value));
+        content.addView(row);
+    }
+
+    private void infoList(int label, List<String> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        StringBuilder b = new StringBuilder();
+        for (String i : items) {
+            b.append(b.length() == 0 ? "" : "\n").append("• ").append(i);
+        }
+        infoRow(label, b.toString());
     }
 
     static String signature(BaseActivity a, Model.TweakInfo t) {

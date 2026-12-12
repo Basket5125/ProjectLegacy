@@ -19,6 +19,16 @@
     <string name="no_tweaks">No tweaks installed. Use “Install from file…” to add a .ple package.</string>
     <string name="tweak_row_meta">%1$s · %2$s · %3$d requests</string>
 
+    <string name="section_about">About this tweak</string>
+    <string name="section_info">Tweak info</string>
+    <string name="info_version">Version</string>
+    <string name="info_author">Author</string>
+    <string name="info_id">Package</string>
+    <string name="info_android">Works on</string>
+    <string name="stat_version">Version</string>
+    <string name="stat_android">Android API</string>
+    <string name="stat_requests">Requests</string>
+    <string name="open_app">Open app</string>
     <string name="section_description">Description</string>
     <string name="section_targets">Target apps</string>
     <string name="target_installed">installed (versionCode %1$d)%2$s</string>
