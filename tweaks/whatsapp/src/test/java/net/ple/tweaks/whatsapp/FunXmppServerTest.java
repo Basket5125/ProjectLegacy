@@ -68,13 +68,13 @@ class FunXmppServerTest {
             return wire;
         }
 
-        /** Server frames: MAC first. */
+        /** Server frames: MAC last, as WhatsApp 2.11 reads them. */
         @Override
         public byte[] decode(byte[] wire) throws FunXmppException {
-            byte[] c = Arrays.copyOfRange(wire, 4, wire.length);
+            byte[] c = Arrays.copyOf(wire, wire.length - 4);
             byte[] m = mac(inMac, inCounter++, c);
             for (int i = 0; i < 4; i++) {
-                if (m[i] != wire[i]) {
+                if (m[i] != wire[c.length + i]) {
                     throw new FunXmppException("bad server mac");
                 }
             }

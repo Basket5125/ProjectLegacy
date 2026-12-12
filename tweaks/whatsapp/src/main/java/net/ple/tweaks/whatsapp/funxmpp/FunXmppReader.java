@@ -60,6 +60,18 @@ public final class FunXmppReader {
 
     /** Reads one framed stanza, or null at the end of the stream. */
     public Node readNode() throws IOException {
+        while (true) {
+            Node n = readOneFrame();
+            if (n != EMPTY) {
+                return n;
+            }
+        }
+    }
+
+    /** Marker for a frame with no stanza (the 2.11 keep-alive is an empty frame). */
+    private static final Node EMPTY = Node.of("");
+
+    private Node readOneFrame() throws IOException {
         int h0 = in.read();
         if (h0 < 0) {
             return null;
@@ -79,6 +91,9 @@ public final class FunXmppReader {
                 throw new FunXmppException("Encrypted frame before handshake completed");
             }
             body = cipher.decode(body);
+        }
+        if (body.length == 0) {
+            return EMPTY;
         }
         ByteArrayInputStream p = new ByteArrayInputStream(body);
         return readNodeFrom(p);

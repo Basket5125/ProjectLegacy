@@ -23,6 +23,9 @@ import net.ple.tweaks.whatsapp.wauth.KeyStream;
 final class FunXmppServer implements RawStreamHandler {
 
     static final String SERVER = "s.whatsapp.net";
+    /** GETs answered with a bare result (a pong / ack): echoing their element is unnecessary. */
+    static final java.util.Set<String> NO_BODY = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "w:p", "urn:xmpp:ping", "w:stats", "urn:xmpp:whatsapp:dirty"));
     static final String USER_SUFFIX = "@" + SERVER;
 
     interface Backend {
@@ -179,17 +182,51 @@ final class FunXmppServer implements RawStreamHandler {
             if ("result".equals(type) || "error".equals(type)) {
                 return;
             }
+            String xmlnsEarly = iq.attr("xmlns");
+            // 2.11 registers a result callback for the account "crypto" exchange and dereferences fields of the
+            // reply that only a genuine key setup carries; any reply we can forge makes it throw. Leaving the GET
+            // unanswered is harmless (the callback just stays pending) and stops the crash-reconnect loop.
+            if ("urn:xmpp:whatsapp:account".equals(xmlnsEarly)) {
+                backend.log("whatsapp: iq " + type + " " + xmlnsEarly + " (left unanswered)");
+                return;
+            }
             Node reply = Node.of("iq");
             reply.setAttr("type", "result");
             reply.setAttr("from", iq.attr("to") != null ? iq.attr("to") : SERVER);
             if (iq.attr("id") != null) {
                 reply.setAttr("id", iq.attr("id"));
             }
+            String xmlns = iq.attr("xmlns");
+            Node first = iq.children().isEmpty() ? null : iq.children().get(0);
+            backend.log("whatsapp: iq " + type + " " + xmlns + " <" + (first == null ? "" : first.tag()) + ">");
             Node sync = iq.child("sync");
-            if ("urn:xmpp:whatsapp:sync".equals(iq.attr("xmlns")) && sync != null) {
+            if ("urn:xmpp:whatsapp:sync".equals(xmlns) && sync != null) {
                 reply.addChild(syncResult(sync));
+            } else if ("w:profile:picture".equals(xmlns)) {
+                // No photo kept here: answer "not found" so the app shows its default picture.
+                reply.setAttr("type", "error");
+                Node error = Node.of("error");
+                error.setAttr("code", "404");
+                error.setAttr("text", "item-not-found");
+                reply.addChild(error);
+            } else if (first != null && !NO_BODY.contains(xmlns)) {
+                // Most GETs (privacy list, push config, server props, status...) require the asked-for element
+                // back in the result; 2.11 throws "failed require" without it. An empty copy is enough.
+                reply.addChild(shell(first));
             }
             send(reply);
+        }
+
+        /** Copy of a request element's tag, attributes and child elements, without payload data. */
+        private Node shell(Node n) {
+            Node copy = Node.of(n.tag());
+            for (java.util.Map.Entry<String, String> a : n.attributes().entrySet()) {
+                copy.setAttr(a.getKey(), a.getValue());
+            }
+            for (Node c : n.children()) {
+                copy.addChild(shell(c));
+            }
+            return copy;
         }
 
         private Node syncResult(Node sync) {
