@@ -145,6 +145,7 @@ op          = ">=" / "<=" / ">" / "<" / "="
 | `paths` | `["/"]` | path prefixes; each starts with `/`; used **only** for conflict detection (ADR-0009) |
 | `mode` | `"handle"` | `"handle"` (tweak handler) or `"passthrough"` (traffic forwarded to the real server) |
 | `extends` | none | `id` of the package this entry extends (ADR-0009). The package MUST have it in `depends`. |
+| `apps` | `[]` | Extra Android packages (or `@mediaserver`) whose connections to `host` are intercepted besides the `targets`. Used only when the engine scopes redirects per app (ADR-0019, root + iptables). |
 
 A tweak may watch the passthrough traffic of a non-wildcard host it declares here with
 `TweakContext.observePassthrough` (request headers, status and response headers only, read-only; ADR-0017).

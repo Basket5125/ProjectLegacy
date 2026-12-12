@@ -97,12 +97,38 @@ public final class RedirectCapability implements Capability {
         return mode == Mode.FORWARDER && forwarder != null && forwarder.isAlive();
     }
 
+    private volatile Map<String, Set<Integer>> scopes;
+    private int passTlsPort;
+    private int passHttpPort;
+
+    /**
+     * Limits interception of the given 127.80.x.y addresses to the listed uids (iptables mode only, ADR-0019); other
+     * apps go to the passthrough ports. Takes effect on the next {@link #sync}. {@code null} disables scoping.
+     */
+    public void setScopes(Map<String, Set<Integer>> scopes, int passTlsPort, int passHttpPort) {
+        this.passTlsPort = passTlsPort;
+        this.passHttpPort = passHttpPort;
+        this.scopes = scopes;
+    }
+
     @Override
     public void sync(Map<String, String> hosts) throws Exception {
         if (mode == Mode.IPTABLES) {
             // Per-host DNAT keeps the 127.80.x.y address so SNI-less clients stay identifiable (ADR-0013).
-            new Iptables(root.shell(), "iptables").syncHosts(new java.util.ArrayList<String>(hosts.values()), tlsPort,
-                    httpPort);
+            Iptables ipt = new Iptables(root.shell(), "iptables");
+            java.util.List<String> addresses = new java.util.ArrayList<String>(hosts.values());
+            Map<String, Set<Integer>> s = scopes;
+            if (s != null && !s.isEmpty()) {
+                try {
+                    // Only the tweaks' own apps are intercepted; others reach the real server (ADR-0019).
+                    ipt.syncHosts(addresses, tlsPort, httpPort, s, passTlsPort, passHttpPort);
+                    log.info(ID, "per-app scope active for " + s.size() + " address(es)");
+                    return;
+                } catch (Exception e) {
+                    log.warn(ID, "per-app scope unavailable (owner match?); intercepting for all apps", e);
+                }
+            }
+            ipt.syncHosts(addresses, tlsPort, httpPort);
             return;
         }
         if (mode != Mode.FORWARDER) {

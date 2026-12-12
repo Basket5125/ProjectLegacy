@@ -49,7 +49,8 @@ public final class ManifestParser {
     private static final Set<String> ANDROID_FIELDS = fields("minSdk", "maxSdk");
     private static final Set<String> TARGET_FIELDS = fields("package", "versionCodes");
     private static final Set<String> VERSION_CODES_FIELDS = fields("min", "max");
-    private static final Set<String> INTERCEPT_FIELDS = fields("host", "schemes", "ports", "paths", "mode", "extends");
+    private static final Set<String> INTERCEPT_FIELDS = fields("host", "schemes", "ports", "paths", "mode", "extends",
+            "apps");
     private static final Set<String> DEPENDENCY_FIELDS = fields("id", "version");
     private static final Set<String> SETTING_FIELDS = fields("key", "type", "label", "required", "description",
             "default", "maxLength", "min", "max", "values");
@@ -312,8 +313,29 @@ public final class ManifestParser {
                         "extends must be a package id, was '" + extendsId + "'"));
                 extendsId = null;
             }
-            if (host != null && schemes != null && ports != null && paths != null && mode != null) {
-                out.add(new InterceptRule(host, schemes, ports, paths, mode, extendsId));
+            List<String> apps = new ArrayList<String>();
+            boolean appsOk = true;
+            if (r.get("apps") != null) {
+                List<String> listed = stringList(r, path, "apps", false);
+                if (listed == null) {
+                    appsOk = false;
+                } else {
+                    for (int a = 0; a < listed.size(); a++) {
+                        String app = listed.get(a);
+                        if (app == null) {
+                            appsOk = false;
+                        } else if (!"@mediaserver".equals(app) && !Identifiers.isValidAndroidPackage(app)) {
+                            issues.add(Issue.error(JsonPath.index(path + ".apps", a), ManifestCodes.INVALID_PACKAGE_NAME,
+                                    "apps entries must be package names or @mediaserver, was '" + app + "'"));
+                            appsOk = false;
+                        } else {
+                            apps.add(app);
+                        }
+                    }
+                }
+            }
+            if (host != null && schemes != null && ports != null && paths != null && mode != null && appsOk) {
+                out.add(new InterceptRule(host, schemes, ports, paths, mode, extendsId, apps));
             }
         }
         return out;

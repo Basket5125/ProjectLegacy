@@ -65,7 +65,12 @@
             "items": { "type": "string", "maxLength": 1024, "pattern": "^/[\\u0021-\\u0022\\u0024-\\u003e\\u0040-\\u007e]*$" }
           },
           "mode": { "enum": ["handle", "passthrough"] },
-          "extends": { "$ref": "#/$defs/packageId" }
+          "extends": { "$ref": "#/$defs/packageId" },
+          "apps": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^(@mediaserver|[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+)$" }
+          }
         }
       }
     },

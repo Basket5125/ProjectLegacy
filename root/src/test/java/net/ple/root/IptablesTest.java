@@ -82,6 +82,30 @@ class IptablesTest {
     }
 
     @Test
+    void scopedHostsReachTheEngineOnlyFromTheirUids() throws Exception {
+        ScriptedShell shell = new ScriptedShell().on("-L PLE_OUTPUT -n", 0,
+                "Chain PLE_OUTPUT (1 references)",
+                "DNAT tcp -- 0.0.0.0/0 127.80.0.1 tcp dpt:443 owner UID match 10050 to:127.80.0.1:18443",
+                "DNAT tcp -- 0.0.0.0/0 127.80.0.1 tcp dpt:443 to:127.80.0.1:18445",
+                "DNAT tcp -- 0.0.0.0/0 127.80.0.1 tcp dpt:80 to:127.80.0.1:18081",
+                "DNAT tcp -- 0.0.0.0/0 127.80.0.2 tcp dpt:443 to:127.80.0.2:18443",
+                "DNAT tcp -- 0.0.0.0/0 127.80.0.2 tcp dpt:80 to:127.80.0.2:18080");
+        java.util.Map<String, java.util.Set<Integer>> scopes = new java.util.HashMap<>();
+        scopes.put("127.80.0.1", Collections.singleton(10050));
+        new Iptables(shell, "iptables").syncHosts(Arrays.asList("127.80.0.2", "127.80.0.1"), 18443, 18080, scopes,
+                18445, 18081);
+        int owner = shell.ran.indexOf("iptables -t nat -A PLE_OUTPUT -d 127.80.0.1/32 -p tcp --dport 443 -m owner"
+                + " --uid-owner 10050 -j DNAT --to-destination 127.80.0.1:18443");
+        int pass = shell.ran.indexOf(
+                "iptables -t nat -A PLE_OUTPUT -d 127.80.0.1/32 -p tcp --dport 443 -j DNAT --to-destination 127.80.0.1:18445");
+        assertTrue(owner >= 0 && pass > owner);
+        assertFalse(shell.ran.contains(
+                "iptables -t nat -A PLE_OUTPUT -d 127.80.0.1/32 -p tcp --dport 443 -j DNAT --to-destination 127.80.0.1:18443"));
+        assertTrue(shell.ran.contains(
+                "iptables -t nat -A PLE_OUTPUT -d 127.80.0.2/32 -p tcp --dport 443 -j DNAT --to-destination 127.80.0.2:18443"));
+    }
+
+    @Test
     void syncHostsFailsWhenRulesAreNotVisible() {
         ScriptedShell shell = new ScriptedShell().on("-L PLE_OUTPUT -n", 0, "Chain PLE_OUTPUT (1 references)");
         org.junit.jupiter.api.Assertions.assertThrows(RootShellException.class,

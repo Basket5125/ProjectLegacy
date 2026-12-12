@@ -23,3 +23,4 @@ An accepted decision is not edited in substance — it is superseded by a new AD
 | [0016](0016-system-wide-tls-upgrade.md) | System-wide TLS upgrade (TLSFix) | accepted |
 | [0017](0017-passthrough-observers-and-user-notifications.md) | Passthrough observers and user notifications for tweaks | accepted |
 | [0018](0018-whatsapp-funxmpp-bridge.md) | WhatsApp 2.11 revival via a FunXMPP ↔ linked-device bridge | accepted (design) |
+| [0019](0019-per-app-interception-scope.md) | Per-app interception scope (root, iptables mode) | accepted |

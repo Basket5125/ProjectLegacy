@@ -43,16 +43,27 @@ public final class InterceptRule {
     private final List<String> paths;
     private final Mode mode;
     private final String extendsId;
+    private final List<String> apps;
 
     /** @param extendsId package id this rule extends (ADR-0009), or {@code null} */
     public InterceptRule(String host, List<String> schemes, List<Integer> ports, List<String> paths, Mode mode,
             String extendsId) {
+        this(host, schemes, ports, paths, mode, extendsId, java.util.Collections.<String>emptyList());
+    }
+
+    /**
+     * @param apps extra packages (or {@code @mediaserver}) whose traffic to this host is intercepted besides the
+     *             tweak's targets; only honoured when the engine scopes redirects per app (ADR-0019)
+     */
+    public InterceptRule(String host, List<String> schemes, List<Integer> ports, List<String> paths, Mode mode,
+            String extendsId, List<String> apps) {
         this.host = Lists.require(host, "host");
         this.schemes = Lists.copy(Lists.require(schemes, "schemes"));
         this.ports = Lists.copy(Lists.require(ports, "ports"));
         this.paths = Lists.copy(Lists.require(paths, "paths"));
         this.mode = Lists.require(mode, "mode");
         this.extendsId = extendsId;
+        this.apps = Lists.copy(Lists.require(apps, "apps"));
     }
 
     /** Lower-case ASCII host, possibly starting with {@code *.}. */
@@ -84,5 +95,10 @@ public final class InterceptRule {
     /** Id of the extended package, or {@code null}. */
     public String extendsId() {
         return extendsId;
+    }
+
+    /** Extra packages (or {@code @mediaserver}) intercepted besides the targets; empty by default. */
+    public List<String> apps() {
+        return apps;
     }
 }

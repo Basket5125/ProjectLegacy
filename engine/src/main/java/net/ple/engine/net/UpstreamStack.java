@@ -89,6 +89,37 @@ public final class UpstreamStack {
     }
 
     /**
+     * Plain TCP connection to {@code host:port} through the engine's own DNS (never the hosts file), for apps
+     * outside a host's scope whose traffic is tunnelled unchanged (ADR-0019).
+     */
+    public Socket connectRaw(String host, int port, int timeoutMs) throws IOException {
+        DnsResolver dns;
+        try {
+            client();
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException("upstream unavailable: " + e);
+        }
+        synchronized (this) {
+            dns = dnsResolver;
+        }
+        IOException last = null;
+        for (InetAddress a : dns.lookup(host)) {
+            Socket raw = new Socket();
+            try {
+                raw.connect(new InetSocketAddress(a, port), timeoutMs);
+                raw.setTcpNoDelay(true);
+                return raw;
+            } catch (IOException e) {
+                closeQuietly(raw);
+                last = e;
+            }
+        }
+        throw last != null ? last : new IOException("no address for " + host);
+    }
+
+    /**
      * TLSFix upstream (ADR-0016): a raw TLS 1.2/1.3 connection to {@code host:port} through the engine's own DNS,
      * chain verified against the bundled CA set during the handshake and the host name checked afterwards.
      * Nothing is ever relaxed: any failure throws.

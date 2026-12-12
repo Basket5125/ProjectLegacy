@@ -121,6 +121,8 @@ public final class Engine {
     static final String MODE_ROOT = "root";
     static final String MODE_VPN = "vpn";
     static final String MODE_NONE = "none";
+    /** Android's media server (ADR-0019 {@code @mediaserver}). */
+    private static final int MEDIA_SERVER_UID = 1013;
     private static final String KEY_PREFER_VPN = "mode.preferVpn";
     private volatile String mode = MODE_NONE;
     private final Set<String> activeInProcess = new HashSet<String>();
@@ -134,6 +136,7 @@ public final class Engine {
     private final Map<String, SignatureStatus> signatures = new ConcurrentHashMap<String, SignatureStatus>();
     private EngineState state;
     private EngineServer server;
+    private net.ple.engine.net.PassthroughServer passthroughServer;
     private boolean restored;
     private RepoManager repoManager;
 
@@ -2009,6 +2012,8 @@ public final class Engine {
         Set<String> needed = new HashSet<String>();
         Map<String, String> hosts = new LinkedHashMap<String, String>();
         List<List<InterceptRule>> interceptedRules = new ArrayList<List<InterceptRule>>();
+        Map<String, Set<String>> scopedApps = new HashMap<String, Set<String>>();
+        Set<String> unscopedHosts = new HashSet<String>();
         for (TweakManager.Loaded t : loaded.values()) {
             needed.addAll(implicitCapabilities(t.manifest));
             needed.addAll(t.manifest.requires());
@@ -2019,6 +2024,21 @@ public final class Engine {
                 if (!r.isWildcard() || MODE_VPN.equals(mode)) {
                     hosts.put(r.host(), state.addressFor(r.host()));
                     rules.add(r);
+                    // ADR-0019: a host is intercepted only for its tweaks' targets (plus apps), unless a tweak
+                    // without targets intercepts it too.
+                    if (t.manifest.targets().isEmpty()) {
+                        unscopedHosts.add(r.host());
+                    } else {
+                        Set<String> apps = scopedApps.get(r.host());
+                        if (apps == null) {
+                            apps = new HashSet<String>();
+                            scopedApps.put(r.host(), apps);
+                        }
+                        for (net.ple.format.manifest.Target target : t.manifest.targets()) {
+                            apps.add(target.packageName());
+                        }
+                        apps.addAll(r.apps());
+                    }
                 }
             }
             interceptedRules.add(rules);
@@ -2044,8 +2064,13 @@ public final class Engine {
         passthroughHosts.clear();
         passthroughHosts.addAll(passthrough);
         rebuildServer(hosts);
+        Map<String, Set<Integer>> scopes = scopes(hosts, scopedApps, unscopedHosts);
         for (int i = capabilities.size() - 1; i >= 0; i--) {
             Capability c = capabilities.get(i);
+            if (c instanceof RedirectCapability) {
+                ((RedirectCapability) c).setScopes(scopes, net.ple.engine.net.PassthroughServer.TLS_PORT,
+                        net.ple.engine.net.PassthroughServer.HTTP_PORT);
+            }
             if (activeInProcess.contains(c.id())) {
                 c.sync(hosts);
             }
@@ -2067,6 +2092,33 @@ public final class Engine {
             }
         }
         state.save();
+    }
+
+    /** Per 127.80 address: uids allowed to reach the engine (ADR-0019). Unscoped hosts are left out. */
+    private Map<String, Set<Integer>> scopes(Map<String, String> hosts, Map<String, Set<String>> scopedApps,
+            Set<String> unscopedHosts) {
+        Map<String, Set<Integer>> out = new HashMap<String, Set<Integer>>();
+        android.content.pm.PackageManager pm = context.getPackageManager();
+        for (Map.Entry<String, Set<String>> e : scopedApps.entrySet()) {
+            String ip = hosts.get(e.getKey());
+            if (ip == null || unscopedHosts.contains(e.getKey())) {
+                continue;
+            }
+            Set<Integer> uids = new HashSet<Integer>();
+            for (String pkg : e.getValue()) {
+                if (net.ple.engine.caps.TlsFixCapability.MEDIA_SERVER.equals(pkg)) {
+                    uids.add(Integer.valueOf(MEDIA_SERVER_UID));
+                    continue;
+                }
+                try {
+                    uids.add(Integer.valueOf(pm.getApplicationInfo(pkg, 0).uid));
+                } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+                    // not installed: nothing of it to intercept
+                }
+            }
+            out.put(ip, uids);
+        }
+        return out;
     }
 
     /** Packages selected in the {@code includedApps} setting of every enabled TLSFix tweak (ADR-0016). */
@@ -2107,6 +2159,10 @@ public final class Engine {
             server.stop();
             server = null;
         }
+        if (passthroughServer != null) {
+            passthroughServer.stop();
+            passthroughServer = null;
+        }
         if (hosts.isEmpty()) {
             return;
         }
@@ -2137,6 +2193,17 @@ public final class Engine {
         }
         server = b.build();
         server.start();
+        if (MODE_ROOT.equals(mode)) {
+            // Tunnel for apps outside a host's scope (ADR-0019); unused unless iptables scopes the address.
+            passthroughServer = new net.ple.engine.net.PassthroughServer(upstream,
+                    new net.ple.engine.net.PassthroughServer.Hosts() {
+                        @Override
+                        public String hostFor(InetAddress localAddress) {
+                            return addressToHost.get(localAddress.getHostAddress());
+                        }
+                    }, log);
+            passthroughServer.start(new LinkedHashSet<String>(hosts.values()));
+        }
         log.info(SRC, "server listening on " + hosts.values() + " + 127.0.0.1, ports " + TLS_PORT + "/" + HTTP_PORT);
     }
 

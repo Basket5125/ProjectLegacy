@@ -2,6 +2,8 @@ package net.ple.root;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.Locale;
 
 /**
@@ -120,6 +122,66 @@ public final class Iptables {
         if (!isSynced(sorted, tlsPort, httpPort)) {
             throw new RootShellException(RootShellException.Kind.COMMAND_FAILED,
                     "iptables rules not visible after sync for " + sorted);
+        }
+    }
+
+    /**
+     * As {@link #syncHosts(List, int, int)}, but an address listed in {@code scopes} reaches the engine only from the
+     * given uids (owner match); every other app's connection to it goes to the passthrough ports, where the engine
+     * tunnels it unchanged to the real server (no TLS interception). Addresses not in {@code scopes} are unscoped.
+     */
+    public void syncHosts(List<String> addresses, int tlsPort, int httpPort, Map<String, Set<Integer>> scopes,
+            int passTlsPort, int passHttpPort) throws RootShellException {
+        checkPort(tlsPort);
+        checkPort(httpPort);
+        checkPort(passTlsPort);
+        checkPort(passHttpPort);
+        List<String> sorted = new ArrayList<String>(addresses);
+        java.util.Collections.sort(sorted);
+        for (String ip : sorted) {
+            checkPoolAddress(ip);
+        }
+        shell.runChecked(cmd("-F " + CHAIN), TIMEOUT);
+        for (String ip : sorted) {
+            Set<Integer> uids = scopes == null ? null : scopes.get(ip);
+            if (uids == null) {
+                shell.runChecked(cmd(dnatRule(ip, 443, tlsPort)), TIMEOUT);
+                shell.runChecked(cmd(dnatRule(ip, 80, httpPort)), TIMEOUT);
+                shell.runChecked(cmd(dnatRule(ip, XMPP_PORT, tlsPort)), TIMEOUT);
+                continue;
+            }
+            for (Integer uid : new java.util.TreeSet<Integer>(uids)) {
+                checkUid(uid.intValue());
+                shell.runChecked(cmd(ownerDnatRule(ip, 443, uid.intValue(), tlsPort)), TIMEOUT);
+                shell.runChecked(cmd(ownerDnatRule(ip, 80, uid.intValue(), httpPort)), TIMEOUT);
+                shell.runChecked(cmd(ownerDnatRule(ip, XMPP_PORT, uid.intValue(), tlsPort)), TIMEOUT);
+            }
+            shell.runChecked(cmd(dnatRule(ip, 443, passTlsPort)), TIMEOUT);
+            shell.runChecked(cmd(dnatRule(ip, 80, passHttpPort)), TIMEOUT);
+        }
+        CommandResult chain = shell.run(cmd("-L " + CHAIN + " -n"), TIMEOUT);
+        boolean ok = chain.isSuccess();
+        for (int i = 0; ok && i < sorted.size(); i++) {
+            String ip = sorted.get(i);
+            boolean scoped = scopes != null && scopes.get(ip) != null;
+            int tls = scoped ? passTlsPort : tlsPort;
+            int http = scoped ? passHttpPort : httpPort;
+            ok = hasDnat(chain.stdout(), ip, 443, tls) && hasDnat(chain.stdout(), ip, 80, http);
+        }
+        if (!ok) {
+            throw new RootShellException(RootShellException.Kind.COMMAND_FAILED,
+                    "iptables rules not visible after sync for " + sorted);
+        }
+    }
+
+    static String ownerDnatRule(String ip, int port, int uid, int toPort) {
+        return "-A " + CHAIN + " -d " + ip + "/32 -p tcp --dport " + port + " -m owner --uid-owner " + uid
+                + " -j DNAT --to-destination " + ip + ":" + toPort;
+    }
+
+    private static void checkUid(int uid) {
+        if (uid < 0 || uid > 99999999) {
+            throw new IllegalArgumentException("uid out of range: " + uid);
         }
     }
 
