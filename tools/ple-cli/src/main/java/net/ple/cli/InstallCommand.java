@@ -36,12 +36,12 @@ final class InstallCommand implements Command {
 
     @Override
     public String usage() {
-        return "<file.ple | dir> [-s <serial>] [--key <secret.key>] [--android-home <sdk>] [--ui]";
+        return "<file.ple | dir> [--serial <serial>] [--key <secret.key>] [--android-home <sdk>] [--ui]";
     }
 
     @Override
     public Set<String> flags() {
-        return new HashSet<>(Arrays.asList("s", "key", "android-home"));
+        return new HashSet<>(Arrays.asList("serial", "key", "android-home"));
     }
 
     @Override
@@ -60,9 +60,9 @@ final class InstallCommand implements Command {
         String adb = adb(args.value("android-home"));
         List<String> device = new ArrayList<>();
         device.add(adb);
-        if (args.value("s") != null) {
+        if (args.value("serial") != null) {
             device.add("-s");
-            device.add(args.value("s"));
+            device.add(args.value("serial"));
         }
 
         exec(cat(device, "push", ple.toString(), REMOTE), out, err, true);
