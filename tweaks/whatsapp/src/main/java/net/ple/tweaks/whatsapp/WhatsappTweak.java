@@ -25,6 +25,8 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     static final String FEATURE_CLOCK = "clock-shift";
     static final String FEATURE_REGISTRATION = "registration";
     static final String PAIR_HELP_URL = "https://faq.whatsapp.com/";
+    /** PLE's local TLS/raw listener port (Engine.TLS_PORT). */
+    static final int BRIDGE_PORT = 18443;
     private static final int MAX_QUEUED = 500;
     private static final long PAIR_REFRESH_MS = 10 * 60 * 1000L;
 
@@ -85,6 +87,13 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             engine.stop();
             engine = null;
         }
+        if (ctx.isFeatureEnabled(FEATURE_REGISTRATION)) {
+            try {
+                OldAppSetup.removeChatRedirect(ctx.root(FEATURE_REGISTRATION));
+            } catch (IOException e) {
+                ctx.log().warn("whatsapp: could not remove the chat redirect: " + e.getMessage());
+            }
+        }
         if (ctx.isFeatureEnabled(FEATURE_CLOCK)) {
             try {
                 OldAppSetup.removeClockShift(ctx.root(FEATURE_CLOCK));
@@ -118,6 +127,12 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
                 }
             } catch (IOException e) {
                 ctx.log().warn("whatsapp: registration seed failed: " + e.getMessage());
+            }
+            try {
+                String bridge = java.net.InetAddress.getByName("e1.whatsapp.net").getHostAddress();
+                OldAppSetup.installChatRedirect(ctx.root(FEATURE_REGISTRATION), bridge, BRIDGE_PORT);
+            } catch (IOException e) {
+                ctx.log().warn("whatsapp: chat redirect failed: " + e.getMessage());
             }
         } else {
             ctx.log().warn("whatsapp: feature '" + FEATURE_REGISTRATION + "' is off; the old app stays unregistered.");

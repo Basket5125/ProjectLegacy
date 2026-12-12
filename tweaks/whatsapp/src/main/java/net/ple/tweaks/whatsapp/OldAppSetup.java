@@ -111,6 +111,42 @@ final class OldAppSetup {
         }
     }
 
+    static final String REDIRECT_CHAIN = "PLE_WA";
+    /** WhatsApp's chat front ends (e*.whatsapp.net / g.whatsapp.net); media hosts live elsewhere. */
+    static final String CHAT_RANGE = "15.197.0.0/16";
+
+    /**
+     * Sends the old app's chat connections to PLE even when it skips DNS and dials a server address it already
+     * knows: only for the app's own UID, only TCP 5222 (any address) and 443 to {@link #CHAT_RANGE}.
+     */
+    static void installChatRedirect(RootAccess root, String bridgeIp, int bridgePort) throws IOException {
+        RootAccess.Result r = root.run("dumpsys package " + PACKAGE + " | grep userId=", TIMEOUT);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("userId=(\\d+)").matcher(
+                r.stdout == null ? "" : r.stdout);
+        if (!m.find()) {
+            throw new IOException("cannot find the UID of " + PACKAGE);
+        }
+        if (!bridgeIp.matches("127\\.80\\.\\d{1,3}\\.\\d{1,3}")) {
+            throw new IOException("unexpected bridge address " + bridgeIp);
+        }
+        String uid = m.group(1);
+        String to = " -j DNAT --to-destination " + bridgeIp + ":" + bridgePort;
+        String own = " -m owner --uid-owner " + uid + " -p tcp";
+        String script = "iptables -t nat -N " + REDIRECT_CHAIN + " 2>/dev/null\n"
+                + "iptables -t nat -F " + REDIRECT_CHAIN + " || exit 7\n"
+                + "iptables -t nat -A " + REDIRECT_CHAIN + own + " ! -d 127.0.0.0/8 --dport 5222" + to + " || exit 7\n"
+                + "iptables -t nat -A " + REDIRECT_CHAIN + own + " -d " + CHAT_RANGE + " --dport 443" + to
+                + " || exit 7\n"
+                + "iptables -t nat -D OUTPUT -j " + REDIRECT_CHAIN + " 2>/dev/null\n"
+                + "iptables -t nat -I OUTPUT -j " + REDIRECT_CHAIN + " || exit 7\n";
+        run(root, script, "chat redirect");
+    }
+
+    static void removeChatRedirect(RootAccess root) throws IOException {
+        root.run("iptables -t nat -D OUTPUT -j " + REDIRECT_CHAIN + " 2>/dev/null; iptables -t nat -F "
+                + REDIRECT_CHAIN + " 2>/dev/null; iptables -t nat -X " + REDIRECT_CHAIN + " 2>/dev/null; true", TIMEOUT);
+    }
+
     /** Drops the cached server addresses so the app resolves {@code e*.whatsapp.net} through PLE again. */
     static void dropDnsCache(RootAccess root) throws IOException {
         root.run("rm -f " + FILES + "/dns_cache", TIMEOUT);
