@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "id": "net.ple.whatsapp",
   "name": "WhatsApp 2.11 Revival",
-  "version": "0.1.54",
+  "version": "0.1.56",
   "author": {
     "name": "PLE"
   },
-  "description": "Brings the original WhatsApp 2.11.234 (2014) back to life. Requires the WhatsappLegacy app to be installed: PLE runs its bundled engine unmodified as a linked device (you link it from your main phone with a pairing code shown in a notification) and answers the old app on e1..e16.whatsapp.net locally, so chats, groups, photos, voice notes and videos work. Root mode only. Calls are not supported.",
+  "description": "Brings the original WhatsApp 2.11.234 (2014) back to life. PLE runs WhatsappLegacy's engine, packed into this tweak and unmodified, as a linked device (you link it from your main phone with a pairing code shown in a notification) and answers the old app on e1..e16.whatsapp.net locally, so chats, groups, photos, voice notes and videos work. Root mode only. Calls are not supported.",
   "sdkVersion": 1,
   "android": {
     "minSdk": 9,

@@ -120,3 +120,15 @@ and runs in **root mode**. Architecture:
   or `.ple`; forging anti-abuse checks; using any account during development.
 - Per-tweak Android range `minSdk 9, maxSdk 19` (ADR-0010): 2.11 targets old Androids; the S4 4.4.2 (API 19) is the
   reference device.
+
+## Update 2026-12-12: engine packed into the tweak
+
+At the user's request the engine no longer has to come from an installed WhatsappLegacy. The user decided to ship
+WhatsappLegacy's `engine-armv7`, `ca-bundle.crt` and `THIRD_PARTY_NOTICES.txt` unmodified in the tweak's
+`assets/`. `tweaks/whatsapp/native/fetch-engine.sh` copies them from the APK before `ple pack`. They are not kept
+in git. At runtime `EngineHelper.engineSource()` reads them from the tweak's own package and falls back to an
+installed WhatsappLegacy APK.
+
+History import is now authoritative. Within the time span the server returned for a chat, rows it does not know are
+removed, and known rows take the server's time. A chat whose `_id` order differs from its time order is rewritten
+in time order, because WhatsApp 2.11 shows rows by `_id`.

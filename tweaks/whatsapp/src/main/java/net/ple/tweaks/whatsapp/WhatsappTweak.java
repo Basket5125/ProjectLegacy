@@ -128,8 +128,8 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
                 return ctx.installedPackagePath(packageName);
             }
         }, home, token, ctx.log(), this);
-        if (engine.legacyApk() == null) {
-            ctx.log().warn("whatsapp: install the WhatsappLegacy app first; PLE runs its engine.");
+        if (engine.engineSource() == null) {
+            ctx.log().warn("whatsapp: this build has no engine packed in and WhatsappLegacy is not installed.");
         }
         engine.start();
         startPairingWatch(cc + number);

@@ -73,6 +73,26 @@ final class EngineHelper {
         return sb.toString();
     }
 
+    /**
+     * The zip that holds {@code assets/engine-armv7}: the tweak's own package when the engine was packed into it
+     * (tweaks/whatsapp/native/fetch-engine.sh), else the installed WhatsappLegacy APK, else null.
+     */
+    String engineSource() {
+        java.net.URL url = EngineHelper.class.getClassLoader().getResource("assets/engine-armv7");
+        if (url != null && "jar".equals(url.getProtocol())) {
+            String path = url.getPath(); // file:/data/.../code.jar!/assets/engine-armv7
+            int bang = path.indexOf("!/");
+            if (path.startsWith("file:") && bang > 0) {
+                try {
+                    return java.net.URLDecoder.decode(path.substring("file:".length(), bang), "UTF-8");
+                } catch (java.io.UnsupportedEncodingException e) {
+                    // UTF-8 always exists
+                }
+            }
+        }
+        return legacyApk();
+    }
+
     /** Finds the installed WhatsappLegacy APK, or null. */
     String legacyApk() {
         for (String pkg : LEGACY_PACKAGES) {
@@ -139,9 +159,9 @@ final class EngineHelper {
     }
 
     private void runOnce() throws IOException {
-        String apk = legacyApk();
+        String apk = engineSource();
         if (apk == null) {
-            throw new IOException("WhatsappLegacy is not installed");
+            throw new IOException("no engine: neither packed into the tweak nor WhatsappLegacy installed");
         }
         File bin = new File(home, "bin");
         File engine = new File(bin, "engine-armv7");
@@ -215,7 +235,7 @@ final class EngineHelper {
         try {
             ZipEntry entry = zip.getEntry(entryName);
             if (entry == null) {
-                throw new IOException("installed WhatsappLegacy has no " + entryName);
+                throw new IOException(apkFile.getName() + " has no " + entryName);
             }
             if (to.isFile() && to.length() == entry.getSize() && to.lastModified() >= apkFile.lastModified()) {
                 return;

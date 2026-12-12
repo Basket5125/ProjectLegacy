@@ -347,6 +347,74 @@ final class HistoryImport {
     }
 
     /**
+     * The server's history is the truth: within the time span it returned for a chat, rows it does not know
+     * (stray local copies, failed sends) are removed. App notices (status 6) stay.
+     */
+    static int dropUnknown(SQLiteDatabase db, String jid, List<Msg> server, java.util.Set<String> ids,
+            long offsetSeconds) {
+        if (server.isEmpty()) {
+            return 0;
+        }
+        long from = Long.MAX_VALUE;
+        long to = Long.MIN_VALUE;
+        for (Msg m : server) {
+            long t = (m.realSeconds - offsetSeconds) * 1000L;
+            from = Math.min(from, t);
+            to = Math.max(to, t);
+        }
+        int dropped = 0;
+        Cursor c = db.rawQuery("SELECT _id, key_id FROM messages WHERE key_remote_jid=? AND status<>6 "
+                + "AND timestamp BETWEEN ? AND ?", new String[] {jid, Long.toString(from), Long.toString(to)});
+        try {
+            while (c.moveToNext()) {
+                if (!ids.contains(c.getString(1))) {
+                    dropped += db.delete("messages", "_id=?", new String[] {Long.toString(c.getLong(0))});
+                }
+            }
+        } finally {
+            c.close();
+        }
+        return dropped;
+    }
+
+    /**
+     * WhatsApp 2.11 shows a chat in row order ({@code _id}), not by time. Rows imported after newer live ones
+     * land at the end, so a chat whose row order differs from its time order is rewritten in time order.
+     * Returns true if the chat was rewritten.
+     */
+    static boolean reorder(SQLiteDatabase db, String jid) {
+        Cursor bad = db.rawQuery("SELECT 1 FROM messages a WHERE a.key_remote_jid=? AND EXISTS (SELECT 1 FROM "
+                + "messages b WHERE b.key_remote_jid=a.key_remote_jid AND b._id < a._id AND b.timestamp > a.timestamp) "
+                + "LIMIT 1", new String[] {jid});
+        try {
+            if (!bad.moveToFirst()) {
+                return false;
+            }
+        } finally {
+            bad.close();
+        }
+        StringBuilder cols = new StringBuilder();
+        Cursor info = db.rawQuery("PRAGMA table_info(messages)", null);
+        try {
+            while (info.moveToNext()) {
+                String name = info.getString(1);
+                if (!"_id".equals(name)) {
+                    cols.append(cols.length() > 0 ? "," : "").append('"').append(name).append('"');
+                }
+            }
+        } finally {
+            info.close();
+        }
+        db.execSQL("DROP TABLE IF EXISTS temp.ple_reorder");
+        db.execSQL("CREATE TEMP TABLE ple_reorder AS SELECT * FROM messages WHERE key_remote_jid=?", new Object[] {jid});
+        db.delete("messages", "key_remote_jid=?", new String[] {jid});
+        db.execSQL("INSERT INTO messages (" + cols + ") SELECT " + cols
+                + " FROM temp.ple_reorder ORDER BY timestamp, _id");
+        db.execSQL("DROP TABLE temp.ple_reorder");
+        return true;
+    }
+
+    /**
      * Writes {@code chats} (jid to messages, oldest first) into the app's database. Returns the number of rows
      * inserted. {@code offsetSeconds} is the app's clock shift.
      */
@@ -460,7 +528,15 @@ final class HistoryImport {
                         long row = db.insertWithOnConflict("messages", null, v, SQLiteDatabase.CONFLICT_IGNORE);
                         if (row > 0) {
                             inserted++;
-                        } else if (m.media != null) {
+                        } else {
+                            // The server's time wins: rows stored live may carry the shifted or arrival time.
+                            ContentValues time = new ContentValues();
+                            time.put("timestamp", appMillis);
+                            time.put("received_timestamp", appMillis);
+                            db.update("messages", time, "key_remote_jid=? AND key_from_me=? AND key_id=?",
+                                    new String[] {jid, m.mine ? "1" : "0", m.id});
+                        }
+                        if (row <= 0 && m.media != null) {
                             // Imported earlier as a "[Photo]" placeholder: turn it into the image.
                             ContentValues up = new ContentValues();
                             m.media.into(up);
@@ -468,6 +544,8 @@ final class HistoryImport {
                                     new String[] {jid, m.mine ? "1" : "0", m.id});
                         }
                     }
+                    dropUnknown(db, jid, chat.getValue(), linkedIds, offsetSeconds);
+                    reorder(db, jid);
                     Cursor c = db.rawQuery("SELECT _id FROM messages WHERE key_remote_jid=? "
                             + "ORDER BY timestamp DESC, _id DESC LIMIT 1", new String[] {jid});
                     try {
