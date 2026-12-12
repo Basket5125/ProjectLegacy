@@ -287,6 +287,8 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
 
     @Override
     public void onNewMessage(String json) {
+        context().log().info("whatsapp: new message event (" + describe(json) + ", session "
+                + (session != null ? "open" : "closed") + ")");
         synchronized (pending) {
             pending.add(json);
             while (pending.size() > MAX_QUEUED) {
@@ -384,7 +386,10 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             try {
                 deliver(s, json);
             } catch (IOException e) {
+                context().log().info("whatsapp: delivery failed, kept for the next session: " + e.getMessage());
                 return; // Session gone; keep the message for the next one.
+            } catch (RuntimeException e) {
+                context().log().warn("whatsapp: message dropped: " + e);
             }
             synchronized (pending) {
                 pending.remove(json);
@@ -397,12 +402,66 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         }
     }
 
+    /** The newest stored message of {@code chat} matching an announced event (same time, else same text). */
+    private Object storedCopy(String chat, long ts, String text) throws IOException {
+        EngineHelper e = engine;
+        if (e == null) {
+            return null;
+        }
+        Object list = Json.parse(e.call("/messages?chat=" + java.net.URLEncoder.encode(chat, "UTF-8") + "&limit=10",
+                null));
+        Object best = null;
+        if (list instanceof List) {
+            long want = ts > 100000000000L ? ts / 1000 : ts;
+            for (Object x : (List<?>) list) {
+                if (Json.bool(x, "mine")) {
+                    continue;
+                }
+                long t = Json.number(x, "ts");
+                t = t > 100000000000L ? t / 1000 : t;
+                String xt = Json.string(x, "text");
+                if (Math.abs(t - want) <= 2 || text != null && text.length() > 0 && text.equals(xt)) {
+                    best = x; // Oldest first: the last match is the newest.
+                }
+            }
+        }
+        return best;
+    }
+
+    /** Shape of an engine event for the log: chat kind and flags, never numbers or text. */
+    private static String describe(String json) {
+        try {
+            Object m = Json.parse(json);
+            String chat = Json.string(m, "chat");
+            String sender = Json.string(m, "sender");
+            String jid = chat != null && chat.length() > 0 ? chat : sender;
+            String kind = jid == null ? "none" : jid.substring(jid.indexOf('@') + 1);
+            String keys = m instanceof java.util.Map ? new java.util.TreeSet<Object>(((java.util.Map<?, ?>) m).keySet())
+                    .toString() : "?";
+            return kind + (Json.bool(m, "mine") ? " mine" : "") + " " + keys;
+        } catch (IOException ex) {
+            return "unparsable";
+        } catch (RuntimeException ex) {
+            return "unparsable";
+        }
+    }
+
     private void deliver(FunXmppServer.Session s, String json) throws IOException {
         Object m = Json.parse(json);
         String chat = Json.string(m, "chat");
         String sender = Json.string(m, "sender");
         String jid = chat != null && chat.length() > 0 ? chat : sender;
         String id = Json.string(m, "id");
+        if (jid != null && id == null) {
+            // Newer engines announce only {chat, name, text, ts}: the stored copy has the id and the rest.
+            m = storedCopy(jid, Json.number(m, "ts"), Json.string(m, "text"));
+            if (m == null) {
+                context().log().info("whatsapp: new message not found in the engine's store");
+                return;
+            }
+            id = Json.string(m, "id");
+            sender = Json.string(m, "sender");
+        }
         if (jid == null || id == null) {
             return;
         }
