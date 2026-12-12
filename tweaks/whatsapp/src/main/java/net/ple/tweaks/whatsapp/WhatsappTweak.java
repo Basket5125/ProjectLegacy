@@ -689,6 +689,7 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
 
     @Override
     public void presence(boolean available) {
+        context().log().info("whatsapp: old app " + (available ? "in the foreground (online)" : "in the background"));
         activity(available);
     }
 
