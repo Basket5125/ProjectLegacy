@@ -32,7 +32,12 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     private static final long WAKE_INTERVAL_MS = 30 * 1000L;
     /** A chat host the tweak already handles; its TLS side serves media to and from the old app. */
     static final String MEDIA_HOST = "e1.whatsapp.net";
-    private static final long MAX_MEDIA_FILES = 200;
+    private static final long MAX_MEDIA_FILES = 300;
+    /** WhatsApp 2.11's image folder: as root sees it, and as the app (external storage) does. */
+    private static final String SD_IMAGES_ROOT = "/data/media/0/WhatsApp/Media/WhatsApp Images";
+    private static final String SD_IMAGES_APP = "/storage/emulated/0/WhatsApp/Media/WhatsApp Images";
+    /** Photos per history import that get a real image (newest first); older ones stay "[Photo]". */
+    private static final int HISTORY_PHOTOS = 60;
     private static final long SYNC_CHECK_MS = 60 * 1000L;
     private static final long SYNC_MIN_INTERVAL_MS = 10 * 60 * 1000L;
     private static final String START_SERVICE =
@@ -433,7 +438,6 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             return false;
         }
         boolean photo = Json.bool(m, "photo");
-        String q = "?chat=" + java.net.URLEncoder.encode(chat, "UTF-8") + "&id=" + java.net.URLEncoder.encode(id, "UTF-8");
         if (!photo) {
             // Live events may not say what the media is; the stored copy does.
             Object list = Json.parse(e.call("/messages" + "?chat=" + java.net.URLEncoder.encode(chat, "UTF-8"), null));
@@ -448,27 +452,116 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
                 return false;
             }
         }
-        byte[] jpeg = e.callBytes("/photo" + q);
-        if (jpeg == null || jpeg.length == 0) {
+        HistoryImport.Media media = cachePhoto(e, chat, id);
+        if (media == null) {
             return false;
         }
-        String name = sha256Hex(jpeg).substring(0, 32) + ".jpg";
-        File dir = mediaDir();
-        File f = new File(dir, name);
-        if (!f.isFile()) {
+        s.deliverImage(id, group(chat) ? GroupIds.toOld(chat) : chat, participant, Json.string(m, "pushName"),
+                media.url, media.size, media.hash, media.thumb, seconds);
+        return true;
+    }
+
+    /**
+     * The photo of message {@code id} in {@code chat}, kept in the media cache (fetched from the linked device
+     * once), or null when it cannot be had. Files are named after the message, so a cached one costs no traffic.
+     */
+    private HistoryImport.Media cachePhoto(EngineHelper e, String chat, String id) throws IOException {
+        String name = sha256Hex(net.ple.tweaks.whatsapp.funxmpp.FunXmppWriter.utf8(chat + "|" + id)).substring(0, 32) + ".jpg";
+        File f = new File(mediaDir(), name);
+        byte[] jpeg;
+        if (f.isFile() && f.length() > 0) {
+            jpeg = readFile(f);
+            f.setLastModified(System.currentTimeMillis());
+        } else {
+            jpeg = e.callBytes("/photo?chat=" + java.net.URLEncoder.encode(chat, "UTF-8") + "&id="
+                    + java.net.URLEncoder.encode(id, "UTF-8"));
+            if (jpeg == null || jpeg.length == 0) {
+                return null;
+            }
             java.io.FileOutputStream out = new java.io.FileOutputStream(f);
             try {
                 out.write(jpeg);
             } finally {
                 out.close();
             }
-            trimMedia(dir);
+            trimMedia(mediaDir());
         }
-        byte[] thumb = Avatars.thumbnail(jpeg, 100);
-        String url = "https://" + MEDIA_HOST + "/ple/m/" + name;
-        s.deliverImage(id, group(chat) ? GroupIds.toOld(chat) : chat, participant, Json.string(m, "pushName"), url,
-                jpeg.length, B64.encode(sha256(jpeg)), thumb, seconds);
-        return true;
+        return new HistoryImport.Media("https://" + MEDIA_HOST + "/ple/m/" + name, name, jpeg.length,
+                B64.encode(sha256(jpeg)), Avatars.thumbnail(jpeg, 100));
+    }
+
+    /** Gives the newest history photos their image (cached ones cost nothing). */
+    private void attachPhotos(EngineHelper e, List<Object[]> photos) {
+        java.util.Collections.sort(photos, new java.util.Comparator<Object[]>() {
+            @Override
+            public int compare(Object[] a, Object[] b) {
+                long x = ((HistoryImport.Msg) a[1]).realSeconds;
+                long y = ((HistoryImport.Msg) b[1]).realSeconds;
+                return x > y ? -1 : x == y ? 0 : 1;
+            }
+        });
+        int done = 0;
+        StringBuilder copy = new StringBuilder("[ -d /data/media/0/WhatsApp ] || exit 3\n"
+                + "mkdir -p '" + SD_IMAGES_ROOT + "/Sent' || exit 3\n");
+        for (Object[] p : photos) {
+            if (done >= HISTORY_PHOTOS || !enabled) {
+                break;
+            }
+            HistoryImport.Msg msg = (HistoryImport.Msg) p[1];
+            try {
+                HistoryImport.Media media = cachePhoto(e, (String) p[0], msg.id);
+                if (media != null) {
+                    // Placed where 2.11 keeps images, so it shows them as downloaded (no tap, no traffic).
+                    String rel = (msg.mine ? "Sent/" : "") + "IMG-PLE-" + media.name;
+                    copy.append("[ -f '").append(SD_IMAGES_ROOT).append('/').append(rel).append("' ] || cat '")
+                            .append(new File(mediaDir(), media.name).getAbsolutePath()).append("' > '")
+                            .append(SD_IMAGES_ROOT).append('/').append(rel).append("' || exit 6\n");
+                    media.localPath = SD_IMAGES_APP + "/" + rel;
+                    msg.media = media;
+                    done++;
+                }
+            } catch (IOException ex) {
+                context().log().debug("whatsapp: history photo: " + ex.getMessage());
+            }
+        }
+        if (done == 0) {
+            return;
+        }
+        // Old toolbox chown has no -R: fix the owner of each placed file (and the Sent folder) one by one.
+        copy.append("chown 1023:1023 '").append(SD_IMAGES_ROOT).append("/Sent' '").append(SD_IMAGES_ROOT)
+                .append("'/IMG-PLE-* '").append(SD_IMAGES_ROOT).append("'/Sent/IMG-PLE-*\n");
+        try {
+            RootAccess.Result r = context().root(FEATURE_REGISTRATION).run(copy.toString(), 60000L);
+            if (r.exitCode != 0) {
+                throw new IOException("exit " + r.exitCode);
+            }
+        } catch (IOException ex) {
+            context().log().warn("whatsapp: cannot place history photos: " + ex.getMessage());
+            for (Object[] p : photos) {
+                HistoryImport.Media m = ((HistoryImport.Msg) p[1]).media;
+                if (m != null) {
+                    m.localPath = null; // The old app downloads them from the tweak instead.
+                }
+            }
+        }
+    }
+
+    private static byte[] readFile(File f) throws IOException {
+        java.io.FileInputStream in = new java.io.FileInputStream(f);
+        try {
+            byte[] data = new byte[(int) f.length()];
+            int off = 0;
+            while (off < data.length) {
+                int r = in.read(data, off, data.length - off);
+                if (r < 0) {
+                    break;
+                }
+                off += r;
+            }
+            return data;
+        } finally {
+            in.close();
+        }
     }
 
     private static boolean group(String jid) {
@@ -963,6 +1056,7 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             java.util.Map<String, List<HistoryImport.Msg>> all =
                     new java.util.LinkedHashMap<String, List<HistoryImport.Msg>>();
             java.util.Map<String, String> subjects = new java.util.HashMap<String, String>();
+            List<Object[]> photos = new ArrayList<Object[]>();
             int total = 0;
             if (chats instanceof List) {
                 for (Object c : (List<?>) chats) {
@@ -988,7 +1082,11 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
                             boolean mine = Json.bool(m, "mine");
                             String participant = group && !mine ? oldJid(Json.string(m, "sender")) : null;
                             if (text != null && id != null && ts > 0 && (!group || mine || participant != null)) {
-                                list.add(new HistoryImport.Msg(id, mine, text, ts, participant));
+                                HistoryImport.Msg msg = new HistoryImport.Msg(id, mine, text, ts, participant);
+                                list.add(msg);
+                                if (Json.bool(m, "photo")) {
+                                    photos.add(new Object[] {jid, msg});
+                                }
                             }
                         }
                     }
@@ -1004,6 +1102,7 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
                     }
                 }
             }
+            attachPhotos(e, photos);
             java.util.Map<String, String> names;
             synchronized (lidNames) {
                 names = new java.util.HashMap<String, String>(lidNames);

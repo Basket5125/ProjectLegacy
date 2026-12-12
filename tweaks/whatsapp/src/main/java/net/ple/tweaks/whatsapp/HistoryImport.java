@@ -35,6 +35,8 @@ final class HistoryImport {
         final long realSeconds;
         /** Group messages: the sender's old-style jid; null in one-to-one chats. */
         final String participant;
+        /** A photo the old app can download, or null for a text (or a media placeholder). */
+        Media media;
 
         Msg(String id, boolean mine, String text, long realSeconds, String participant) {
             this.id = id;
@@ -150,6 +152,106 @@ final class HistoryImport {
     }
 
     /** Text stored for a message: its text, or a placeholder for media the old app cannot show. */
+    /** An image served by the tweak: where it lives, its size and SHA-256 (base64), and a small JPEG preview. */
+    static final class Media {
+        final String url;
+        final String name;
+        final long size;
+        final String hash;
+        final byte[] thumb;
+        /** Where the old app finds the file already downloaded (its own storage path), or null. */
+        String localPath;
+
+        Media(String url, String name, long size, String hash, byte[] thumb) {
+            this.url = url;
+            this.name = name;
+            this.size = size;
+            this.hash = hash;
+            this.thumb = thumb;
+        }
+
+        void into(ContentValues v) {
+            v.putNull("data");
+            v.put("media_url", url);
+            v.put("media_mime_type", "image/jpeg");
+            v.put("media_wa_type", "1");
+            v.put("media_size", size);
+            v.put("media_name", name);
+            v.put("media_hash", hash);
+            v.put("raw_data", thumb);
+            v.put("media_size", size);
+            v.put("thumb_image", mediaData(size, localPath));
+        }
+
+        /**
+         * A Java-serialized {@code com.whatsapp.MediaData} for a not yet downloaded file: 2.11 keeps one per media
+         * row (column {@code thumb_image}) and its image row crashes without it. Fields in serialization order
+         * (primitives by name, then objects); the transient ones are not written.
+         */
+        static byte[] mediaData(long fileSize, String path) {
+            try {
+                java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                java.io.DataOutputStream o = new java.io.DataOutputStream(b);
+                o.writeShort(0xACED);
+                o.writeShort(5);
+                o.writeByte(0x73); // TC_OBJECT
+                o.writeByte(0x72); // TC_CLASSDESC
+                o.writeUTF("com.whatsapp.MediaData");
+                o.writeLong(-3211751283609594L);
+                o.writeByte(0x02); // SC_SERIALIZABLE
+                String[][] fields = {{"Z", "autodownloadRetryEnabled"}, {"I", "faceX"}, {"I", "faceY"},
+                    {"J", "fileSize"}, {"J", "progress"}, {"Z", "transcoded"}, {"Z", "transferred"},
+                    {"J", "trimFrom"}, {"J", "trimTo"}};
+                o.writeShort(fields.length + 1);
+                for (String[] f : fields) {
+                    o.writeByte(f[0].charAt(0));
+                    o.writeUTF(f[1]);
+                }
+                o.writeByte('L');
+                o.writeUTF("file");
+                o.writeByte(0x74); // TC_STRING
+                o.writeUTF("Ljava/io/File;");
+                o.writeByte(0x78); // TC_ENDBLOCKDATA
+                o.writeByte(0x70); // no superclass
+                o.writeBoolean(false); // autodownloadRetryEnabled
+                o.writeInt(0); // faceX
+                o.writeInt(0); // faceY
+                o.writeLong(fileSize);
+                o.writeLong(0); // progress
+                o.writeBoolean(false); // transcoded
+                o.writeBoolean(path != null); // transferred
+                o.writeLong(0); // trimFrom
+                o.writeLong(0); // trimTo
+                if (path == null) {
+                    o.writeByte(0x70); // file = null
+                } else { // java.io.File: field "path", then its writeObject's separator char
+                    o.writeByte(0x73);
+                    o.writeByte(0x72);
+                    o.writeUTF("java.io.File");
+                    o.writeLong(301077366599181567L);
+                    o.writeByte(0x03); // SC_SERIALIZABLE | SC_WRITE_METHOD
+                    o.writeShort(1);
+                    o.writeByte('L');
+                    o.writeUTF("path");
+                    o.writeByte(0x74);
+                    o.writeUTF("Ljava/lang/String;");
+                    o.writeByte(0x78);
+                    o.writeByte(0x70);
+                    o.writeByte(0x74);
+                    o.writeUTF(path);
+                    o.writeByte(0x77); // TC_BLOCKDATA
+                    o.writeByte(2);
+                    o.writeChar('/');
+                    o.writeByte(0x78);
+                }
+                o.flush();
+                return b.toByteArray();
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
     static String textOf(Map<?, ?> m) {
         Object t = m.get("text");
         String text = t instanceof String ? ((String) t).trim() : "";
@@ -233,9 +335,18 @@ final class HistoryImport {
                         v.put("send_timestamp", -1);
                         v.put("receipt_server_timestamp", -1);
                         v.put("receipt_device_timestamp", -1);
+                        if (m.media != null) {
+                            m.media.into(v);
+                        }
                         long row = db.insertWithOnConflict("messages", null, v, SQLiteDatabase.CONFLICT_IGNORE);
                         if (row > 0) {
                             inserted++;
+                        } else if (m.media != null) {
+                            // Imported earlier as a "[Photo]" placeholder: turn it into the image.
+                            ContentValues up = new ContentValues();
+                            m.media.into(up);
+                            db.update("messages", up, "key_remote_jid=? AND key_from_me=? AND key_id=? AND (media_url IS NULL OR media_url LIKE 'https://e1.whatsapp.net/ple/%')",
+                                    new String[] {jid, m.mine ? "1" : "0", m.id});
                         }
                     }
                     Cursor c = db.rawQuery("SELECT _id FROM messages WHERE key_remote_jid=? "
