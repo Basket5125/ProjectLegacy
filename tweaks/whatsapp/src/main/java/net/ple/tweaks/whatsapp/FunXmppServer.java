@@ -238,7 +238,8 @@ final class FunXmppServer implements RawStreamHandler {
                 String target = iq.attr("to");
                 Node asked = iq.child("picture");
                 boolean preview = asked != null && "preview".equals(asked.attr("type"));
-                String who = target == null ? user() : target.substring(0, Math.max(0, target.indexOf('@')));
+                String who = target == null ? user() : target.endsWith(GROUP_SUFFIX) ? target
+                        : target.substring(0, Math.max(0, target.indexOf('@')));
                 byte[] jpeg = "get".equals(type) && who != null && who.length() > 0
                         ? backend.avatar(who, preview) : null;
                 if (jpeg != null) {
@@ -257,6 +258,26 @@ final class FunXmppServer implements RawStreamHandler {
                     error.setAttr("text", "item-not-found");
                     reply.addChild(error);
                 }
+            } else if ("w:g".equals(xmlns) && "get".equals(type) && first != null && first.tag().equals("query")
+                    && iq.attr("to") != null && iq.attr("to").endsWith(GROUP_SUFFIX)) {
+                // Group info screen: one <group> with the same attributes as in the group list.
+                String to = iq.attr("to");
+                reply.setAttr("from", to);
+                for (String[] g : backend.groups()) {
+                    if (to.equals(g[0] + GROUP_SUFFIX)) {
+                        reply.addChild(groupNode(g));
+                        break;
+                    }
+                }
+                if (reply.children().isEmpty()) {
+                    // A result without <group> breaks 2.11's reader ("failed require ... group") and drops the
+                    // stream with whatever was just delivered; "not found" is handled as an error instead.
+                    reply.setAttr("type", "error");
+                    Node error = Node.of("error");
+                    error.setAttr("code", "404");
+                    error.setAttr("text", "item-not-found");
+                    reply.addChild(error);
+                }
             } else if ("w:g".equals(xmlns) && "get".equals(type) && first != null && first.tag().equals("list")) {
                 String to = iq.attr("to");
                 if (to != null && to.endsWith(GROUP_SUFFIX)) {
@@ -267,19 +288,8 @@ final class FunXmppServer implements RawStreamHandler {
                         reply.addChild(part);
                     }
                 } else {
-                    long offset = backend.clockOffset();
                     for (String[] g : backend.groups()) {
-                        Node group = Node.of("group");
-                        group.setAttr("id", g[0]);
-                        group.setAttr("subject", g[1]);
-                        if (g[2] != null) {
-                            group.setAttr("owner", g[2]);
-                            group.setAttr("s_o", g[2]);
-                        }
-                        long created = parseLongOr(g[3], 0) - offset;
-                        group.setAttr("creation", Long.toString(Math.max(created, 0)));
-                        group.setAttr("s_t", Long.toString(Math.max(created, 0)));
-                        reply.addChild(group);
+                        reply.addChild(groupNode(g));
                     }
                 }
             } else if ("w:m".equals(xmlns) && first != null && first.tag().equals("media")) {
@@ -301,6 +311,20 @@ final class FunXmppServer implements RawStreamHandler {
                         : reply.children().get(0).attributes().keySet()));
             }
             send(reply);
+        }
+
+        private Node groupNode(String[] g) {
+            Node group = Node.of("group");
+            group.setAttr("id", g[0]);
+            group.setAttr("subject", g[1]);
+            if (g[2] != null) {
+                group.setAttr("owner", g[2]);
+                group.setAttr("s_o", g[2]);
+            }
+            long created = Math.max(parseLongOr(g[3], 0) - backend.clockOffset(), 0);
+            group.setAttr("creation", Long.toString(created));
+            group.setAttr("s_t", Long.toString(created));
+            return group;
         }
 
         /** Copy of a request element's tag, attributes and child elements, without payload data. */

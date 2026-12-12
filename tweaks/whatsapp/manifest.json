@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.whatsapp",
   "name": "WhatsApp 2.11 Revival",
-  "version": "0.1.35",
+  "version": "0.1.38",
   "author": {
     "name": "PLE"
   },
@@ -25,9 +25,11 @@
     {
       "host": "e1.whatsapp.net",
       "schemes": [
+        "http",
         "https"
       ],
       "ports": [
+        80,
         443
       ],
       "mode": "handle"

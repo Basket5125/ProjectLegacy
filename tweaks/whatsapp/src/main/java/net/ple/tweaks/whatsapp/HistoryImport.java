@@ -83,7 +83,8 @@ final class HistoryImport {
      * Group subjects (as WhatsApp users, so groups list by name) and names of people not in the phone's contacts
      * ({@code wa_name}, not a WhatsApp user, so they stay out of the contact picker).
      */
-    private static void updateContacts(File file, Map<String, String> subjects, Map<String, String> names) {
+    private static void updateContacts(File file, Map<String, String> subjects, Map<String, String[]> groupInfo,
+            Map<String, String> names, String selfJid) {
         SQLiteDatabase db = openFlat(file);
         try {
             db.beginTransaction();
@@ -103,6 +104,21 @@ final class HistoryImport {
                         v.put("unseen_msg_count", 0);
                         db.insert("wa_contacts", null, v);
                     }
+                }
+                // 2.11 keeps a group's owner in number and its creation time (ms) in phone_label; without them
+                // the info screen says "created: unknown". Values the app wrote itself are kept.
+                for (Map.Entry<String, String[]> g : groupInfo.entrySet()) {
+                    String[] info = g.getValue();
+                    if (info[1] == null) {
+                        continue;
+                    }
+                    ContentValues meta = new ContentValues();
+                    meta.put("phone_label", info[1]);
+                    db.update("wa_contacts", meta, "jid=? AND (phone_label IS NULL OR phone_label='')",
+                            new String[] {g.getKey()});
+                    meta = new ContentValues();
+                    meta.put("number", info[0] != null ? info[0] : selfJid);
+                    db.update("wa_contacts", meta, "jid=? AND (number IS NULL OR number='')", new String[] {g.getKey()});
                 }
                 for (Map.Entry<String, String> n : names.entrySet()) {
                     ContentValues v = new ContentValues();
@@ -275,7 +291,7 @@ final class HistoryImport {
      * inserted. {@code offsetSeconds} is the app's clock shift.
      */
     static int run(RootAccess root, File work, Map<String, List<Msg>> chats, Map<String, String> subjects,
-            Map<String, String> names, long offsetSeconds) throws IOException {
+            Map<String, String[]> groupInfo, Map<String, String> names, String selfJid, long offsetSeconds) throws IOException {
         File copy = new File(work, "msgstore.db");
         File contacts = new File(work, "wa.db");
         clean(copy);
@@ -301,6 +317,24 @@ final class HistoryImport {
                         db.delete("messages", "key_remote_jid=?", new String[] {legacy});
                         db.delete("chat_list", "key_remote_jid=?", new String[] {legacy});
                     }
+                }
+                // The app's own "subject" notice rows without an author crash ConversationRowDivider.
+                db.delete("messages", "key_remote_jid LIKE '%@g.us' AND key_from_me=1 AND status=6 "
+                        + "AND remote_resource IS NULL", null);
+                // Groups the linked device gave no date for are dated by their oldest stored message.
+                Cursor first = db.rawQuery("SELECT key_remote_jid, MIN(timestamp) FROM messages "
+                        + "WHERE key_remote_jid LIKE '%@g.us' AND timestamp > 0 GROUP BY key_remote_jid", null);
+                try {
+                    while (first.moveToNext()) {
+                        String[] info = groupInfo.get(first.getString(0));
+                        if (info == null) {
+                            groupInfo.put(first.getString(0), new String[] {null, Long.toString(first.getLong(1))});
+                        } else if (info[1] == null) {
+                            info[1] = Long.toString(first.getLong(1));
+                        }
+                    }
+                } finally {
+                    first.close();
                 }
                 for (Map.Entry<String, List<Msg>> chat : chats.entrySet()) {
                     String jid = chat.getKey();
@@ -345,7 +379,7 @@ final class HistoryImport {
                             // Imported earlier as a "[Photo]" placeholder: turn it into the image.
                             ContentValues up = new ContentValues();
                             m.media.into(up);
-                            db.update("messages", up, "key_remote_jid=? AND key_from_me=? AND key_id=? AND (media_url IS NULL OR media_url LIKE 'https://e1.whatsapp.net/ple/%')",
+                            db.update("messages", up, "key_remote_jid=? AND key_from_me=? AND key_id=? AND (media_url IS NULL OR media_url LIKE 'http%://e1.whatsapp.net/ple/%')",
                                     new String[] {jid, m.mine ? "1" : "0", m.id});
                         }
                     }
@@ -379,7 +413,7 @@ final class HistoryImport {
         }
         boolean haveContacts = contacts.isFile() && contacts.length() > 0;
         if (haveContacts) {
-            updateContacts(contacts, subjects, names);
+            updateContacts(contacts, subjects, groupInfo, names, selfJid);
         }
         r = root.run("[ -d /data/data/" + OldAppSetup.PACKAGE + " ] || exit 3\n"
                 + "set -- $(ls -l " + DB + "); O=$2\n"
