@@ -175,12 +175,18 @@ final class EngineHelper {
         env.put("TMPDIR", tmp.getAbsolutePath());
         Process p = pb.start();
         process = p;
+        if (stopped) {
+            // stop() ran while the engine was being extracted: never leave an orphan engine running.
+            p.destroy();
+            process = null;
+            return;
+        }
         log.info("whatsapp: engine helper started");
         try {
             BufferedReader lines = new BufferedReader(new InputStreamReader(p.getInputStream(), "UTF-8"));
             String line;
             while ((line = lines.readLine()) != null) {
-                if (line.equals("ENGINE_READY")) {
+                if (line.equals("ENGINE_READY") || line.startsWith("ENGINE_READY ")) {
                     ready = true;
                     log.info("whatsapp: engine helper ready");
                     listener.onReady();
