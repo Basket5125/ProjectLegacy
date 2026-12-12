@@ -448,7 +448,8 @@ final class FunXmppServer implements RawStreamHandler {
             media.setAttr("url", url);
             media.setAttr("file", url.substring(url.lastIndexOf('/') + 1));
             media.setAttr("size", Long.toString(size));
-            media.setAttr("mimetype", "image/jpeg");
+            // No "mimetype": 2.11 uses it verbatim as the file extension ("IMG-...-WA0000.image/jpeg"), so
+            // the download lands nowhere. Without it the name comes from "file" (".jpg").
             media.setAttr("filehash", fileHash);
             media.setAttr("encoding", "raw");
             m.addChild(media);
