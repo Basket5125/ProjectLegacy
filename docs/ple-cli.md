@@ -22,6 +22,7 @@ ple build my-tweak                                          # → my-tweak/build
 ple pack  my-tweak --key ~/.ple/keys/my-key.key             # → my-tweak/build/ple/<id>-<version>.ple
 ple verify my-tweak/build/ple/*.ple --trust ~/.ple/keys/my-key.pub
 ple inspect my-tweak/build/ple/*.ple
+ple install my-tweak --key ~/.ple/keys/my-key.key           # build, pack and install on the USB device
 ```
 
 ## Commands
@@ -40,6 +41,7 @@ ple inspect my-tweak/build/ple/*.ple
 | `ple repo list <repo-dir>` | prints the repository name, description and packages (id, version, name, author, icon) from `index.json` |
 | `ple repo index <packages-dir> --key <secret.key> [--name <name>] [--description <text>] [--url-prefix <prefix/>] [--trust <key.pub>]...` | verifies every `.ple` in the directory (with `--trust`: requires a trusted signature) and writes a signed `index.json` + `index.json.sig` (and `icons/`) into the directory's parent, the repository base (spec §7) |
 | `ple repo verify <repo-dir\|base-url> --trust <key.pub>...` | checks the index signature, the index, and every package (size, SHA-256, full verification, index-mismatch); works on a local directory or over HTTP(S) |
+| `ple install <file.ple\|dir> [-s <serial>] [--key <key.key>] [--android-home <sdk>] [--ui]` | like `adb install`: builds and packs a project directory first, pushes the package over adb and installs it through the PLE manager without the on-device wizard. The same checks apply as on the device (signature policy, compatibility); a tweak that intercepts all TLS traffic is refused and must be confirmed on the device (`--ui` opens the installer). Only the adb shell and root may use this path (Android 4.1+; older devices get the installer) |
 | `ple keygen <path/name> [--comment <text>]` | Ed25519 key pair: `<name>.key` (0600) and `<name>.pub`; does not overwrite existing files |
 
 `--strict` treats manifest warnings (e.g. `unknown-field`) as errors.
