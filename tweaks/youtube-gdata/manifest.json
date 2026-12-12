@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.youtube-gdata",
   "name": "YouTube (GData) Revival",
-  "version": "0.1.8",
+  "version": "0.1.17",
   "author": {
     "name": "PLE"
   },
@@ -50,7 +50,8 @@
         "https"
       ],
       "paths": [
-        "/youtubei/v1/player"
+        "/youtubei/v1/player",
+        "/youtube/v3/"
       ],
       "mode": "handle"
     },
@@ -65,6 +66,7 @@
         "/channel_fh264_getvideo",
         "/get_480",
         "/exp_hd",
+        "/ple/stream/",
         "/api/timedtext",
         "/timedtext"
       ],
@@ -97,6 +99,13 @@
       "description": "Turns off the retired Google+ service inside Google Play services (pm disable of its PlusService component). YouTube 4.x signed in to a Google account connects to it from the video screen, gets an answer its old library can't read, and crashes. Only the dead Google+ API is affected; turning the tweak off enables it again.",
       "requires": ["root"],
       "withoutNote": "Without root, YouTube 4.x crashes when you open a video while signed in to a Google account. Signing out in YouTube avoids it. YouTube 2.x works normally."
+    },
+    {
+      "id": "keep-signed-out",
+      "label": "Keep YouTube 5.x signed out",
+      "description": "YouTube 5.x signs itself in to the phone's Google account, and Google no longer gives that old version a sign-in token, so its home feed shows 'An error occurred'. This signs YouTube out (the same state as signing out in the app) each time the tweak starts while YouTube is signed in. Turning it off removes the sign-out flag again.",
+      "requires": ["root"],
+      "withoutNote": "Without root, YouTube 5.x signs itself in and its home feed fails. Sign out in YouTube's menu by hand."
     }
   ],
   "requires": [
@@ -141,6 +150,13 @@
       "label": "Invidious instance (optional)",
       "maxLength": 256,
       "description": "Tried first for stream links, e.g. https://inv.example.org; otherwise the public instance list is used"
+    },
+    {
+      "key": "youtube_session",
+      "type": "secret",
+      "label": "YouTube sign-in (set by the in-app login)",
+      "maxLength": 4096,
+      "description": "The youtube.com session cookies captured by the 'Sign in to YouTube' button, so playback and the account's own feeds work. Use the 'Sign out of YouTube' button to remove it."
     }
   ]
 }

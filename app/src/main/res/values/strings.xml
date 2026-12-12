@@ -330,4 +330,8 @@
         <item>Warnings and errors</item>
         <item>Errors only</item>
     </string-array>
+    <string name="youtube_sign_in">Sign in to YouTube</string>
+    <string name="youtube_sign_out">Sign out of YouTube</string>
+    <string name="youtube_signed_in">Signed in to YouTube</string>
+    <string name="youtube_signed_out">Signed out of YouTube</string>
 </resources>

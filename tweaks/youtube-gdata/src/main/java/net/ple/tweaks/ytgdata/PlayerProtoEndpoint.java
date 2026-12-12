@@ -67,21 +67,43 @@ public class PlayerProtoEndpoint implements Endpoint {
     static List<Format> lookup(String videoId, Config config) {
         List<Format> out = new ArrayList<Format>();
         try {
-            out = fromPlayer(PlayerLookup.fetchPlaybackPlayer(videoId, config, "360p"));
+            out = playable(fromPlayer(PlayerLookup.fetchPlaybackPlayer(videoId, config, "360p")), "app");
         } catch (Exception e) {
             Log.w("PlayerProto", "InnerTube lookup failed for " + videoId + ": " + e);
+        }
+        if (out.isEmpty()) {
+            // The WEB client, signed with the user's session when there is one.
+            try {
+                out = playable(fromPlayer(PlayerLookup.fetch(videoId, config, null)), "web");
+            } catch (Exception e) {
+                Log.w("PlayerProto", "WEB lookup failed for " + videoId + ": " + e);
+            }
         }
         if (out.isEmpty()) {
             try {
                 String single = InvidiousLookup.progressiveUrl(videoId, config);
                 if (single != null) {
-                    out.add(new Format(18, single, "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"", 640, 360, 0));
+                    // Instances use CAs the phone's media player does not know: the engine fetches it.
+                    out.add(new Format(18, StreamRelayEndpoint.relay(single),
+                            "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"", 640, 360, 0));
                 }
             } catch (Exception e) {
                 Log.w("PlayerProto", "Invidious lookup failed for " + videoId + ": " + e);
             }
         }
         return out;
+    }
+
+    /**
+     * The formats whose first link the server lets this phone fetch. Without a PO token some clients' links answer
+     * 403 (MWEB, even signed in); handing such a link to the player only ends in "Disconnected from server".
+     */
+    static List<Format> playable(List<Format> formats, String source) {
+        if (formats.isEmpty()) return formats;
+        int status = HttpClient.probe(formats.get(0).url, null);
+        if (status == 200 || status == 206) return formats;
+        Log.i("PlayerProto", source + " link refused (HTTP " + status + "), trying the next source");
+        return new ArrayList<Format>();
     }
 
     /** Progressive mp4 formats of a today's player JSON with a URL the phone can fetch, itag 18 first. */

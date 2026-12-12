@@ -1,19 +1,392 @@
 package net.ple.tweaks.ytgdata;
 
-/** Always signed out. */
+import java.security.MessageDigest;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+
+import net.ple.sdk.KeyValueStore;
+import net.ple.sdk.Settings;
+
+/**
+ * A signed-in YouTube session, the way a browser holds one. YouTube 5.x cannot mint a sign-in token on this phone
+ * (Google answers {@code GoogleAuthException} for its 2014 scopes), and signed out, YouTube's own servers refuse the
+ * video streams for this IP ({@code LOGIN_REQUIRED} / HTTP 403). So the user signs in once in a WebView in the PLE
+ * manager ({@code YouTubeLoginActivity}); it hands the youtube.com session cookies to this tweak as the
+ * {@code youtube_session} secret setting. Requests made with the web clients are then signed like youtube.com signs
+ * its own: the cookies, and an {@code Authorization: SAPISIDHASH} header computed from SAPISID, the time and the origin.
+ *
+ * <p>The session cookies are account credentials: they are a {@code secret} setting (masked by the engine in logs) and
+ * are never written to the log here. The derived account info (datasync id, email, own channel) is cached in the
+ * tweak's {@link KeyValueStore}; nothing of the account leaves the phone except to youtube.com's own endpoints.
+ */
 final class YouTubeAuth {
+
+    /** The cookies a signed-in youtube.com request carries. */
+    static final String[] COOKIES = {"SID", "HSID", "SSID", "APISID", "SAPISID",
+            "__Secure-1PSID", "__Secure-3PSID", "__Secure-1PAPISID", "__Secure-3PAPISID",
+            "SIDCC", "__Secure-1PSIDCC", "__Secure-3PSIDCC", "LOGIN_INFO"};
+
+    /** The secret setting the WebView login writes the cookie string into ("a=b; c=d"). */
+    static final String SESSION_SETTING = "youtube_session";
+    private static final String STORE_DATASYNC = "auth_datasync";
+    private static final String STORE_EMAIL = "auth_email";
+    private static final String STORE_CHANNEL = "auth_channel";
+    private static final String STORE_PHOTO = "auth_photo";
+    /** Hash of the cookie string the cached account info was derived from, so a new session re-reads the account. */
+    private static final String STORE_SESSION_HASH = "auth_session_hash";
+
+    private static volatile String cookieHeader = "";
+    private static volatile String sapisid = "";
+    private static volatile String sessionHash = "";
+    private static volatile boolean accountLoaded;
+    private static volatile String datasyncId = "";
+    private static volatile String accountEmail = "";
+    private static volatile String ownChannel = "";
+    private static volatile String accountPhoto = "";
+
     private YouTubeAuth() {
     }
 
+    /** Set for the current request when the app sent no token: nothing in that answer may come from the account. */
+    private static final ThreadLocal<Boolean> ANONYMOUS = new ThreadLocal<Boolean>();
+
+    static void setAnonymous(boolean anonymous) {
+        if (anonymous) {
+            ANONYMOUS.set(Boolean.TRUE);
+        } else {
+            ANONYMOUS.remove();
+        }
+    }
+
+    /** Re-reads the session from the setting; called on load and after the setting changes (tweak reload). */
+    static synchronized void reload() {
+        Settings s = Host.settings;
+        String raw = null;
+        if (s != null) {
+            try {
+                raw = s.getString(SESSION_SETTING);
+            } catch (RuntimeException notDeclared) {
+                raw = null;
+            }
+        }
+        String before = sessionHash;
+        parse(raw);
+        if (!before.equals(sessionHash)) {
+            // The lists read with the old session (subscriptions, playlists, feeds) were its own.
+            InnertubeEndpoint.forgetAccountLists();
+        }
+    }
+
+    private static void parse(String cookies) {
+        Map<String, String> found = new LinkedHashMap<String, String>();
+        if (cookies != null) {
+            for (String part : cookies.split(";")) {
+                int eq = part.indexOf('=');
+                if (eq <= 0) {
+                    continue;
+                }
+                String name = part.substring(0, eq).trim();
+                String value = part.substring(eq + 1).trim();
+                for (String wanted : COOKIES) {
+                    if (wanted.equals(name)) {
+                        found.put(name, value);
+                    }
+                }
+            }
+        }
+        String apisid = found.containsKey("SAPISID") ? found.get("SAPISID") : found.get("__Secure-3PAPISID");
+        if (apisid == null || apisid.isEmpty() || !found.containsKey("SID")) {
+            cookieHeader = "";
+            sapisid = "";
+            sessionHash = "";
+            accountLoaded = true;
+            datasyncId = accountEmail = ownChannel = accountPhoto = "";
+            return;
+        }
+        if (!found.containsKey("SAPISID")) {
+            found.put("SAPISID", apisid);
+        }
+        if (!found.containsKey("__Secure-3PAPISID")) {
+            found.put("__Secure-3PAPISID", apisid);
+        }
+        StringBuilder header = new StringBuilder();
+        for (Map.Entry<String, String> entry : found.entrySet()) {
+            if (header.length() > 0) {
+                header.append("; ");
+            }
+            header.append(entry.getKey()).append('=').append(entry.getValue());
+        }
+        cookieHeader = header.toString();
+        sapisid = apisid;
+        sessionHash = sha1(cookieHeader);
+        loadCachedAccount();
+    }
+
+    /** Reads the cached account info if it belongs to the current session; otherwise it is fetched lazily. */
+    private static void loadCachedAccount() {
+        KeyValueStore store = Host.storage;
+        if (store == null) {
+            accountLoaded = false;
+            return;
+        }
+        if (sessionHash.equals(nullToEmpty(store.get(STORE_SESSION_HASH)))) {
+            datasyncId = nullToEmpty(store.get(STORE_DATASYNC));
+            accountEmail = nullToEmpty(store.get(STORE_EMAIL));
+            ownChannel = nullToEmpty(store.get(STORE_CHANNEL));
+            accountPhoto = nullToEmpty(store.get(STORE_PHOTO));
+            accountLoaded = true;
+        } else {
+            datasyncId = accountEmail = ownChannel = accountPhoto = "";
+            accountLoaded = false;
+        }
+    }
+
     static boolean signedIn() {
-        return false;
+        if (Boolean.TRUE.equals(ANONYMOUS.get())) {
+            return false;
+        }
+        return !sapisid.isEmpty() && !cookieHeader.isEmpty();
+    }
+
+    /**
+     * Reads the account behind the session once (datasync id, email, own channel, photo) with an InnerTube
+     * {@code account/account_menu} call, and caches it. Safe to call on any request; it runs at most once per session.
+     */
+    static void ensureAccount(Config config) {
+        if (accountLoaded || !signedIn() || Boolean.TRUE.equals(LOADING.get())) {
+            return;
+        }
+        synchronized (YouTubeAuth.class) {
+            if (accountLoaded) {
+                return;
+            }
+            LOADING.set(Boolean.TRUE);
+            try {
+                loadAccount(config);
+            } finally {
+                LOADING.remove();
+            }
+        }
+    }
+
+    /** The reentry guard: the account_menu request below runs on this thread and must not re-enter. */
+    private static final ThreadLocal<Boolean> LOADING = new ThreadLocal<Boolean>();
+
+    private static void loadAccount(Config config) {
+            String datasync = "";
+            String name = "";
+            String email = "";
+            try {
+                org.json.JSONObject menu = InnertubeEndpoint.request("account/account_menu",
+                        InnertubeEndpoint.context(config), config);
+                datasync = find(menu, "datasyncId");
+                name = find(menu, "accountName");
+                email = find(menu, "email");
+                if (email.isEmpty()) {
+                    email = emailLike(menu);
+                }
+                String photo = find(menu, "accountPhoto");
+                if (!photo.isEmpty()) {
+                    accountPhoto = photo;
+                }
+            } catch (Exception e) {
+                Log.w("YouTubeAuth", "account menu failed: " + e);
+            }
+            if (email.isEmpty()) {
+                email = listAccountsEmail();
+            }
+            datasyncId = datasync;
+            accountEmail = email;
+            if (name.contains("@") && accountEmail.isEmpty()) {
+                accountEmail = name;
+            }
+            accountLoaded = true;
+            KeyValueStore store = Host.storage;
+            if (store != null) {
+                store.put(STORE_SESSION_HASH, sessionHash);
+                store.put(STORE_DATASYNC, datasyncId);
+                store.put(STORE_EMAIL, accountEmail);
+                store.put(STORE_PHOTO, accountPhoto);
+            }
+            Log.i("YouTubeAuth", "signed-in YouTube session ready" + (accountEmail.isEmpty() ? "" : " for an account"));
+    }
+
+    static String accountName() {
+        return accountEmail;
+    }
+
+    static String datasyncId() {
+        return datasyncId;
+    }
+
+    static String accountPhoto() {
+        return accountPhoto;
+    }
+
+    static String storedEmail() {
+        return accountEmail;
+    }
+
+    /** The account's email, for the synthetic account the apps list; a fallback when unknown. */
+    static String accountEmail() {
+        if (!accountEmail.isEmpty()) {
+            return accountEmail;
+        }
+        return "me@youtube.local";
     }
 
     static String ownChannel() {
+        return ownChannel;
+    }
+
+    static synchronized void saveOwnChannel(String channelId) {
+        ownChannel = channelId == null ? "" : channelId;
+        KeyValueStore store = Host.storage;
+        if (store != null && !sessionHash.isEmpty()) {
+            store.put(STORE_CHANNEL, ownChannel);
+        }
+    }
+
+    static String cookieHeader() {
+        return cookieHeader;
+    }
+
+    /**
+     * Adds the session to a request for {@code origin} ("https://www.youtube.com"): the cookies,
+     * SAPISIDHASH over "[datasync ]time SAPISID origin", the origin and the account index.
+     */
+    static void sign(Map<String, String> headers, String origin) {
+        if (!signedIn()) {
+            return;
+        }
+        long now = System.currentTimeMillis() / 1000;
+        String user = lastPart(datasyncId);
+        String input = (user.isEmpty() ? "" : user + " ") + now + " " + sapisid + " " + origin;
+        headers.put("Cookie", cookieHeader);
+        headers.put("Authorization", "SAPISIDHASH " + now + "_" + sha1(input) + (user.isEmpty() ? "" : "_u"));
+        headers.put("Origin", origin);
+        headers.put("X-Origin", origin);
+        headers.put("X-Goog-AuthUser", "0");
+    }
+
+    /** The signed-in email from Google's ListAccounts, which the session cookies alone unlock. */
+    private static String listAccountsEmail() {
+        if (cookieHeader.isEmpty()) {
+            return "";
+        }
+        try {
+            String body = HttpClient.getUrl("https://accounts.google.com/ListAccounts?listPages=0&json=standard",
+                    "Mozilla/5.0", cookieHeader);
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}").matcher(body);
+            if (m.find()) {
+                return m.group();
+            }
+        } catch (Exception e) {
+            // Only a fallback for the account label; the session works without it.
+            Log.i("YouTubeAuth", "no email from ListAccounts");
+        }
         return "";
     }
 
-    static void sign(java.util.Map<String, String> headers, String origin) {
-        // signed out: nothing to add
+    /** DATASYNC_ID is "channel||user" or "user||"; the hash takes its last non-empty part. */
+    private static String lastPart(String datasync) {
+        String result = "";
+        for (String part : datasync.split("\\|\\|")) {
+            if (!part.isEmpty()) {
+                result = part;
+            }
+        }
+        return result;
+    }
+
+    private static String nullToEmpty(String s) {
+        return s == null ? "" : s;
+    }
+
+    /** First string value anywhere that looks like an email ("x@y.z", no spaces). */
+    private static String emailLike(Object node) {
+        if (node instanceof String) {
+            String s = (String) node;
+            int at = s.indexOf('@');
+            if (at > 0 && s.indexOf(' ') < 0 && s.indexOf('.', at) > at) {
+                return s;
+            }
+            return "";
+        }
+        if (node instanceof org.json.JSONObject) {
+            org.json.JSONObject object = (org.json.JSONObject) node;
+            java.util.Iterator<String> names = object.keys();
+            if (names != null) {
+                while (names.hasNext()) {
+                    String found = emailLike(object.opt(names.next()));
+                    if (!found.isEmpty()) {
+                        return found;
+                    }
+                }
+            }
+        } else if (node instanceof org.json.JSONArray) {
+            org.json.JSONArray array = (org.json.JSONArray) node;
+            for (int i = 0; i < array.length(); i++) {
+                String found = emailLike(array.opt(i));
+                if (!found.isEmpty()) {
+                    return found;
+                }
+            }
+        }
+        return "";
+    }
+
+    /** The first value of a key anywhere in the answer, as text (simpleText for a text object). */
+    private static String find(Object node, String key) {
+        if (node instanceof org.json.JSONObject) {
+            org.json.JSONObject object = (org.json.JSONObject) node;
+            Object value = object.opt(key);
+            if (value instanceof String && !((String) value).isEmpty()) {
+                return (String) value;
+            }
+            if (value instanceof org.json.JSONObject) {
+                org.json.JSONObject text = (org.json.JSONObject) value;
+                String simple = text.optString("simpleText", "");
+                if (simple.isEmpty() && text.optJSONArray("runs") != null) {
+                    simple = text.optJSONArray("runs").optJSONObject(0).optString("text", "");
+                }
+                if (!simple.isEmpty()) {
+                    return simple;
+                }
+            }
+            java.util.Iterator<String> names = object.keys();
+            if (names != null) {
+                while (names.hasNext()) {
+                    String found = find(object.opt(names.next()), key);
+                    if (!found.isEmpty()) {
+                        return found;
+                    }
+                }
+            }
+        } else if (node instanceof org.json.JSONArray) {
+            org.json.JSONArray array = (org.json.JSONArray) node;
+            for (int i = 0; i < array.length(); i++) {
+                String found = find(array.opt(i), key);
+                if (!found.isEmpty()) {
+                    return found;
+                }
+            }
+        }
+        return "";
+    }
+
+    private static String sha1(String text) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-1").digest(text.getBytes("UTF-8"));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                hex.append(String.format(Locale.US, "%02x", b & 0xff));
+            }
+            return hex.toString();
+        } catch (Exception e) {
+            return "";
+        }
     }
 }

@@ -1429,8 +1429,9 @@ public class InnertubeEndpoint implements Endpoint {
         // A signed-in session (see YouTubeAuth) goes with the web clients, the ones a browser
         // signs in with; the app clients (ANDROID, IOS...) would need an OAuth token instead.
         if (YouTubeAuth.signedIn() && ("WEB".equals(clientName) || "MWEB".equals(clientName))) {
-            YouTubeAuth.sign(headers, "MWEB".equals(clientName)
-                    ? "https://m.youtube.com" : "https://www.youtube.com");
+            // The origin must match the host the request goes to (www.youtube.com), or the
+            // server answers 400 "Origin doesn't match Host for XD3".
+            YouTubeAuth.sign(headers, "https://www.youtube.com");
         }
         if (extraHeaders != null) headers.putAll(extraHeaders);
 

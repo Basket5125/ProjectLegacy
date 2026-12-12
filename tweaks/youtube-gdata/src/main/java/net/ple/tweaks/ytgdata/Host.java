@@ -1,6 +1,7 @@
 package net.ple.tweaks.ytgdata;
 
 import java.io.File;
+import net.ple.sdk.KeyValueStore;
 import net.ple.sdk.Logger;
 import net.ple.sdk.Settings;
 import net.ple.sdk.UpstreamClient;
@@ -15,6 +16,8 @@ final class Host {
     static volatile Logger log;
     static volatile UpstreamClient upstream;
     static volatile Settings settings;
+    /** Per-tweak persistent store (ADR-0015), for the signed-in YouTube session's derived account info. */
+    static volatile KeyValueStore storage;
     static volatile File cacheDir;
 
     private Host() {

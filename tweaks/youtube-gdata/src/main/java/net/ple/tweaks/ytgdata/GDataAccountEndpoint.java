@@ -18,6 +18,7 @@ final class GDataAccountEndpoint implements Endpoint {
 
     @Override
     public NanoHTTPD.Response handle(NanoHTTPD.IHTTPSession session, String[] params, Config config, Ctx context) {
+        YouTubeAuth.ensureAccount(config);
         String baseUrl = "http://" + host(session);
         String method = method(session);
         int start = number(session.getParms().get("start-index"), 1, 1000);

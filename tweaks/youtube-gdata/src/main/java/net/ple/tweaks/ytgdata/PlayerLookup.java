@@ -26,10 +26,12 @@ public class PlayerLookup {
     private static final PlayerProfile[] PLAYBACK_PROFILES = {
         new PlayerProfile("ANDROID", "21.29.366", ANDROID_USER_AGENT, "3", "MOBILE",
             "Android", "14", "Google", "Pixel 7", "", 34),
-        new PlayerProfile("MWEB", "2.20260722.01.00", WEB_USER_AGENT, "2", "MOBILE",
-            "Android", "16", "", "", "", 0),
+        // IOS before MWEB: without a PO token the MWEB links answer 403 (signed in or not),
+        // while the IOS progressive link plays.
         new PlayerProfile("IOS", "20.11.6", IOS_USER_AGENT, "5", "MOBILE",
             "iPhone", "18.5.0.22F76", "Apple", "iPhone14,5", "", 0),
+        new PlayerProfile("MWEB", "2.20260722.01.00", WEB_USER_AGENT, "2", "MOBILE",
+            "Android", "16", "", "", "", 0),
         new PlayerProfile("WEB_EMBEDDED_PLAYER", "2.20260722.01.00", WEB_USER_AGENT,
             "56", "DESKTOP", "Windows", "10.0", "", "", "EMBED", 0),
         new PlayerProfile("TVHTML5", "2.20260722.01.00", WEB_USER_AGENT, "7", "",
@@ -51,8 +53,8 @@ public class PlayerLookup {
         new PlayerProfile("ANDROID_VR", "1.65.10", String.format(VR_USER_AGENT_FORMAT, "1.65.10"),
             "28", "", "Android", "12L", "Oculus", "Quest 3", "", 32),
         PLAYBACK_PROFILES[0],
-        PLAYBACK_PROFILES[2],
-        PLAYBACK_PROFILES[1]
+        PLAYBACK_PROFILES[1],
+        PLAYBACK_PROFILES[2]
     };
 
     /** Players of every mux client that answered, in preference order (cached). */

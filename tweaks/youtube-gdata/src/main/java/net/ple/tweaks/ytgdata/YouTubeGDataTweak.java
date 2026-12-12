@@ -39,6 +39,7 @@ public final class YouTubeGDataTweak extends AbstractTweak {
     /** Proxy route table (ProxyServer.registerRoutes), GData part. Order does not matter: the router picks the most specific. */
     static final Object[][] GDATA_ROUTES = {
         {"/youtube/accounts/registerDevice", new RegisterDeviceEndpoint()},
+        {"/schemas/2007/categories.cat", new CategoriesSchemeEndpoint()},
         {"/feeds/api/standardfeeds/*/most_popular", new MostPopularEndpoint()},
         {"/feeds/api/standardfeeds/*/most_popular/*", new MostPopularEndpoint()},
         {"/feeds/api/standardfeeds/*/*", new MostPopularEndpoint()},
@@ -83,6 +84,7 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         {"/channel_fh264_getvideo", new VideoRedirectEndpoint()},
         {"/get_480", new VideoRedirectEndpoint()},
         {"/exp_hd", new VideoRedirectEndpoint()},
+        {"/ple/stream/*", new StreamRelayEndpoint()},
         {"/api/timedtext", new CaptionsEndpoint()},
         {"/timedtext", new CaptionsEndpoint()},
     };
@@ -95,7 +97,9 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         Host.log = ctx.log();
         Host.upstream = ctx.upstream();
         Host.settings = ctx.settings();
+        Host.storage = ctx.storage();
         Host.cacheDir = Host.findCacheDir();
+        YouTubeAuth.reload();
         register(ctx.router(), GDATA, GDATA_ROUTES);
         register(ctx.router(), TRUEHOSTING, GDATA_ROUTES);
         register(ctx.router(), WWW, WWW_ROUTES);
@@ -105,6 +109,7 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         // every other googleapis.com path goes to Google (other Google apps use the host).
         register(ctx.router(), "www.googleapis.com", new Object[][] {
             {"/youtubei/v1/player", new PlayerProtoEndpoint()},
+            {"/youtube/v3/*", new DataApiV3Endpoint()},
         });
         register(ctx.router(), "www.google.com", new Object[][] {
             {"/youtube/accounts/registerDevice", new RegisterDeviceEndpoint()},
@@ -117,6 +122,7 @@ public final class YouTubeGDataTweak extends AbstractTweak {
     public void onEnable() throws Exception {
         UpdateCheckBypass.apply(context(), true);
         PlusServiceBlock.apply(context(), true);
+        SignOutKeeper.apply(context(), true);
     }
 
     @Override
@@ -124,6 +130,7 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         // ADR-0015 §4: undo root changes when the tweak is turned off.
         UpdateCheckBypass.apply(context(), false);
         PlusServiceBlock.apply(context(), false);
+        SignOutKeeper.apply(context(), false);
     }
 
     private static void register(Router router, String host, Object[][] routes) {

@@ -60,6 +60,44 @@ final class HttpClient {
         return text(req, url);
     }
 
+    /** Opens {@code url} for streaming (optionally with a Range header); the caller closes the response. */
+    static UpstreamResponse open(String url, String range, String userAgent) throws IOException {
+        UpstreamRequest req = UpstreamRequest.get(url);
+        addHeaders(req, userAgent, null);
+        if (range != null && range.length() > 0) {
+            req.header("Range", range);
+        }
+        return client().execute(req);
+    }
+
+    /** HTTP status of the first byte of {@code url} (Range 0-0), or -1 when the request fails. */
+    static int probe(String url, String userAgent) {
+        try {
+            UpstreamRequest req = UpstreamRequest.get(url);
+            addHeaders(req, userAgent, null);
+            req.header("Range", "bytes=0-0");
+            UpstreamResponse r = client().execute(req);
+            try {
+                return r.statusCode();
+            } finally {
+                r.close();
+            }
+        } catch (IOException e) {
+            return -1;
+        }
+    }
+
+    /** GET with a {@code Cookie} header, for the signed-in session's own requests (YouTubeAuth). */
+    static String getUrl(String url, String userAgent, String cookie) throws IOException {
+        UpstreamRequest req = UpstreamRequest.get(url);
+        java.util.Map<String, String> headers = new java.util.HashMap<String, String>();
+        if (cookie != null && cookie.length() > 0) {
+            headers.put("Cookie", cookie);
+        }
+        addHeaders(req, userAgent, headers);
+        return text(req, url);
+    }
+
     static byte[] postBytes(String url, byte[] body, String userAgent, String contentType, int connectTimeout,
             int readTimeout) throws IOException {
         UpstreamRequest req = UpstreamRequest.post(url, contentType, body);

@@ -320,6 +320,9 @@ public final class TweakDetailsActivity extends BaseActivity {
 
     private View input(final Model.SettingValue s) {
         String current = s.value != null ? s.value : s.defaultValue;
+        if ("secret".equals(s.type) && YouTubeLoginActivity.SETTING.equals(s.key)) {
+            return youtubeSession(s);
+        }
         if ("bool".equals(s.type)) {
             final CheckBox box = Ui.toggle(this);
             box.setChecked("true".equals(current));
@@ -376,6 +379,41 @@ public final class TweakDetailsActivity extends BaseActivity {
             }
         });
         return edit;
+    }
+
+    /** The youtube_session secret is never typed: a button opens the WebView sign-in, or clears the session. */
+    private View youtubeSession(final Model.SettingValue s) {
+        if (s.secretSet) {
+            return Ui.secondaryButton(this, R.string.youtube_sign_out, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Map<String, String> values = new HashMap<String, String>();
+                    values.put(s.key, "");
+                    engine.setSettings(tweak.id, values, result(new Ok<String>() {
+                        @Override
+                        public void run(String m) {
+                            Ui.toast(TweakDetailsActivity.this, getString(R.string.youtube_signed_out));
+                            reload();
+                        }
+                    }));
+                }
+            });
+        }
+        return Ui.button(this, R.string.youtube_sign_in, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivityForResult(new Intent(TweakDetailsActivity.this, YouTubeLoginActivity.class)
+                        .putExtra(YouTubeLoginActivity.EXTRA_TWEAK, tweak.id), 1);
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == 1 && resultCode == RESULT_OK) {
+            reload();
+        }
     }
 
     private void save() {
