@@ -114,8 +114,36 @@ public final class FunXmppWriter {
     private void writeAttributes(ByteArrayOutputStream o, Map<String, String> attrs) throws IOException {
         for (Map.Entry<String, String> e : attrs.entrySet()) {
             writeToken(o, e.getKey());
-            writeToken(o, e.getValue());
+            writeToken(o, bmpOnly(e.getValue()));
         }
+    }
+
+    /**
+     * WhatsApp 2.11 stalls reading an attribute that holds a 4-byte UTF-8 sequence (emoji outside the BMP in a
+     * group subject or push name), so those characters become U+FFFD there. Node data (message text) is not
+     * touched.
+     */
+    static String bmpOnly(String s) {
+        if (s == null) {
+            return null;
+        }
+        StringBuilder sb = null;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (Character.isSurrogate(c)) {
+                if (sb == null) {
+                    sb = new StringBuilder(s.length());
+                    sb.append(s, 0, i);
+                }
+                if (Character.isHighSurrogate(c) && i + 1 < s.length() && Character.isLowSurrogate(s.charAt(i + 1))) {
+                    i++;
+                }
+                sb.append('\uFFFD');
+            } else if (sb != null) {
+                sb.append(c);
+            }
+        }
+        return sb == null ? s : sb.toString();
     }
 
     private void writeListStart(ByteArrayOutputStream o, int size) throws IOException {

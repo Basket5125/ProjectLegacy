@@ -26,6 +26,7 @@ final class FunXmppServer implements RawStreamHandler {
     /** GETs answered with a bare result (a pong / ack): echoing their element is unnecessary. */
     static final java.util.Set<String> NO_BODY = new java.util.HashSet<String>(java.util.Arrays.asList(
             "w:p", "urn:xmpp:ping", "w:stats", "urn:xmpp:whatsapp:dirty", "w:g"));
+    static final String GROUP_SUFFIX = "@g.us";
     static final String USER_SUFFIX = "@" + SERVER;
 
     interface Backend {
@@ -55,6 +56,24 @@ final class FunXmppServer implements RawStreamHandler {
          * {@code preview}, else the full image. Null when there is none.
          */
         byte[] avatar(String jid, boolean preview);
+
+        /** Groups the account is in: {local id, subject, owner (old-style jid or null), creation (real seconds)}. */
+        List<String[]> groups();
+
+        /** Old-style participant JIDs of {@code groupJid} ("id@g.us"). */
+        List<String> participants(String groupJid);
+
+        /** The old app went to the foreground ({@code true}) or the background. */
+        void presence(boolean available);
+
+        /** A text from the old app ({@code id}, to {@code jid}) was handed to the linked device. */
+        void sent(String id, String jid, String text);
+
+        /** Where the old app should upload a file it wants to send (an https URL on a handled host). */
+        String uploadUrl(String hash, String type, long size);
+
+        /** The old app sends a media message whose file it uploaded to {@code url}. */
+        void sendMedia(String id, String jid, String type, String url) throws IOException;
 
         /** Country calling code of the account, for numbers saved without one. */
         String countryCode();
@@ -178,8 +197,15 @@ final class FunXmppServer implements RawStreamHandler {
                     onIq(n);
                 } else if (tag.equals("message")) {
                     onMessage(n);
+                } else if (tag.equals("presence") && n.attr("to") == null) {
+                    String t = n.attr("type");
+                    if ("unavailable".equals(t)) {
+                        backend.presence(false);
+                    } else if (t == null || "available".equals(t)) {
+                        backend.presence(true);
+                    }
                 }
-                // presence, receipt, ack, chatstate: nothing to answer.
+                // receipt, ack, chatstate: nothing to answer.
             }
         }
 
@@ -231,10 +257,48 @@ final class FunXmppServer implements RawStreamHandler {
                     error.setAttr("text", "item-not-found");
                     reply.addChild(error);
                 }
+            } else if ("w:g".equals(xmlns) && "get".equals(type) && first != null && first.tag().equals("list")) {
+                String to = iq.attr("to");
+                if (to != null && to.endsWith(GROUP_SUFFIX)) {
+                    reply.setAttr("from", to);
+                    for (String p : backend.participants(to)) {
+                        Node part = Node.of("participant");
+                        part.setAttr("jid", p);
+                        reply.addChild(part);
+                    }
+                } else {
+                    long offset = backend.clockOffset();
+                    for (String[] g : backend.groups()) {
+                        Node group = Node.of("group");
+                        group.setAttr("id", g[0]);
+                        group.setAttr("subject", g[1]);
+                        if (g[2] != null) {
+                            group.setAttr("owner", g[2]);
+                            group.setAttr("s_o", g[2]);
+                        }
+                        long created = parseLongOr(g[3], 0) - offset;
+                        group.setAttr("creation", Long.toString(Math.max(created, 0)));
+                        group.setAttr("s_t", Long.toString(Math.max(created, 0)));
+                        reply.addChild(group);
+                    }
+                }
+            } else if ("w:m".equals(xmlns) && first != null && first.tag().equals("media")) {
+                String url = backend.uploadUrl(first.attr("hash"), first.attr("type"),
+                        parseLongOr(first.attr("size"), 0));
+                backend.log("whatsapp: media upload requested (" + first.attr("type") + ", "
+                        + first.attr("size") + " bytes)");
+                Node media = Node.of("media");
+                media.setAttr("url", url);
+                reply.addChild(media);
             } else if (first != null && !NO_BODY.contains(xmlns)) {
                 // Most GETs (privacy list, push config, server props, status...) require the asked-for element
                 // back in the result; 2.11 throws "failed require" without it. An empty copy is enough.
                 reply.addChild(shell(first));
+            }
+            if ("w:g".equals(xmlns)) {
+                backend.log("whatsapp: w:g reply id=" + reply.attr("id") + " to=" + iq.attr("to") + " children="
+                        + reply.children().size() + " first=" + (reply.children().isEmpty() ? "-"
+                        : reply.children().get(0).attributes().keySet()));
             }
             send(reply);
         }
@@ -289,7 +353,15 @@ final class FunXmppServer implements RawStreamHandler {
             String to = m.attr("to");
             String id = m.attr("id");
             Node body = m.child("body");
-            if (to == null || id == null || body == null || body.data() == null) {
+            Node media = m.child("media");
+            if (to == null || id == null) {
+                return;
+            }
+            if (media != null && media.attr("url") != null) {
+                onMedia(m, to, id, media);
+                return;
+            }
+            if (body == null || body.data() == null) {
                 return;
             }
             Node ack = Node.of("ack");
@@ -297,19 +369,66 @@ final class FunXmppServer implements RawStreamHandler {
             ack.setAttr("from", to);
             ack.setAttr("id", id);
             ack.setAttr("t", Long.toString(appNow()));
-            if (!to.endsWith(USER_SUFFIX)) {
-                backend.log("whatsapp: group/broadcast send not supported yet");
+            if (!to.endsWith(USER_SUFFIX) && !to.endsWith(GROUP_SUFFIX)) {
+                backend.log("whatsapp: broadcast send not supported yet");
                 ack.setAttr("error", "406");
                 send(ack);
                 return;
             }
+            String text = new String(body.data(), utf8());
             try {
-                backend.sendText(to, new String(body.data(), utf8()));
+                backend.sendText(to, text);
             } catch (IOException e) {
                 backend.log("whatsapp: send failed: " + e.getMessage());
                 return; // No ack: the old app keeps the clock icon and retries after reconnecting.
             }
             send(ack);
+            backend.sent(id, to, text);
+        }
+
+        private void onMedia(Node m, String to, String id, Node media) throws IOException {
+            backend.log("whatsapp: media message " + media.attributes());
+            try {
+                backend.sendMedia(id, to, media.attr("type"), media.attr("url"));
+            } catch (IOException e) {
+                backend.log("whatsapp: media send failed: " + e.getMessage());
+                return;
+            }
+            Node ack = Node.of("ack");
+            ack.setAttr("class", "message");
+            ack.setAttr("from", to);
+            ack.setAttr("id", id);
+            ack.setAttr("t", Long.toString(appNow()));
+            send(ack);
+        }
+
+        /**
+         * Delivers an incoming image the old app downloads from {@code url}; {@code thumb} is a small JPEG shown
+         * until then. {@code participant} is null outside groups.
+         */
+        void deliverImage(String id, String fromJid, String participant, String pushName, String url, long size,
+                String fileHash, byte[] thumb, long realSeconds) throws IOException {
+            Node m = Node.of("message");
+            m.setAttr("from", fromJid);
+            if (participant != null) {
+                m.setAttr("participant", participant);
+            }
+            m.setAttr("id", id);
+            m.setAttr("type", "media");
+            m.setAttr("t", Long.toString(realSeconds - backend.clockOffset()));
+            if (pushName != null && pushName.length() > 0) {
+                m.setAttr("notify", pushName);
+            }
+            Node media = new Node("media", null, null, thumb);
+            media.setAttr("type", "image");
+            media.setAttr("url", url);
+            media.setAttr("file", url.substring(url.lastIndexOf('/') + 1));
+            media.setAttr("size", Long.toString(size));
+            media.setAttr("mimetype", "image/jpeg");
+            media.setAttr("filehash", fileHash);
+            media.setAttr("encoding", "raw");
+            m.addChild(media);
+            send(m);
         }
 
         /** Delivers one incoming text; {@code realSeconds} is the real send time. */
@@ -317,6 +436,22 @@ final class FunXmppServer implements RawStreamHandler {
                 throws IOException {
             Node m = Node.of("message");
             m.setAttr("from", fromJid);
+            m.setAttr("id", id);
+            m.setAttr("type", "text");
+            m.setAttr("t", Long.toString(realSeconds - backend.clockOffset()));
+            if (pushName != null && pushName.length() > 0) {
+                m.setAttr("notify", pushName);
+            }
+            m.addChild(new Node("body", null, null, FunXmppWriter.utf8(text)));
+            send(m);
+        }
+
+        /** Delivers one incoming group text from {@code participant} (old-style jid) in {@code groupJid}. */
+        void deliverGroupText(String id, String groupJid, String participant, String pushName, String text,
+                long realSeconds) throws IOException {
+            Node m = Node.of("message");
+            m.setAttr("from", groupJid);
+            m.setAttr("participant", participant);
             m.setAttr("id", id);
             m.setAttr("type", "text");
             m.setAttr("t", Long.toString(realSeconds - backend.clockOffset()));
@@ -378,5 +513,13 @@ final class FunXmppServer implements RawStreamHandler {
             }
         }
         return d.length() < 7 ? null : d;
+    }
+
+    static long parseLongOr(String s, long fallback) {
+        try {
+            return s == null ? fallback : Long.parseLong(s);
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
     }
 }

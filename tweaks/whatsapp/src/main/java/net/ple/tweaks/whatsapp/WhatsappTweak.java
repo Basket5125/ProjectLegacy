@@ -29,6 +29,14 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     static final int BRIDGE_PORT = 18443;
     private static final int MAX_QUEUED = 500;
     private static final long PAIR_REFRESH_MS = 10 * 60 * 1000L;
+    private static final long WAKE_INTERVAL_MS = 30 * 1000L;
+    /** A chat host the tweak already handles; its TLS side serves media to and from the old app. */
+    static final String MEDIA_HOST = "e1.whatsapp.net";
+    private static final long MAX_MEDIA_FILES = 200;
+    private static final long SYNC_CHECK_MS = 60 * 1000L;
+    private static final long SYNC_MIN_INTERVAL_MS = 10 * 60 * 1000L;
+    private static final String START_SERVICE =
+            "am startservice -n " + OldAppSetup.PACKAGE + "/.messaging.MessageService";
 
     private final SecureRandom random = new SecureRandom();
     private final LinkedList<String> pending = new LinkedList<String>();
@@ -37,6 +45,44 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     private volatile long offset;
     private volatile boolean enabled;
     private Thread pairing;
+    /** LID numbers seen in groups; the old app knows them as "number@s.whatsapp.net". */
+    private final java.util.Set<String> lids = java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+    /** LID old-style jid to the name the group shows for that person. */
+    private final java.util.Map<String, String> lidNames =
+            java.util.Collections.synchronizedMap(new java.util.HashMap<String, String>());
+    private final java.util.Map<String, List<String>> members = new java.util.HashMap<String, List<String>>();
+    /** Group (new-style jid) to its owner's old-style jid; 2.11 needs an owner on every group. */
+    private final java.util.Map<String, String> owners =
+            java.util.Collections.synchronizedMap(new java.util.HashMap<String, String>());
+    private volatile long lastWake;
+    /** Something the old app cannot receive live (sent from the main phone) is waiting for a history import. */
+    private volatile boolean historyDirty;
+    private volatile long lastImport;
+    private Thread syncer;
+    /** Texts sent from the old app whose delivery ticks are still to come. */
+    private final List<Outgoing> outgoing = new ArrayList<Outgoing>();
+    private Thread receipts;
+    /** Upload token to the chat type the old app asked for, then the uploaded file. */
+    private final java.util.Map<String, File> uploads =
+            java.util.Collections.synchronizedMap(new java.util.HashMap<String, File>());
+
+    /** One text the old app sent: its id there and, once matched, the linked device's id for it. */
+    private static final class Outgoing {
+        final String oldId;
+        final String oldJid;
+        final String chat;
+        final String text;
+        final long sentSeconds;
+        String engineId;
+
+        Outgoing(String oldId, String oldJid, String chat, String text, long sentSeconds) {
+            this.oldId = oldId;
+            this.oldJid = oldJid;
+            this.chat = chat;
+            this.text = text;
+            this.sentSeconds = sentSeconds;
+        }
+    }
 
     @Override
     public void onEnable() throws Exception {
@@ -49,6 +95,18 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         for (int i = 1; i <= 16; i++) {
             ctx.handleRawStream("e" + i + ".whatsapp.net", server);
         }
+        ctx.router().get(MEDIA_HOST, "/ple/m/{name}", new net.ple.sdk.Handler() {
+            @Override
+            public net.ple.sdk.Response handle(net.ple.sdk.Request r) throws Exception {
+                return serveMedia(r.pathParam("name"));
+            }
+        });
+        ctx.router().post(MEDIA_HOST, "/ple/up/{token}", new net.ple.sdk.Handler() {
+            @Override
+            public net.ple.sdk.Response handle(net.ple.sdk.Request r) throws Exception {
+                return receiveUpload(r);
+            }
+        });
         if (cc.length() == 0 || phone.length() < 4) {
             ctx.log().warn("whatsapp: set the country code and phone number in the tweak settings, then re-enable.");
             return;
@@ -182,7 +240,7 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
                         context().log().info("whatsapp: linked to the main phone");
                         linked = true;
                         // Once per enable: refreshes the old app's history (idempotent, see HistoryImport).
-                        importHistory(e);
+                        importHistory(e, true);
                     } else if (!paired) {
                         linked = false;
                         long now = System.currentTimeMillis();
@@ -228,6 +286,78 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             }
         }
         flushPending();
+        if (session == null) {
+            wakeOldApp();
+        }
+    }
+
+    /** Starts the old app's messaging service so it connects and picks up queued messages (at most every 30 s). */
+    private void wakeOldApp() {
+        long now = System.currentTimeMillis();
+        TweakContext ctx = context();
+        if (now - lastWake < WAKE_INTERVAL_MS || !enabled || !ctx.isFeatureEnabled(FEATURE_REGISTRATION)) {
+            return;
+        }
+        lastWake = now;
+        try {
+            ctx.root(FEATURE_REGISTRATION).run(START_SERVICE, 15000L);
+        } catch (IOException ex) {
+            ctx.log().debug("whatsapp: wake: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Marks history as stale and starts the sync thread if it is not running. The thread only lives while
+     * there is something to sync, wakes once a minute, and imports at most every 10 minutes while WhatsApp
+     * 2.11 is not on screen, so an idle phone does no work.
+     */
+    private synchronized void markHistoryDirty() {
+        historyDirty = true;
+        if (syncer != null && syncer.isAlive()) {
+            return;
+        }
+        syncer = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                syncLoop();
+            }
+        }, "ple-whatsapp-sync");
+        syncer.setDaemon(true);
+        syncer.start();
+    }
+
+    private void syncLoop() {
+        while (enabled && historyDirty) {
+            try {
+                Thread.sleep(SYNC_CHECK_MS);
+            } catch (InterruptedException ex) {
+                return;
+            }
+            EngineHelper e = engine;
+            if (!enabled || e == null || !e.isReady()
+                    || System.currentTimeMillis() - lastImport < SYNC_MIN_INTERVAL_MS || oldAppInForeground()) {
+                continue;
+            }
+            historyDirty = false;
+            importHistory(e, false);
+        }
+    }
+
+    private boolean oldAppInForeground() {
+        try {
+            RootAccess.Result r = context().root(FEATURE_REGISTRATION).run("dumpsys activity activities", 15000L);
+            String out = r.stdout == null ? "" : r.stdout;
+            for (String line : out.split("\n")) {
+                if (line.contains("mResumedActivity") || line.contains("mFocusedActivity")) {
+                    if (line.contains(OldAppSetup.PACKAGE + "/")) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        } catch (IOException ex) {
+            return true; // Unknown: do not risk closing the app under the user.
+        }
     }
 
     private void flushPending() {
@@ -258,21 +388,376 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         Object m = Json.parse(json);
         String chat = Json.string(m, "chat");
         String sender = Json.string(m, "sender");
-        String jid = chat != null ? chat : sender;
+        String jid = chat != null && chat.length() > 0 ? chat : sender;
         String id = Json.string(m, "id");
-        if (jid == null || id == null || !jid.endsWith(FunXmppServer.USER_SUFFIX)) {
-            return; // Groups, status broadcasts and LID-only chats are phase 2.
+        if (jid == null || id == null) {
+            return;
+        }
+        boolean group = jid.endsWith(FunXmppServer.GROUP_SUFFIX);
+        if (!group && !jid.endsWith(FunXmppServer.USER_SUFFIX)) {
+            return; // Status broadcasts, newsletters and LID-only one-to-one chats.
         }
         long ts = Json.number(m, "ts");
         long seconds = ts > 100000000000L ? ts / 1000 : ts > 0 ? ts : System.currentTimeMillis() / 1000;
         if (Json.bool(m, "mine")) {
-            return; // Sent from the main phone; the old app has no way to show it as its own yet.
+            markHistoryDirty(); // Sent from the main phone: the old app only gets it through a history import.
+            return;
         }
         String text = Json.string(m, "text");
-        if (text == null || text.length() == 0) {
-            text = "[media: open WhatsApp on your main phone]";
+        String participant = group ? oldJid(sender) : null;
+        if (group && participant == null) {
+            return;
         }
-        s.deliverText(id, jid, Json.string(m, "pushName"), text, seconds);
+        if (Json.bool(m, "photo") || text == null || text.length() == 0) {
+            if (deliverPhoto(s, m, jid, id, participant, seconds)) {
+                if (text == null || text.length() == 0) {
+                    return;
+                }
+                id = id + "-c"; // The caption follows as its own text: 2.11 has no captions.
+            } else if (text == null || text.length() == 0) {
+                text = "[media: open WhatsApp on your main phone]";
+            }
+        }
+        if (group) {
+            s.deliverGroupText(id, GroupIds.toOld(jid), participant, Json.string(m, "pushName"), text, seconds);
+        } else {
+            s.deliverText(id, jid, Json.string(m, "pushName"), text, seconds);
+        }
+    }
+
+    /** Sends a photo message as an image the old app downloads from this tweak; false if it is not a photo. */
+    private boolean deliverPhoto(FunXmppServer.Session s, Object m, String chat, String id, String participant,
+            long seconds) throws IOException {
+        EngineHelper e = engine;
+        if (e == null) {
+            return false;
+        }
+        boolean photo = Json.bool(m, "photo");
+        String q = "?chat=" + java.net.URLEncoder.encode(chat, "UTF-8") + "&id=" + java.net.URLEncoder.encode(id, "UTF-8");
+        if (!photo) {
+            // Live events may not say what the media is; the stored copy does.
+            Object list = Json.parse(e.call("/messages" + "?chat=" + java.net.URLEncoder.encode(chat, "UTF-8"), null));
+            if (list instanceof List) {
+                for (Object x : (List<?>) list) {
+                    if (id.equals(Json.string(x, "id"))) {
+                        photo = Json.bool(x, "photo");
+                    }
+                }
+            }
+            if (!photo) {
+                return false;
+            }
+        }
+        byte[] jpeg = e.callBytes("/photo" + q);
+        if (jpeg == null || jpeg.length == 0) {
+            return false;
+        }
+        String name = sha256Hex(jpeg).substring(0, 32) + ".jpg";
+        File dir = mediaDir();
+        File f = new File(dir, name);
+        if (!f.isFile()) {
+            java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+            try {
+                out.write(jpeg);
+            } finally {
+                out.close();
+            }
+            trimMedia(dir);
+        }
+        byte[] thumb = Avatars.thumbnail(jpeg, 100);
+        String url = "https://" + MEDIA_HOST + "/ple/m/" + name;
+        s.deliverImage(id, group(chat) ? GroupIds.toOld(chat) : chat, participant, Json.string(m, "pushName"), url,
+                jpeg.length, B64.encode(sha256(jpeg)), thumb, seconds);
+        return true;
+    }
+
+    private static boolean group(String jid) {
+        return jid.endsWith(FunXmppServer.GROUP_SUFFIX);
+    }
+
+    private File mediaDir() {
+        File dir = new File(context().dataDir(), "media");
+        dir.mkdirs();
+        return dir;
+    }
+
+    /** Keeps the newest files only, so the media cache stays small. */
+    private static void trimMedia(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null || files.length <= MAX_MEDIA_FILES) {
+            return;
+        }
+        java.util.Arrays.sort(files, new java.util.Comparator<File>() {
+            @Override
+            public int compare(File a, File b) {
+                return a.lastModified() < b.lastModified() ? -1 : a.lastModified() == b.lastModified() ? 0 : 1;
+            }
+        });
+        for (int i = 0; i < files.length - MAX_MEDIA_FILES; i++) {
+            files[i].delete();
+        }
+    }
+
+    private net.ple.sdk.Response serveMedia(String name) throws IOException {
+        if (name == null || !name.matches("[0-9a-f]{32}\\.jpg")) {
+            return net.ple.sdk.Response.status(404);
+        }
+        File f = new File(mediaDir(), name);
+        if (!f.isFile()) {
+            return net.ple.sdk.Response.status(404);
+        }
+        return net.ple.sdk.Response.stream(200, "image/jpeg", new java.io.FileInputStream(f), f.length());
+    }
+
+    @Override
+    public String uploadUrl(String hash, String type, long size) {
+        byte[] t = new byte[12];
+        random.nextBytes(t);
+        StringBuilder token = new StringBuilder();
+        for (byte b : t) {
+            token.append(Integer.toHexString((b & 0xff) | 0x100).substring(1));
+        }
+        uploads.put(token.toString(), null);
+        return "https://" + MEDIA_HOST + "/ple/up/" + token;
+    }
+
+    /** Takes the old app's upload (multipart or raw), keeps the file, and answers like the 2014 media server. */
+    private net.ple.sdk.Response receiveUpload(net.ple.sdk.Request r) throws IOException {
+        String token = r.pathParam("token");
+        if (token == null || !uploads.containsKey(token)) {
+            return net.ple.sdk.Response.status(404);
+        }
+        java.io.ByteArrayOutputStream buf = new java.io.ByteArrayOutputStream();
+        java.io.InputStream in = r.body();
+        byte[] chunk = new byte[16384];
+        int n;
+        while ((n = in.read(chunk)) > 0) {
+            buf.write(chunk, 0, n);
+            if (buf.size() > 16 * 1024 * 1024) {
+                return net.ple.sdk.Response.status(413);
+            }
+        }
+        String ctype = r.header("content-type");
+        context().log().info("whatsapp: upload received (" + buf.size() + " bytes, " + ctype + ")");
+        byte[] file = Multipart.firstFile(buf.toByteArray(), ctype);
+        File f = new File(mediaDir(), "up-" + token);
+        java.io.FileOutputStream out = new java.io.FileOutputStream(f);
+        try {
+            out.write(file);
+        } finally {
+            out.close();
+        }
+        uploads.put(token, f);
+        String url = "https://" + MEDIA_HOST + "/ple/up/" + token;
+        String json = "{\"name\":\"" + token + ".jpg\",\"url\":\"" + url + "\",\"size\":" + file.length
+                + ",\"mimetype\":\"image/jpeg\",\"filehash\":\"" + B64.encode(sha256(file))
+                + "\",\"type\":\"image\"}";
+        return net.ple.sdk.Response.json(json);
+    }
+
+    @Override
+    public void sendMedia(String id, String jid, String type, String url) throws IOException {
+        EngineHelper e = engine;
+        String token = url == null ? null : url.substring(url.lastIndexOf('/') + 1);
+        File f = token == null ? null : uploads.get(token);
+        if (e == null || f == null || !f.isFile()) {
+            throw new IOException("unknown upload");
+        }
+        String chat = toEngineJid(jid);
+        String kind = "image".equals(type) ? "photo" : "video".equals(type) ? "video" : "document";
+        java.io.FileInputStream in = new java.io.FileInputStream(f);
+        byte[] data;
+        try {
+            data = new byte[(int) f.length()];
+            int off = 0;
+            while (off < data.length) {
+                int r = in.read(data, off, data.length - off);
+                if (r < 0) {
+                    break;
+                }
+                off += r;
+            }
+        } finally {
+            in.close();
+        }
+        e.postBytes("/send-media?chat=" + java.net.URLEncoder.encode(chat, "UTF-8") + "&kind=" + kind, data);
+        uploads.remove(token);
+        f.delete();
+    }
+
+    /** Old-style jid as the linked device knows it: groups back to their real id, LIDs back to "@lid". */
+    private String toEngineJid(String jid) {
+        jid = GroupIds.toNew(jid);
+        if (jid.endsWith(FunXmppServer.USER_SUFFIX) && lids.contains(jid.substring(0, jid.indexOf('@')))) {
+            jid = jid.substring(0, jid.indexOf('@')) + "@lid";
+        }
+        return jid;
+    }
+
+    @Override
+    public void presence(boolean available) {
+        activity(available);
+    }
+
+    @Override
+    public void sent(String id, String jid, String text) {
+        if (group(jid)) {
+            return; // Group ticks need per-member receipts; 2.11 keeps one tick there.
+        }
+        synchronized (outgoing) {
+            outgoing.add(new Outgoing(id, jid, toEngineJid(jid), text, System.currentTimeMillis() / 1000));
+            while (outgoing.size() > 200) {
+                outgoing.remove(0);
+            }
+        }
+        kickReceipts();
+    }
+
+    /** Starts the receipt watcher if texts are waiting for ticks; it ends when none are left. */
+    private synchronized void kickReceipts() {
+        synchronized (outgoing) {
+            if (outgoing.isEmpty()) {
+                return;
+            }
+        }
+        if (receipts != null && receipts.isAlive()) {
+            return;
+        }
+        receipts = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                receiptLoop();
+            }
+        }, "ple-whatsapp-receipts");
+        receipts.setDaemon(true);
+        receipts.start();
+    }
+
+    /**
+     * Polls the linked device for the delivery state of recently sent texts: every 10 s for the first two
+     * minutes, then every minute, only while the old app is connected, and gives up on a text after a day.
+     */
+    private void receiptLoop() {
+        while (enabled) {
+            List<Outgoing> snapshot;
+            synchronized (outgoing) {
+                if (outgoing.isEmpty()) {
+                    return;
+                }
+                snapshot = new ArrayList<Outgoing>(outgoing);
+            }
+            long now = System.currentTimeMillis() / 1000;
+            long newest = 0;
+            for (Outgoing o : snapshot) {
+                newest = Math.max(newest, o.sentSeconds);
+            }
+            try {
+                Thread.sleep(now - newest < 120 ? 10000L : 60000L);
+            } catch (InterruptedException ex) {
+                return;
+            }
+            FunXmppServer.Session s = session;
+            EngineHelper e = engine;
+            if (s == null || e == null || !e.isReady()) {
+                if (s == null) {
+                    return; // Restarted by the next session.
+                }
+                continue;
+            }
+            java.util.Set<String> chats = new java.util.HashSet<String>();
+            for (Outgoing o : snapshot) {
+                chats.add(o.chat);
+            }
+            for (String chat : chats) {
+                try {
+                    checkReceipts(s, e, chat, snapshot);
+                } catch (IOException ex) {
+                    context().log().debug("whatsapp: receipts: " + ex.getMessage());
+                }
+            }
+            synchronized (outgoing) {
+                long cutoff = System.currentTimeMillis() / 1000 - 24 * 3600;
+                for (java.util.Iterator<Outgoing> it = outgoing.iterator(); it.hasNext();) {
+                    if (it.next().sentSeconds < cutoff) {
+                        it.remove();
+                    }
+                }
+            }
+        }
+    }
+
+    private void checkReceipts(FunXmppServer.Session s, EngineHelper e, String chat, List<Outgoing> snapshot)
+            throws IOException {
+        Object list = Json.parse(e.call("/messages?chat=" + java.net.URLEncoder.encode(chat, "UTF-8"), null));
+        if (!(list instanceof List)) {
+            return;
+        }
+        java.util.Set<String> claimed = new java.util.HashSet<String>();
+        for (Outgoing o : snapshot) {
+            if (o.engineId != null) {
+                claimed.add(o.engineId);
+            }
+        }
+        for (Outgoing o : snapshot) {
+            if (!o.chat.equals(chat)) {
+                continue;
+            }
+            for (Object x : (List<?>) list) {
+                String xid = Json.string(x, "id");
+                if (xid == null || !Json.bool(x, "mine")) {
+                    continue;
+                }
+                if (o.engineId == null && !claimed.contains(xid) && o.text.equals(Json.string(x, "text"))
+                        && Math.abs(Json.number(x, "ts") - o.sentSeconds) < 300) {
+                    o.engineId = xid;
+                    claimed.add(xid);
+                }
+                if (xid.equals(o.engineId) && Json.number(x, "delivery") >= 2) {
+                    s.deliverReceipt(o.oldId, o.oldJid, System.currentTimeMillis() / 1000);
+                    synchronized (outgoing) {
+                        outgoing.remove(o);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    private static byte[] sha256(byte[] data) {
+        try {
+            return java.security.MessageDigest.getInstance("SHA-256").digest(data);
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private static String sha256Hex(byte[] data) {
+        StringBuilder sb = new StringBuilder();
+        for (byte b : sha256(data)) {
+            sb.append(Integer.toHexString((b & 0xff) | 0x100).substring(1));
+        }
+        return sb.toString();
+    }
+
+    /** "n@lid" becomes "n@s.whatsapp.net" (remembered for the way back); phone jids pass through. */
+    private String oldJid(String jid) {
+        if (jid == null || jid.length() == 0) {
+            return null;
+        }
+        int at = jid.indexOf('@');
+        if (jid.endsWith("@lid")) {
+            String user = jid.substring(0, at);
+            int colon = user.indexOf(':');
+            user = colon > 0 ? user.substring(0, colon) : user;
+            lids.add(user);
+            return user + FunXmppServer.USER_SUFFIX;
+        }
+        if (jid.endsWith(FunXmppServer.USER_SUFFIX)) {
+            String user = jid.substring(0, at);
+            int colon = user.indexOf(':');
+            return colon > 0 ? user.substring(0, colon) + FunXmppServer.USER_SUFFIX : jid;
+        }
+        return null;
     }
 
     // ---- FunXmppServer.Backend ------------------------------------------------------------------------------
@@ -303,8 +788,8 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     @Override
     public void sessionStarted(FunXmppServer.Session s) {
         session = s;
-        activity(true);
         flushPending();
+        kickReceipts();
     }
 
     @Override
@@ -332,6 +817,7 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         if (e == null) {
             throw new IOException("engine helper not running");
         }
+        jid = toEngineJid(jid);
         e.call("/send", "{\"chat\":" + Json.quote(jid) + ",\"text\":" + Json.quote(text) + "}");
     }
 
@@ -356,6 +842,83 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             }
         }
         return on;
+    }
+
+    @Override
+    public List<String[]> groups() {
+        List<String[]> out = new ArrayList<String[]>();
+        EngineHelper e = engine;
+        if (e == null || !e.isReady()) {
+            return out;
+        }
+        try {
+            Object list = Json.parse(e.call("/groups", null));
+            if (list instanceof List) {
+                String now = Long.toString(System.currentTimeMillis() / 1000);
+                for (Object g : (List<?>) list) {
+                    String jid = Json.string(g, "jid");
+                    if (jid == null || !jid.endsWith(FunXmppServer.GROUP_SUFFIX)) {
+                        continue;
+                    }
+                    String name = Json.string(g, "name");
+                    String old = GroupIds.toOld(jid);
+                    // Members are fetched lazily (2.11 asks per group); a slow reply here trips its ping timeout.
+                    String owner = owners.get(jid);
+                    if (owner == null) {
+                        owner = context().storage().get("seededJid") + FunXmppServer.USER_SUFFIX;
+                    }
+                    out.add(new String[] {old.substring(0, old.indexOf('@')), name == null ? "" : name, owner, now});
+                }
+            }
+        } catch (IOException ex) {
+            context().log().debug("whatsapp: /groups: " + ex.getMessage());
+        }
+        return out;
+    }
+
+    @Override
+    public List<String> participants(String oldGroupJid) {
+        String groupJid = GroupIds.toNew(oldGroupJid);
+        synchronized (members) {
+            List<String> known = members.get(groupJid);
+            if (known != null) {
+                return known;
+            }
+        }
+        List<String> out = new ArrayList<String>();
+        EngineHelper e = engine;
+        if (e == null || !e.isReady()) {
+            return out;
+        }
+        try {
+            Object info = Json.parse(e.call("/groups?chat=" + java.net.URLEncoder.encode(groupJid, "UTF-8"), null));
+            Object parts = info instanceof java.util.Map ? ((java.util.Map<?, ?>) info).get("participants") : null;
+            String self = context().storage().get("seededJid");
+            if (parts instanceof List) {
+                for (Object p : (List<?>) parts) {
+                    String jid = Json.bool(p, "self") && self != null ? self + FunXmppServer.USER_SUFFIX
+                            : oldJid(Json.string(p, "jid"));
+                    if (jid == null) {
+                        continue;
+                    }
+                    out.add(jid);
+                    if (Json.bool(p, "owner")) {
+                        owners.put(groupJid, jid);
+                    }
+                    String name = Json.string(p, "name");
+                    if (name != null && name.length() > 0 && !Json.bool(p, "self")) {
+                        lidNames.put(jid, name);
+                    }
+                }
+            }
+        } catch (IOException ex) {
+            context().log().debug("whatsapp: group members: " + ex.getMessage());
+            return out;
+        }
+        synchronized (members) {
+            members.put(groupJid, out);
+        }
+        return out;
     }
 
     private final java.util.Map<String, byte[]> avatars = new java.util.HashMap<String, byte[]>();
@@ -385,22 +948,35 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         return out;
     }
 
-    /** Copies recent one-to-one history from the linked device into the old app's database (once). */
-    private void importHistory(EngineHelper e) {
+    /**
+     * Copies recent history (one-to-one and groups) from the linked device into the old app's database. The
+     * import is idempotent; it stops the old app, so the messaging service is started again afterwards.
+     */
+    private synchronized void importHistory(EngineHelper e, boolean announce) {
         TweakContext ctx = context();
         if (!ctx.isFeatureEnabled(FEATURE_REGISTRATION)) {
             return;
         }
+        lastImport = System.currentTimeMillis();
         try {
             Object chats = Json.parse(e.call("/chats", null));
             java.util.Map<String, List<HistoryImport.Msg>> all =
                     new java.util.LinkedHashMap<String, List<HistoryImport.Msg>>();
+            java.util.Map<String, String> subjects = new java.util.HashMap<String, String>();
             int total = 0;
             if (chats instanceof List) {
                 for (Object c : (List<?>) chats) {
                     String jid = Json.string(c, "jid");
-                    if (jid == null || !jid.endsWith(FunXmppServer.USER_SUFFIX)) {
+                    boolean group = jid != null && jid.endsWith(FunXmppServer.GROUP_SUFFIX);
+                    if (jid == null || !group && !jid.endsWith(FunXmppServer.USER_SUFFIX)) {
                         continue;
+                    }
+                    if (group) {
+                        String name = Json.string(c, "name");
+                        if (name != null && name.length() > 0) {
+                            subjects.put(GroupIds.toOld(jid), name);
+                        }
+                        participants(jid); // Learns LIDs and the names the group shows.
                     }
                     Object msgs = Json.parse(e.call("/messages?chat=" + java.net.URLEncoder.encode(jid, "UTF-8"), null));
                     List<HistoryImport.Msg> list = new ArrayList<HistoryImport.Msg>();
@@ -409,8 +985,10 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
                             String text = m instanceof java.util.Map ? HistoryImport.textOf((java.util.Map<?, ?>) m) : null;
                             String id = Json.string(m, "id");
                             long ts = Json.number(m, "ts");
-                            if (text != null && id != null && ts > 0) {
-                                list.add(new HistoryImport.Msg(id, Json.bool(m, "mine"), text, ts));
+                            boolean mine = Json.bool(m, "mine");
+                            String participant = group && !mine ? oldJid(Json.string(m, "sender")) : null;
+                            if (text != null && id != null && ts > 0 && (!group || mine || participant != null)) {
+                                list.add(new HistoryImport.Msg(id, mine, text, ts, participant));
                             }
                         }
                     }
@@ -421,16 +999,26 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
                         }
                     });
                     if (!list.isEmpty()) {
-                        all.put(jid, list);
+                        all.put(group ? GroupIds.toOld(jid) : jid, list);
                         total += list.size();
                     }
                 }
             }
-            int n = HistoryImport.run(ctx.root(FEATURE_REGISTRATION), ctx.dataDir(), all, offset);
+            java.util.Map<String, String> names;
+            synchronized (lidNames) {
+                names = new java.util.HashMap<String, String>(lidNames);
+            }
+            RootAccess root = ctx.root(FEATURE_REGISTRATION);
+            int n = HistoryImport.run(root, ctx.dataDir(), all, subjects, names, offset);
             ctx.log().info("whatsapp: history imported (" + n + " of " + total + " messages in " + all.size()
-                    + " chats); reopen WhatsApp");
-            ctx.notifyUser("WhatsApp 2.11: chat history ready",
-                    "Recent chats were copied into WhatsApp 2.11. Open it again to see them.", PAIR_HELP_URL);
+                    + " chats)");
+            root.run(START_SERVICE, 15000L);
+            KeyValueStore store = ctx.storage();
+            if (announce && store.get("historyAnnounced") == null) {
+                store.put("historyAnnounced", "1");
+                ctx.notifyUser("WhatsApp 2.11: chat history ready",
+                        "Recent chats were copied into WhatsApp 2.11. Open it again to see them.", PAIR_HELP_URL);
+            }
         } catch (IOException ex) {
             ctx.log().warn("whatsapp: history import failed: " + ex.getMessage());
         } catch (RuntimeException ex) {

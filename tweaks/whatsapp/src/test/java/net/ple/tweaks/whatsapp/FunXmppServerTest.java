@@ -108,6 +108,33 @@ class FunXmppServerTest {
             return null;
         }
 
+        @Override
+        public java.util.List<String[]> groups() {
+            return new java.util.ArrayList<String[]>();
+        }
+
+        @Override
+        public java.util.List<String> participants(String groupJid) {
+            return new java.util.ArrayList<String>();
+        }
+
+        @Override
+        public void presence(boolean available) {
+        }
+
+        @Override
+        public void sent(String id, String jid, String text) {
+        }
+
+        @Override
+        public String uploadUrl(String hash, String type, long size) {
+            return "https://e1.whatsapp.net/ple/up/x";
+        }
+
+        @Override
+        public void sendMedia(String id, String jid, String type, String url) {
+        }
+
         final BlockingQueue<FunXmppServer.Session> sessions = new ArrayBlockingQueue<FunXmppServer.Session>(2);
         final List<String> sent = new ArrayList<String>();
         byte[] nonce;

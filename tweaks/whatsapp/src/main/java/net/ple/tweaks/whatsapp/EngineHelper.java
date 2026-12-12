@@ -319,6 +319,43 @@ final class EngineHelper {
         }
     }
 
+    /** POSTs raw bytes (a file to send) to the engine's local API. Returns the response body. */
+    String postBytes(String path, byte[] data) throws IOException {
+        if (!ready) {
+            throw new IOException("engine helper not ready");
+        }
+        HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + port + path).openConnection();
+        c.setConnectTimeout(5000);
+        c.setReadTimeout(120000);
+        c.setRequestProperty("Authorization", "Bearer " + token);
+        try {
+            c.setDoOutput(true);
+            c.setRequestMethod("POST");
+            c.setRequestProperty("Content-Type", "application/octet-stream");
+            c.setFixedLengthStreamingMode(data.length);
+            OutputStream out = c.getOutputStream();
+            out.write(data);
+            out.close();
+            int code = c.getResponseCode();
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            if (in != null) {
+                byte[] b = new byte[8192];
+                int n;
+                while ((n = in.read(b)) > 0) {
+                    buf.write(b, 0, n);
+                }
+                in.close();
+            }
+            if (code >= 400) {
+                throw new IOException("engine " + path.replaceAll("\\?.*", "") + " -> HTTP " + code);
+            }
+            return buf.toString("UTF-8");
+        } finally {
+            c.disconnect();
+        }
+    }
+
     /** Calls the engine's local API; a non-null {@code jsonBody} makes it a POST. Returns the response body. */
     String call(String path, String jsonBody) throws IOException {
         if (!ready) {

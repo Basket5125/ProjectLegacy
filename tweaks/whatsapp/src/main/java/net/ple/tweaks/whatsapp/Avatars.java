@@ -34,4 +34,31 @@ final class Avatars {
         src.recycle();
         return out.toByteArray();
     }
+
+    /** JPEG scaled so its longer edge is {@code edge} px (aspect kept), for media thumbnails. */
+    static byte[] thumbnail(byte[] jpeg, int edge) {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length, o);
+        int sample = 1;
+        while (Math.max(o.outWidth, o.outHeight) / (sample * 2) >= edge) {
+            sample *= 2;
+        }
+        BitmapFactory.Options d = new BitmapFactory.Options();
+        d.inSampleSize = sample;
+        Bitmap src = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.length, d);
+        if (src == null) {
+            return new byte[0];
+        }
+        float scale = (float) edge / Math.max(src.getWidth(), src.getHeight());
+        Bitmap small = scale < 1 ? Bitmap.createScaledBitmap(src, Math.max(1, Math.round(src.getWidth() * scale)),
+                Math.max(1, Math.round(src.getHeight() * scale)), true) : src;
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        small.compress(Bitmap.CompressFormat.JPEG, 75, out);
+        if (small != src) {
+            small.recycle();
+        }
+        src.recycle();
+        return out.toByteArray();
+    }
 }
