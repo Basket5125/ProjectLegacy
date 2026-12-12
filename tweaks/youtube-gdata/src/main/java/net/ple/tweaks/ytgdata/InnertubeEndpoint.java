@@ -2477,6 +2477,10 @@ public class InnertubeEndpoint implements Endpoint {
             // Where a like or a dislike is posted; the 4.x/5.x apps enable their buttons by it.
             .append("<link rel='http://gdata.youtube.com/schemas/2007#video.ratings' href='")
             .append(XmlUtil.escape(videoUrl)).append("/ratings'/>")
+            // The apps offer captions only for a video whose entry links its caption track feed; the feed is read
+            // when captions are opened (an empty feed means none).
+            .append("<link rel='http://gdata.youtube.com/schemas/2007#video.captionTracks' href='")
+            .append(XmlUtil.escape(videoUrl)).append("/captions' yt:hasEntries='true'/>")
             .append("<author><name>").append(safeChannel).append("</name><uri>")
             .append(XmlUtil.escape(baseUrl)).append("/feeds/api/users/").append(safeChannelId)
             .append("</uri><yt:userId>").append(safeChannelId).append("</yt:userId></author>")

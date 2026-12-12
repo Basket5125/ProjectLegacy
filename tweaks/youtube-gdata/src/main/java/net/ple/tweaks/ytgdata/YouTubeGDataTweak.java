@@ -116,6 +116,12 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         });
         // Google Play services' token endpoint: YouTube's own sign-in, answered from the PLE session (GmsAuthHandler).
         ctx.router().route("POST", GmsAuthHandler.HOST, GmsAuthHandler.PATH, new GmsAuthHandler());
+        // GSF's checkin: YouTube's minimum-version settings are reset in Google's answer (no root needed).
+        ctx.router().route("POST", CheckinFilter.HOST, CheckinFilter.PATH, new CheckinFilter());
+        // YouTube 5.x reads captions from video.google.com/timedtext (type=list, then type=track).
+        register(ctx.router(), "video.google.com", new Object[][] {
+            {"/timedtext", new CaptionsEndpoint()},
+        });
         register(ctx.router(), "www.google.com", new Object[][] {
             {"/youtube/accounts/registerDevice", new RegisterDeviceEndpoint()},
         });

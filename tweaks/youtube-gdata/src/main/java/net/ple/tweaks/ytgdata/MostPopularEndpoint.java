@@ -258,6 +258,8 @@ public class MostPopularEndpoint implements Endpoint {
             sb.append("    <gd:comments><gd:feedLink href='__BASE_URL__/feeds/api/videos/")
                     .append(escapeXml(videoId)).append("/comments' countHint='0'/></gd:comments>\n");
 
+            sb.append("    <link rel='http://gdata.youtube.com/schemas/2007#video.captionTracks' href='__BASE_URL__/feeds/api/videos/")
+                    .append(escapeXml(videoId)).append("/captions' yt:hasEntries='true'/>\n");
             sb.append("    <media:group>\n");
             sb.append("      <media:title>").append(escapeXml(title)).append("</media:title>\n");
             if (!categoryId.isEmpty()) {

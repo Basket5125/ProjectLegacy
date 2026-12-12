@@ -57,7 +57,10 @@ final class GDataAccountEndpoint implements Endpoint {
         if ("favorites".equals(mode)) {
             // Another channel's Favorites tab: its old public "FL" playlist, when it has one.
             String channel = ChannelEndpoint.resolveChannelId(params[0], config);
-            if ("default".equals(params[0])) return ownFeed("favorites", start, max, baseUrl, config, context);
+            if ("default".equals(params[0])) {
+                if (!YouTubeAuth.signedIn()) return atom(emptyFeed("Favorites", baseUrl));
+                return ownFeed("favorites", start, max, baseUrl, config, context);
+            }
             if (channel == null || !channel.startsWith("UC")) return atom(emptyFeed("Favorites", baseUrl));
             try {
                 return atom(PlaylistEndpoint.feed("FL" + channel.substring(2), channel, start, max,

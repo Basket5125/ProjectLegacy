@@ -79,7 +79,34 @@ public class CaptionsEndpoint implements Endpoint {
             Log.w(TAG, "No player answer for the subtitles of " + videoId + ": " + e);
             return new ArrayList<Track>();
         }
-        return tracksOf(player);
+        List<Track> tracks = tracksOf(player);
+        if (tracks.isEmpty()) tracks = invidiousTracks(videoId, config);
+        Log.i(TAG, videoId + ": " + tracks.size() + " subtitle track(s)");
+        return tracks;
+    }
+
+    /** The tracks an Invidious instance lists, for when YouTube's own player answer has none. */
+    static List<Track> invidiousTracks(String videoId, Config config) {
+        List<Track> tracks = new ArrayList<Track>();
+        InvidiousLookup.Streams streams;
+        try {
+            streams = InvidiousLookup.streams(videoId, config);
+        } catch (Exception e) {
+            return tracks;
+        }
+        JSONArray captions = streams == null ? null : streams.captions;
+        if (captions == null) return tracks;
+        for (int i = 0; i < captions.length(); i++) {
+            JSONObject entry = captions.optJSONObject(i);
+            if (entry == null) continue;
+            Track track = new Track();
+            track.url = entry.optString("url", "");
+            track.languageCode = entry.optString("language_code", entry.optString("languageCode", ""));
+            track.languageName = entry.optString("label", track.languageCode);
+            if (track.languageName.toLowerCase(java.util.Locale.US).contains("auto-generated")) track.kind = "asr";
+            if (!track.url.isEmpty() && !track.languageCode.isEmpty()) tracks.add(track);
+        }
+        return tracks;
     }
 
     /** The tracks of a player answer that has already been read. */
@@ -153,7 +180,9 @@ public class CaptionsEndpoint implements Endpoint {
                     .append("\" lang_code=\"").append(XmlUtil.escape(track.languageCode))
                     .append("\" lang_original=\"").append(XmlUtil.escape(track.languageName))
                     .append("\" lang_translated=\"").append(XmlUtil.escape(track.languageName))
-                    .append("\" cantran=\"").append(track.translatable ? "true" : "false");
+                    .append("\" cantran=\"").append(track.translatable ? "true" : "false")
+                    // YouTube 5.x asks only for the formats listed; "1" is the <transcript><text> answer below.
+                    .append("\" formats=\"1");
             if (!track.vssId.isEmpty()) out.append("\" vss_id=\"").append(XmlUtil.escape(track.vssId));
             if (!track.kind.isEmpty()) out.append("\" kind=\"").append(XmlUtil.escape(track.kind));
             out.append("\"/>");
@@ -246,9 +275,52 @@ public class CaptionsEndpoint implements Endpoint {
             if (duration > 0) out.append(" dur=\"").append(seconds(duration)).append('"');
             out.append('>').append(text).append("</text>");
         }
+        if (!found && timedtext.startsWith("WEBVTT")) return fromWebVtt(timedtext);
         // An answer that already is a transcript is passed on as it is.
         if (!found && timedtext.contains("<transcript")) return timedtext;
         return out.append("</transcript>").toString();
+    }
+
+    /** Invidious serves WebVTT: {@code 00:00:01.360 --> 00:00:03.040} then the cue's lines. */
+    static String fromWebVtt(String vtt) {
+        StringBuilder out = new StringBuilder(Math.max(256, vtt.length()));
+        out.append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<transcript>");
+        String[] lines = vtt.replace("\r", "").split("\n");
+        for (int i = 0; i < lines.length; i++) {
+            int arrow = lines[i].indexOf("-->");
+            if (arrow < 0) continue;
+            long start = vttTime(lines[i].substring(0, arrow).trim());
+            String rest = lines[i].substring(arrow + 3).trim();
+            int space = rest.indexOf(' ');
+            long end = vttTime(space < 0 ? rest : rest.substring(0, space));
+            StringBuilder text = new StringBuilder();
+            while (i + 1 < lines.length && lines[i + 1].trim().length() > 0) {
+                String line = lines[++i].replaceAll("<[^>]*>", "").trim();
+                if (line.length() == 0) continue;
+                if (text.length() > 0) text.append('\n');
+                text.append(line);
+            }
+            if (start < 0 || text.length() == 0) continue;
+            out.append("<text start=\"").append(seconds(start)).append('"');
+            if (end > start) out.append(" dur=\"").append(seconds(end - start)).append('"');
+            out.append('>').append(XmlUtil.escape(text.toString())).append("</text>");
+        }
+        return out.append("</transcript>").toString();
+    }
+
+    /** {@code HH:MM:SS.mmm} or {@code MM:SS.mmm} in milliseconds, or -1. */
+    private static long vttTime(String value) {
+        try {
+            String[] parts = value.split(":");
+            long ms = 0;
+            for (int i = 0; i < parts.length - 1; i++) ms = ms * 60 + Long.parseLong(parts[i]);
+            String[] sec = parts[parts.length - 1].split("\\.");
+            ms = ms * 60 + Long.parseLong(sec[0]);
+            ms = ms * 1000 + (sec.length > 1 ? Long.parseLong((sec[1] + "00").substring(0, 3)) : 0);
+            return ms;
+        } catch (RuntimeException e) {
+            return -1;
+        }
     }
 
     /** The value of one attribute of a cue, in milliseconds, or -1. */

@@ -57,6 +57,11 @@ class ChannelRoutesTest {
         public String getUri() {
             return uri;
         }
+
+        @Override
+        public java.io.InputStream getInputStream() {
+            return new java.io.ByteArrayInputStream(new byte[0]);
+        }
     }
 
     private static Document parse(String xml) throws Exception {

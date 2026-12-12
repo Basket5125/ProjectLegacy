@@ -45,7 +45,7 @@ public class VideoInfoEndpoint implements Endpoint {
         if (tracks.isEmpty() && config.getBool("show_captions", true)) {
             tracks = CaptionsEndpoint.tracks(videoId, config, context);
         }
-        if (config.getBool("show_captions", true) && !tracks.isEmpty()) {
+        if (config.getBool("show_captions", true) && !tracks.isEmpty() && !entry.contains("#video.captionTracks")) {
             entry = entry.replaceFirst("<media:group>", java.util.regex.Matcher.quoteReplacement(
                     "<link rel='http://gdata.youtube.com/schemas/2007#video.captionTracks' href='"
                             + XmlUtil.escape(baseUrl) + "/feeds/api/videos/" + videoId

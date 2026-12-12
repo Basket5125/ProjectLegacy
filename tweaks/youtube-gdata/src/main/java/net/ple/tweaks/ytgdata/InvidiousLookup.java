@@ -179,6 +179,8 @@ final class InvidiousLookup {
         String audioUrl = "";
         /** Heights of the H.264 streams the instance has, highest first. */
         final java.util.List<Integer> heights = new java.util.ArrayList<Integer>();
+        /** Subtitle tracks the instance lists: {label, language_code, url (absolute, WebVTT)}. */
+        JSONArray captions;
         private JSONArray adaptive;
 
         /** The best video not above {@code maxHeight}, with the audio next to it. */
@@ -379,6 +381,9 @@ final class InvidiousLookup {
         String progressive = bestFormat(answer.optJSONArray("formatStreams"));
         if (progressive != null) streams.progressive = progressive;
         streams.adaptive = adaptive;
+        JSONArray captions = answer.optJSONArray("captions");
+        absolutize(captions, instance);
+        streams.captions = captions;
         JSONObject audio = pickAudio(adaptive, config.getString("audio_quality", "high"));
         if (audio != null) {
             streams.audio = toPlayerFormat(audio);
@@ -406,6 +411,16 @@ final class InvidiousLookup {
         // Nothing here to play or mux - treat the instance as a miss.
         if (streams.progressive.isEmpty() && streams.audioUrl.isEmpty() && streams.heights.isEmpty()) {
             return null;
+        }
+        // Some instances answer the API but refuse their own media links (401/403): open the first byte of the
+        // link that will be played, and treat a refusal as a miss so the race moves on to another instance.
+        String check = !streams.progressive.isEmpty() ? streams.progressive : streams.audioUrl;
+        if (!check.isEmpty()) {
+            int status = HttpClient.probe(check, userAgent);
+            if (status != 200 && status != 206) {
+                Log.i(TAG, instance + " refuses its media links (HTTP " + status + ")");
+                return null;
+            }
         }
         return streams;
     }
