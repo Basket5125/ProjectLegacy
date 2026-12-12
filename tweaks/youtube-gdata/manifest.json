@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "id": "net.ple.youtube-gdata",
   "name": "YouTube (GData) Revival",
-  "version": "0.1.28",
+  "version": "0.2.0",
   "author": {
     "name": "PLE"
   },
-  "description": "Brings back the old YouTube apps (2.x-5.x) that use the GData v2 API (gdata.youtube.com, or the gdatav2.truehosting.net server some re-hosted builds point to): popular feeds, search, channels, playlists, related videos, comments, captions and playback, from today's YouTube (InnerTube) with Invidious instances as a stream fallback, like the viitube proxy it is ported from. Signing in is not supported.",
+  "description": "Brings back the old YouTube apps: 2.x-5.x, which use the GData v2 API (gdata.youtube.com, or the gdatav2.truehosting.net server some re-hosted builds point to): popular feeds, search, channels, playlists, related videos, comments, captions and playback, from today's YouTube (InnerTube) with Invidious instances as a stream fallback, like the viitube proxy it is ported from. The 2015-2017 apps (10.x-12.x) get the protobuf InnerTube API (youtubei.googleapis.com/youtubei/v1: home, trending, search, channels, playlists, watch pages and playback) answered the same way.",
   "sdkVersion": 1,
   "android": {
     "minSdk": 9
@@ -68,6 +68,27 @@
         "/youtube/v3/"
       ],
       "mode": "handle"
+    },
+    {
+      "host": "youtubei.googleapis.com",
+      "schemes": [
+        "https"
+      ],
+      "paths": [
+        "/youtubei/v1/",
+        "/deviceregistration/v1/"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "youtubei.googleapis.com",
+      "schemes": [
+        "https"
+      ],
+      "paths": [
+        "/"
+      ],
+      "mode": "passthrough"
     },
     {
       "host": "www.youtube.com",

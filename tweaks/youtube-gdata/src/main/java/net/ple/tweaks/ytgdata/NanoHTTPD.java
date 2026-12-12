@@ -45,7 +45,7 @@ final class NanoHTTPD {
 
         /** The statuses the endpoints use. */
         enum Status implements IStatus {
-            OK(200, "OK"), CREATED(201, "Created"), PARTIAL_CONTENT(206, "Partial Content"), FOUND(302, "Found"),
+            OK(200, "OK"), CREATED(201, "Created"), NO_CONTENT(204, "No Content"), PARTIAL_CONTENT(206, "Partial Content"), FOUND(302, "Found"),
             BAD_REQUEST(400, "Bad Request"), UNAUTHORIZED(401, "Unauthorized"), NOT_FOUND(404, "Not Found"),
             RANGE_NOT_SATISFIABLE(416, "Requested Range Not Satisfiable"),
             INTERNAL_ERROR(500, "Internal Server Error"), SERVICE_UNAVAILABLE(503, "Service Unavailable");

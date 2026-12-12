@@ -114,6 +114,22 @@ public final class YouTubeGDataTweak extends AbstractTweak {
             {"/youtubei/v1/player", new PlayerProtoEndpoint()},
             {"/youtube/v3/*", new DataApiV3Endpoint()},
         });
+        // YouTube 10.x-12.x (2015-2017): the protobuf InnerTube API on youtubei.googleapis.com (ported from the
+        // viitube proxy's YoutubeiEndpoint). Other paths of the host go to Google.
+        register(ctx.router(), "youtubei.googleapis.com", new Object[][] {
+            {"/youtubei/v1/browse", new YoutubeiEndpoint("browse")},
+            {"/youtubei/v1/next", new YoutubeiEndpoint("next")},
+            {"/youtubei/v1/player", new YoutubeiEndpoint("player")},
+            {"/youtubei/v1/search", new YoutubeiEndpoint("search")},
+            {"/youtubei/v1/guide", new YoutubeiEndpoint("guide")},
+            {"/youtubei/v1/navigation/resolve_url", new YoutubeiEndpoint("resolve_url")},
+            {"/youtubei/v1/config", new YoutubeiEndpoint("config")},
+            {"/youtubei/v1/account/accounts_list", new YoutubeiEndpoint("accounts_list")},
+            {"/deviceregistration/v1/devices", new YoutubeiEndpoint("deviceregistration")},
+            // Everything else under /youtubei/v1 (liking, subscribing, notifications): YoutubeiEndpoint's fallback.
+            {"/youtubei/v1/*", new YoutubeiEndpoint("unknown")},
+            {"/youtubei/v1/*/*", new YoutubeiEndpoint("unknown")},
+        });
         // Google Play services' token endpoint: YouTube's own sign-in, answered from the PLE session (GmsAuthHandler).
         ctx.router().route("POST", GmsAuthHandler.HOST, GmsAuthHandler.PATH, new GmsAuthHandler());
         // GSF's checkin: YouTube's minimum-version settings are reset in Google's answer (no root needed).
