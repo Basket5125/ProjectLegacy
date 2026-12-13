@@ -36,6 +36,8 @@ dependencies {
     implementation(project(":engine-core"))
     implementation(project(":pki"))
     implementation(project(":root"))
+    // Pure-Java TLS 1.2/1.3 upstream where Conscrypt cannot run (ARMv6, API < 20).
+    implementation(project(":third-party:bouncycastle"))
     // Modern TLS for upstream on old Android, loaded only after the out-of-process probe passes (ADR-0004).
     implementation(libs.conscrypt.android)
 

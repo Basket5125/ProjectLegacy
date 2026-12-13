@@ -102,3 +102,13 @@ an ARMv5 device; bundle trust on the LT18i with a correct clock (the phone's clo
   as 32-bit. Release APK: 8,691 methods, 2.3 MB. Conscrypt ships its own `-keep class org.conscrypt.** { *; }`.
 - Dalvik logs `VFY: unable to resolve …` for Conscrypt code paths written for newer APIs
   (`X509ExtendedTrustManager`, `TrustManagerImpl`); these are verification notices for unused branches, not errors.
+
+## Addendum: BouncyCastle fallback (ARMv6)
+
+- Below API 20, when Conscrypt is `FAILED` or `NO_ABI` (all ARMv6 `armeabi` devices), the upstream now uses the
+  pure-Java BouncyCastle TLS client (`bctls`, relocated to `ple.bc.*`) through `BcTlsSocketFactory`, instead of
+  being unavailable. TLS 1.2 and 1.3, SNI, chain checked by the same bundled-CA trust manager.
+- Order: Conscrypt `OK` → platform TLS on API 20+ → BouncyCastle.
+- Verified on the x86 Android 2.3 emulator (Conscrypt probe failed): `upstream stack ready (TLS: bouncycastle
+  (Conscrypt FAILED) …)`, PLE Official refreshed over HTTPS, 9 packages, signature TRUSTED.
+- Cost: release APK grows to ~11k methods.

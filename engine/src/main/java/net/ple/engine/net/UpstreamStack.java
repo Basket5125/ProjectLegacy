@@ -49,7 +49,7 @@ public final class UpstreamStack {
     private final Context context;
     private final EngineLogImpl log;
     private OkHttpClient client;
-    private SSLContext tlsContext;
+    private javax.net.ssl.SSLSocketFactory tlsContext;
     private DnsResolver dnsResolver;
     private String provider = "not initialised";
     private String unavailableReason;
@@ -70,18 +70,18 @@ public final class UpstreamStack {
             throw new IOException(unavailableReason);
         }
         X509TrustManager trust = CaBundle.loadBundled().trustManager();
-        SSLContext tls = chooseTls(trust);
+        javax.net.ssl.SSLSocketFactory tls = chooseTls(trust);
         if (tls == null) {
             throw new IOException(unavailableReason);
         }
-        OkHttpClient bootstrap = UpstreamClientFactory.create(tls.getSocketFactory(), trust, Dns.SYSTEM);
+        OkHttpClient bootstrap = UpstreamClientFactory.create(tls, trust, Dns.SYSTEM);
         List<DnsTransport> transports = new ArrayList<DnsTransport>();
         transports.add(new DohTransport(DohTransport.cloudflare(), bootstrap));
         transports.add(new DohTransport(DohTransport.google(), bootstrap));
         transports.add(new UdpTransport(new InetSocketAddress("1.1.1.1", 53)));
         transports.add(new UdpTransport(new InetSocketAddress("8.8.8.8", 53)));
         DnsResolver dns = new DnsResolver(transports, false, log, DnsResolver.systemClock());
-        client = UpstreamClientFactory.create(tls.getSocketFactory(), trust, dns);
+        client = UpstreamClientFactory.create(tls, trust, dns);
         tlsContext = tls;
         dnsResolver = dns;
         log.info("engine", "upstream stack ready (TLS: " + provider + ", bundled CA set, own DNS)");
@@ -125,7 +125,7 @@ public final class UpstreamStack {
      * Nothing is ever relaxed: any failure throws.
      */
     public Socket connectVerified(String host, int port, int timeoutMs) throws IOException {
-        SSLContext tls;
+        javax.net.ssl.SSLSocketFactory tls;
         DnsResolver dns;
         try {
             client();
@@ -152,7 +152,7 @@ public final class UpstreamStack {
             }
             SSLSocket s = null;
             try {
-                s = (SSLSocket) tls.getSocketFactory().createSocket(raw, host, port, true);
+                s = (SSLSocket) tls.createSocket(raw, host, port, true);
                 List<String> modern = new ArrayList<String>();
                 for (String p : s.getSupportedProtocols()) {
                     if (p.equals("TLSv1.3") || p.equals("TLSv1.2")) {
@@ -197,7 +197,7 @@ public final class UpstreamStack {
         return unavailableReason != null ? "unavailable: " + unavailableReason : provider;
     }
 
-    private SSLContext chooseTls(X509TrustManager trust) throws Exception {
+    private javax.net.ssl.SSLSocketFactory chooseTls(X509TrustManager trust) throws Exception {
         ConscryptProbe probe = ConscryptProbe.decide(context, log);
         if (probe.verdict() == ConscryptProbe.Verdict.OK) {
             try {
@@ -209,7 +209,7 @@ public final class UpstreamStack {
                     // (Cronet in Google Play services) refuse it, so the local side uses Conscrypt too.
                     net.ple.engine.core.tls.TlsContexts.setServerProvider(Conscrypt.newProvider());
                 }
-                return ctx;
+                return ctx.getSocketFactory();
             } catch (Exception e) {
                 log.warn("engine", "Conscrypt passed the probe but failed to initialise", e);
             }
@@ -220,12 +220,10 @@ public final class UpstreamStack {
             SSLContext ctx = SSLContext.getInstance("TLS");
             ctx.init(null, new TrustManager[] {trust}, null);
             provider = "platform";
-            return ctx;
+            return ctx.getSocketFactory();
         }
-        unavailableReason = "no modern TLS on this device: Conscrypt " + probe.verdict() + " (" + probe.detail()
-                + ") and Android API " + Build.VERSION.SDK_INT + " platform TLS is limited to TLS 1.0"
-                + " — tweaks needing upstream must use remote mode here";
-        log.warn("engine", unavailableReason, null);
-        return null;
+        // No Conscrypt (ARMv5/ARMv6, or it crashed) and a TLS 1.0-only platform: Bouncy Castle's pure-Java TLS.
+        provider = "bouncycastle (Conscrypt " + probe.verdict() + ")";
+        return new BcTlsSocketFactory(trust);
     }
 }

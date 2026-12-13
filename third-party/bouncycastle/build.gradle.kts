@@ -23,6 +23,7 @@ dependencies {
     bundled(libs.bc.prov)
     bundled(libs.bc.util)
     bundled(libs.bc.pkix)
+    bundled(libs.bc.tls)
 }
 
 val relocatedJar = tasks.named<ShadowJar>("shadowJar") {

@@ -30,6 +30,7 @@ conscrypt-android = { module = "org.conscrypt:conscrypt-android", version.ref = 
 bc-prov = { module = "org.bouncycastle:bcprov-jdk15to18", version.ref = "bouncycastle" }
 bc-util = { module = "org.bouncycastle:bcutil-jdk15to18", version.ref = "bouncycastle" }
 bc-pkix = { module = "org.bouncycastle:bcpkix-jdk15to18", version.ref = "bouncycastle" }
+bc-tls = { module = "org.bouncycastle:bctls-jdk15to18", version.ref = "bouncycastle" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 
