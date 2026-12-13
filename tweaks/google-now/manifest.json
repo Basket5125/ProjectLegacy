@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "id": "net.ple.google-now",
   "name": "Google Now Revival",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": {
     "name": "PLE"
   },
-  "description": "Brings Google Now cards back to the old Google Search app (3.x). The retired Now backend (android.googleapis.com/tg/fe/request) is answered by PLE, nothing goes to Google: the opt-in, the settings, 'Customize Google Now' and the cards, built from free sources: weather (Open-Meteo, with BigDataCloud for the place name), news (Google News RSS), exchange rates (NBP), stock quotes (Yahoo Finance), football scores (ESPN) and photo spots nearby (Wikipedia).",
+  "description": "Brings Google Now cards back to the old Google Search app (3.x). The retired Now backend (android.googleapis.com/tg/fe/request) is answered by PLE, nothing goes to Google: the opt-in, the settings, 'Customize Google Now' and the cards, built from free sources: weather (Open-Meteo, with BigDataCloud for the place name), news (Google News RSS), exchange rates (NBP), stock quotes and today's movers (Yahoo Finance), football: the local clubs (Wikidata, TheSportsDB) and leagues (ESPN), and photo spots nearby (Wikipedia).",
   "sdkVersion": 1,
   "android": {
     "minSdk": 9
@@ -42,6 +42,15 @@
         "root"
       ],
       "withoutNote": "Without root, Google Now only works for an account that opted in back when Google still offered it."
+    },
+    {
+      "id": "phone-location",
+      "label": "Use the phone's location",
+      "description": "Reads the phone's last known location (GPS, else the network provider) with root, for the weather, local football clubs and photo spots, when the Google app sends none. Location must be on in the system settings. Used before the city setting. The position is only sent, rounded, to the weather and map services; it is never logged.",
+      "requires": [
+        "root"
+      ],
+      "withoutNote": "Without root the cards use the location the Google app sends, or the city setting."
     }
   ],
   "settings": [
@@ -51,7 +60,7 @@
       "label": "City for the weather card",
       "default": "",
       "maxLength": 128,
-      "description": "Used when the phone sends no location. The name is looked up with Open-Meteo geocoding."
+      "description": "Used when there is no location from the Google app or the phone. Looked up with Open-Meteo geocoding."
     },
     {
       "key": "news_enabled",
@@ -61,20 +70,64 @@
       "description": "Top stories from the Google News RSS feed"
     },
     {
+      "key": "home_currency",
+      "type": "string",
+      "label": "Home currency",
+      "default": "PLN",
+      "maxLength": 3,
+      "description": "Rates are shown in this currency (any code from the NBP table A, e.g. PLN, EUR, USD, GBP)"
+    },
+    {
       "key": "currencies",
       "type": "string",
       "label": "Exchange rate cards (currency codes)",
-      "default": "EUR,USD",
+      "default": "",
       "maxLength": 64,
-      "description": "Comma-separated, priced in PLN from the National Bank of Poland (NBP) table A"
+      "description": "Comma-separated, e.g. EUR,USD. Empty: a different random pick from 20 currencies on every refresh"
+    },
+    {
+      "key": "currency_count",
+      "type": "enum",
+      "label": "Random currencies shown",
+      "values": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "default": "2",
+      "description": "How many random currencies when the list above is empty"
     },
     {
       "key": "stocks",
       "type": "string",
-      "label": "Stock quotes (Yahoo symbols)",
-      "default": "WIG20.WA,CDR.WA,^GSPC",
+      "label": "Stock watchlist (Yahoo symbols)",
+      "default": "",
       "maxLength": 256,
-      "description": "Comma-separated, e.g. PKO.WA for Warsaw, AAPL, ^GSPC; from Yahoo Finance's chart API"
+      "description": "Always shown, comma-separated, e.g. CDR.WA, PKO.WA, AAPL, ^GSPC. Can be empty"
+    },
+    {
+      "key": "stock_movers",
+      "type": "enum",
+      "label": "Today's movers shown",
+      "values": [
+        "0",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "8"
+      ],
+      "default": "4",
+      "description": "Random picks among today's biggest gainers and losers (Yahoo, US markets), different on every refresh"
+    },
+    {
+      "key": "sports_local",
+      "type": "bool",
+      "label": "Local football clubs",
+      "default": true,
+      "description": "Last result and next match of the best known clubs where you are (e.g. Pogoń in Szczecin, Legia in Warsaw), in any country"
     },
     {
       "key": "sports_leagues",

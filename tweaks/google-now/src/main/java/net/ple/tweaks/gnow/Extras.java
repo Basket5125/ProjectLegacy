@@ -3,19 +3,22 @@ package net.ple.tweaks.gnow;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
 import java.util.TimeZone;
+import net.ple.sdk.KeyValueStore;
 import net.ple.sdk.Logger;
 import net.ple.sdk.Settings;
 import net.ple.sdk.UpstreamClient;
 
 /**
- * The other free cards: exchange rates (NBP), stock quotes (Yahoo's chart API), football scores (ESPN's public
- * scoreboard) and photo spots near the phone (Wikimedia Commons). Each returns ready Entry messages and caches its
+ * The other free cards: exchange rates (NBP), stock quotes and today's movers (Yahoo), football scores (local clubs
+ * via {@link LocalTeams}, leagues from ESPN's public scoreboard) and photo spots near the phone (Wikipedia). Each returns ready Entry messages and caches its
  * source answers for a while; failures leave the card out.
  */
 final class Extras {
@@ -50,54 +53,131 @@ final class Extras {
         return v.trim().split("\\s*,\\s*");
     }
 
-    /** CurrencyExchangeEntry per currency: 1 unit of it in PLN, NBP table A mid rate. */
+    /** Currencies shown at random when the "currencies" setting is empty. */
+    static final String[] CURRENCY_POOL = {"EUR", "USD", "GBP", "CHF", "JPY", "CZK", "NOK", "SEK", "DKK", "HUF",
+        "UAH", "CAD", "AUD", "CNY", "TRY", "RON", "ILS", "INR", "BRL", "MXN", "PLN"};
+    private static final long TABLE_MILLIS = 60 * 60 * 1000L;
+    private static final Random RANDOM = new Random();
+    private static Map<String, Double> nbpTable;
+    private static long nbpTime;
+
+    /**
+     * CurrencyExchangeEntry per currency, priced in the home currency ("home_currency", PLN by default). With no
+     * list in "currencies", a different random pick from {@link #CURRENCY_POOL} on every refresh. Cross rates come
+     * from NBP table A (mid rates in PLN), fetched once an hour.
+     */
     static List<Pb> currencies(UpstreamClient up, Settings s, String lang, Logger log) {
-        String[] codes = list(s, "currencies", "EUR,USD");
-        String key = "cur:" + join(codes) + lang;
-        List<Pb> cards = cached(key);
-        if (cards != null) return cards;
-        cards = new ArrayList<Pb>();
-        for (String code : codes) {
-            if (code.length() != 3 || "PLN".equalsIgnoreCase(code)) continue;
-            try {
-                Map<?, ?> r = (Map<?, ?>) Json.parse(Cards.get(up, "https://api.nbp.pl/api/exchangerates/rates/a/"
-                        + Cards.enc(code.toLowerCase(Locale.US)) + "/?format=json"));
-                List<?> rates = (List<?>) r.get("rates");
-                double mid = Json.num(((Map<?, ?>) rates.get(rates.size() - 1)).get("mid"), 0);
-                if (mid <= 0) continue;
-                String upper = code.toUpperCase(Locale.US);
-                Pb entry = new Pb()
-                        .string(1, ("pl".equals(lang) ? "Kurs " : "Exchange rate ") + upper)
-                        .fixed32(2, (float) mid)
-                        .string(3, upper)
-                        .string(4, "PLN")
-                        .varint(5, 1);
-                cards.add(new Pb().msg(21, entry));
-            } catch (Exception e) {
-                log.warn("rate " + code + " failed: " + e.getClass().getSimpleName());
-            }
+        List<Pb> cards = new ArrayList<Pb>();
+        Map<String, Double> mids;
+        try {
+            mids = nbp(up);
+        } catch (Exception e) {
+            log.warn("NBP rates failed: " + e.getClass().getSimpleName());
+            return cards;
         }
-        return keep(key, cards);
+        String home = s.isSet("home_currency") ? s.getString("home_currency") : "PLN";
+        home = home == null ? "PLN" : home.trim().toUpperCase(Locale.US);
+        if (!mids.containsKey(home)) {
+            log.warn("home currency " + home + " is not in the NBP table; using PLN");
+            home = "PLN";
+        }
+        List<String> codes = new ArrayList<String>();
+        for (String c : list(s, "currencies", "")) codes.add(c.toUpperCase(Locale.US));
+        if (codes.isEmpty()) {
+            List<String> pool = new ArrayList<String>();
+            for (String c : CURRENCY_POOL) {
+                if (!c.equals(home) && mids.containsKey(c)) pool.add(c);
+            }
+            Collections.shuffle(pool, RANDOM);
+            codes = pool.subList(0, Math.min(count(s, "currency_count", 2), pool.size()));
+        }
+        for (String code : codes) {
+            Double mid = mids.get(code);
+            if (mid == null || code.equals(home)) continue;
+            double rate = mid / mids.get(home);
+            // 100 JPY or 10 000 IDR reads better than 0.0389 or 0.000236.
+            int amount = rate >= 0.1 ? 1 : rate >= 0.001 ? 100 : 10000;
+            Pb entry = new Pb()
+                    .string(1, ("pl".equals(lang) ? "Kurs " : "Exchange rate ") + code)
+                    .fixed32(2, (float) (rate * amount))
+                    .string(3, code)
+                    .string(4, home)
+                    .varint(5, amount);
+            cards.add(new Pb().msg(21, entry));
+        }
+        return cards;
     }
 
-    /** One StockQuoteListEntry with every symbol from the settings (Yahoo symbols: CDR.WA, ^GSPC). */
+    /** NBP table A: currency to mid rate in PLN, plus PLN itself. */
+    private static Map<String, Double> nbp(UpstreamClient up) throws Exception {
+        synchronized (CACHE) {
+            if (nbpTable != null && System.currentTimeMillis() - nbpTime < TABLE_MILLIS) return nbpTable;
+        }
+        List<?> tables = (List<?>) Json.parse(Cards.get(up, "https://api.nbp.pl/api/exchangerates/tables/A/?format=json"));
+        Map<String, Double> mids = new HashMap<String, Double>();
+        mids.put("PLN", 1.0);
+        for (Object o : (List<?>) ((Map<?, ?>) tables.get(0)).get("rates")) {
+            Map<?, ?> r = (Map<?, ?>) o;
+            double mid = Json.num(r.get("mid"), 0);
+            if (mid > 0) mids.put(Json.str(r.get("code")), mid);
+        }
+        synchronized (CACHE) {
+            nbpTable = mids;
+            nbpTime = System.currentTimeMillis();
+        }
+        return mids;
+    }
+
+    /** A small count setting ("2"), clamped to 0..8. */
+    static int count(Settings s, String key, int fallback) {
+        try {
+            return s.isSet(key) ? Math.max(0, Math.min(8, Integer.parseInt(s.getString(key).trim()))) : fallback;
+        } catch (RuntimeException e) {
+            return fallback;
+        }
+    }
+
+    /**
+     * One StockQuoteListEntry: the symbols from "stocks" (Yahoo symbols: CDR.WA, ^GSPC), then "stock_movers"
+     * random picks among today's biggest movers on Yahoo's US screeners (day gainers and losers).
+     */
     static List<Pb> stocks(UpstreamClient up, Settings s, Logger log) {
-        String[] symbols = list(s, "stocks", "WIG20.WA,CDR.WA,^GSPC");
-        String key = "stk:" + join(symbols);
-        List<Pb> cards = cached(key);
-        if (cards != null) return cards;
-        cards = new ArrayList<Pb>();
+        List<Pb> cards = new ArrayList<Pb>();
         Pb list = new Pb();
         int n = 0;
-        for (String symbol : symbols) {
-            try {
-                Map<?, ?> r = (Map<?, ?>) Json.parse(Cards.get(up, "https://query1.finance.yahoo.com/v8/finance/chart/"
-                        + Cards.enc(symbol) + "?range=1d&interval=1d"));
-                List<?> result = (List<?>) ((Map<?, ?>) r.get("chart")).get("result");
-                Map<?, ?> m = (Map<?, ?>) ((Map<?, ?>) result.get(0)).get("meta");
-                double price = Json.num(m.get("regularMarketPrice"), Double.NaN);
-                double prev = Json.num(m.get("chartPreviousClose"), Double.NaN);
-                if (Double.isNaN(price)) continue;
+        for (String symbol : list(s, "stocks", "")) {
+            Pb q = chartQuote(up, symbol, log);
+            if (q != null) {
+                list.msg(1, q);
+                n++;
+            }
+        }
+        int movers = count(s, "stock_movers", 4);
+        if (movers > 0) {
+            List<Pb> picks = new ArrayList<Pb>(movers(up, log));
+            Collections.shuffle(picks, RANDOM);
+            for (Pb q : picks.subList(0, Math.min(movers, picks.size()))) {
+                list.msg(1, q);
+                n++;
+            }
+        }
+        if (n > 0) cards.add(new Pb().msg(27, list));
+        return cards;
+    }
+
+    private static Pb chartQuote(UpstreamClient up, String symbol, Logger log) {
+        String key = "q:" + symbol;
+        List<Pb> hit = cached(key);
+        if (hit != null) return hit.isEmpty() ? null : hit.get(0);
+        List<Pb> one = new ArrayList<Pb>();
+        try {
+            Map<?, ?> r = (Map<?, ?>) Json.parse(Cards.get(up, "https://query1.finance.yahoo.com/v8/finance/chart/"
+                    + Cards.enc(symbol) + "?range=1d&interval=1d"));
+            List<?> result = (List<?>) ((Map<?, ?>) r.get("chart")).get("result");
+            Map<?, ?> m = (Map<?, ?>) ((Map<?, ?>) result.get(0)).get("meta");
+            double price = Json.num(m.get("regularMarketPrice"), Double.NaN);
+            double prev = Json.num(m.get("chartPreviousClose"), Double.NaN);
+            if (!Double.isNaN(price)) {
                 String shown = symbol.endsWith(".WA") ? symbol.substring(0, symbol.length() - 3) : symbol;
                 String name = Json.str(m.get("shortName"));
                 Pb q = new Pb()
@@ -111,18 +191,77 @@ final class Extras {
                 if (!Double.isNaN(prev) && prev != 0) {
                     q.fixed32(5, (float) (price - prev)).fixed32(6, (float) ((price - prev) / prev * 100));
                 }
-                list.msg(1, q);
-                n++;
-            } catch (Exception e) {
-                log.warn("quote failed: " + e.getClass().getSimpleName());
+                one.add(q);
             }
+        } catch (Exception e) {
+            log.warn("quote failed: " + e.getClass().getSimpleName());
+            return null;
         }
-        if (n > 0) cards.add(new Pb().msg(27, list));
-        return keep(key, cards);
+        keep(key, one);
+        return one.isEmpty() ? null : one.get(0);
     }
 
-    /** SportScoreEntry for recent and coming matches of the leagues (and teams, if set) from the settings. */
-    static List<Pb> sports(UpstreamClient up, Settings s, Logger log) {
+    /** The 16 biggest movers (by |change %|) of Yahoo's day gainers and day losers, cached 15 minutes. */
+    private static List<Pb> movers(UpstreamClient up, Logger log) {
+        List<Pb> hit = cached("movers");
+        if (hit != null) return hit;
+        List<Map<?, ?>> all = new ArrayList<Map<?, ?>>();
+        for (String screen : new String[] {"day_gainers", "day_losers"}) {
+            try {
+                Map<?, ?> r = (Map<?, ?>) Json.parse(Cards.get(up,
+                        "https://query1.finance.yahoo.com/v1/finance/screener/predefined/saved?count=25&scrIds="
+                                + screen));
+                List<?> result = (List<?>) ((Map<?, ?>) r.get("finance")).get("result");
+                for (Object o : (List<?>) ((Map<?, ?>) result.get(0)).get("quotes")) all.add((Map<?, ?>) o);
+            } catch (Exception e) {
+                log.warn("stock movers failed: " + e.getClass().getSimpleName());
+            }
+        }
+        Collections.sort(all, new java.util.Comparator<Map<?, ?>>() {
+            @Override
+            public int compare(Map<?, ?> a, Map<?, ?> b) {
+                return Double.compare(Math.abs(Json.num(b.get("regularMarketChangePercent"), 0)),
+                        Math.abs(Json.num(a.get("regularMarketChangePercent"), 0)));
+            }
+        });
+        List<Pb> out = new ArrayList<Pb>();
+        for (Map<?, ?> m : all) {
+            if (out.size() >= 16) break;
+            double price = Json.num(m.get("regularMarketPrice"), Double.NaN);
+            String symbol = Json.str(m.get("symbol"));
+            if (Double.isNaN(price) || symbol == null) continue;
+            String name = Json.str(m.get("shortName"));
+            out.add(new Pb()
+                    .string(1, Json.str(m.get("fullExchangeName")))
+                    .string(2, symbol)
+                    .varint(3, (long) Json.num(m.get("regularMarketTime"), 0))
+                    .fixed32(4, (float) price)
+                    .fixed32(5, (float) Json.num(m.get("regularMarketChange"), 0))
+                    .fixed32(6, (float) Json.num(m.get("regularMarketChangePercent"), 0))
+                    .string(8, "https://finance.yahoo.com/quote/" + Cards.enc(symbol))
+                    .string(13, name == null ? symbol : name));
+        }
+        return out.isEmpty() ? out : keep("movers", out);
+    }
+
+    /**
+     * SportScoreEntry messages: the local clubs' last and next matches ("sports_local", on by default, needs a
+     * location), then recent and coming matches of the leagues (and teams, if set) from the settings.
+     */
+    static List<Pb> sports(UpstreamClient up, Settings s, KeyValueStore store, double[] point, String lang,
+            Logger log) {
+        List<Pb> local = new ArrayList<Pb>();
+        boolean wantLocal = !s.isSet("sports_local") || s.getBoolean("sports_local");
+        if (wantLocal && point != null) local = LocalTeams.matches(up, store, point, lang, log);
+        List<Pb> all = new ArrayList<Pb>(local);
+        for (Pb p : leagues(up, s, log)) {
+            if (all.size() >= local.size() + MAX_MATCHES) break;
+            all.add(p);
+        }
+        return all;
+    }
+
+    private static List<Pb> leagues(UpstreamClient up, Settings s, Logger log) {
         String[] leagues = list(s, "sports_leagues", "eng.1,uefa.champions");
         String[] teams = list(s, "sports_teams", "");
         String key = "spt:" + join(leagues) + "|" + join(teams);

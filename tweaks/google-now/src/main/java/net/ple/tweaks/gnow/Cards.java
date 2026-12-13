@@ -87,7 +87,9 @@ final class Cards {
         if (!more) {
             Settings set = ctx.settings();
             Logger log = ctx.log();
-            if (Training.shown(ctx.storage(), Training.SPORTS)) add(cards, Extras.sports(ctx.upstream(), set, log), ctx, Training.SPORTS);
+            if (Training.shown(ctx.storage(), Training.SPORTS)) {
+                add(cards, Extras.sports(ctx.upstream(), set, ctx.storage(), point, lang, log), ctx, Training.SPORTS);
+            }
             if (Training.shown(ctx.storage(), Training.STOCKS)) add(cards, Extras.stocks(ctx.upstream(), set, log), ctx, Training.STOCKS);
             if (Training.shown(ctx.storage(), Training.CURRENCY)) {
                 add(cards, Extras.currencies(ctx.upstream(), set, lang, log), ctx, Training.CURRENCY);
@@ -185,7 +187,10 @@ final class Cards {
         return Locale.getDefault().getLanguage();
     }
 
-    /** The newest location in SensorSignals, else the city from the settings. Never logged. */
+    /**
+     * The newest location in SensorSignals, else the phone's last known location (feature "phone-location"), else
+     * the city from the settings, else the last one seen. Never logged.
+     */
     private static double[] location(TweakContext ctx, List<Pb.Field> payload) {
         Pb.Field signals = Pb.first(payload, GoogleNowTweak.Q_SENSOR_SIGNALS);
         if (signals != null) {
@@ -216,6 +221,12 @@ final class Cards {
             } catch (IOException ignored) {
                 // fall through to the setting
             }
+        }
+        // "Use the phone's location" (root): the last GPS or network fix Android has, before the typed city.
+        double[] phone = PhoneLocation.read(ctx);
+        if (phone != null) {
+            ctx.storage().put(LAST_LOCATION, String.format(Locale.US, "%.2f,%.2f", phone[0], phone[1]));
+            return phone;
         }
         String city = ctx.settings().getString("city");
         if (city == null || city.trim().length() == 0) return lastLocation(ctx);

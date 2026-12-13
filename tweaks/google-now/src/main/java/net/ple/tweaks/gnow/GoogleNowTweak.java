@@ -27,7 +27,8 @@ public final class GoogleNowTweak extends AbstractTweak {
      * by PLE and served from this path of the intercepted host; only those hosts are allowed.
      */
     static final String IMAGE_PATH = "/tg/ple/img";
-    private static final String[] IMAGE_HOSTS = {"a.espncdn.com", "upload.wikimedia.org", "thumb.wikimedia.org"};
+    private static final String[] IMAGE_HOSTS = {"a.espncdn.com", "upload.wikimedia.org", "thumb.wikimedia.org",
+        "r2.thesportsdb.com", "www.thesportsdb.com"};
 
     /** The URL the app should load for an image on one of {@link #IMAGE_HOSTS}. */
     static String imageUrl(String url) {

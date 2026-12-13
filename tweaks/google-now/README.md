@@ -24,12 +24,23 @@ the extra news items are returned.
 
 | Card | Source | Notes |
 |---|---|---|
-| Weather | Open-Meteo forecast, BigDataCloud reverse geocoding | location from the request's sensor signals, else the `city` setting (Open-Meteo geocoding), else the last known location |
+| Weather | Open-Meteo forecast, BigDataCloud reverse geocoding | see "Location" below |
 | News | Google News RSS | 4 items, "More" shows up to 12; entry type 24 is required by the app |
-| Football scores | ESPN scoreboard API | leagues from `sports_leagues`, matches from 36 h back to 36 h ahead; Polish Ekstraklasa is not available |
-| Stock quotes | Yahoo Finance chart API | symbols from `stocks` |
-| Exchange rates | NBP table A | priced in PLN |
+| Football scores | Wikidata + TheSportsDB (local clubs), ESPN scoreboard API (leagues) | local clubs: last result (up to 5 days back) and next match (up to 10 days ahead) of the best known clubs within 15 km; leagues: matches from 36 h back to 36 h ahead |
+| Stock quotes | Yahoo Finance chart API and predefined screeners | the `stocks` watchlist, then `stock_movers` random picks among the 16 biggest of today's US gainers and losers |
+| Exchange rates | NBP table A | priced in `home_currency`; with no `currencies` list, a random pick from 20 currencies on every refresh |
 | Photo spots | Wikipedia geosearch (pl/en) | articles with a photo within 1.5 km, up to 8 |
+
+Local clubs: a Wikidata SPARQL query lists football clubs whose stadium (P115) or seat (P159) lies within 15 km,
+ordered by the number of Wikipedia articles; women's and reserve sides and small clubs next to a big one are dropped.
+TheSportsDB (free key `123`) maps each name to a team and gives its last and next event. Club lists are cached for a
+week per 0.1° square, team ids for 30 days.
+
+## Location
+
+The first available of: the newest position in the request's sensor signals; the phone's last known location
+(feature `phone-location`, root: parsed from `dumpsys location`, GPS before network; Android 2.3 and 4.x formats);
+the `city` setting (Open-Meteo geocoding); the last position seen, rounded to about 1 km. Positions are never logged.
 
 Every card carries a yes/no training question, so the three-dot menu on the card works. "Customize Google Now" groups
 the questions like the 2014 screen: Sports, Stocks, Places (weather, photo spots), Everything else (news, exchange
@@ -37,7 +48,7 @@ rates). A "No" answer hides that card type. Upstream results are cached for 15 m
 
 Android 4.4 does not trust some image hosts (for example `a.espncdn.com`). Team logos and photos are therefore served
 through `https://android.googleapis.com/tg/ple/img?u=…`. That route only fetches from `a.espncdn.com`,
-`upload.wikimedia.org` and `thumb.wikimedia.org`.
+`upload.wikimedia.org`, `thumb.wikimedia.org`, `r2.thesportsdb.com` and `www.thesportsdb.com`.
 
 ## Opt-in ("Unlock Google Now", needs root)
 
@@ -54,12 +65,16 @@ If cards do not refresh after an incompatible change, clear the app's card cache
 
 | Key | Meaning |
 |---|---|
-| `city` | city for the weather card when the phone sends no location |
+| `city` | city used when there is no location from the app or the phone |
 | `news_enabled` | news cards on or off |
-| `currencies` | currency codes, default `EUR,USD` |
-| `stocks` | Yahoo symbols, default `WIG20.WA,CDR.WA,^GSPC` |
+| `home_currency` | currency the rates are shown in, default `PLN` |
+| `currencies` | fixed currency codes; empty (default) = random ones |
+| `currency_count` | how many random currencies, default 2 |
+| `stocks` | watchlist of Yahoo symbols, empty by default |
+| `stock_movers` | how many of today's movers, default 4 |
+| `sports_local` | local clubs on or off, default on |
 | `sports_leagues` | ESPN league codes, default `eng.1,uefa.champions` |
-| `sports_teams` | optional team-name filter |
+| `sports_teams` | optional team-name filter for the leagues |
 
 ## Not done yet
 
