@@ -4,7 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-ANDROID_HOME=${ANDROID_HOME:-$HOME/Library/Android/sdk}
+ANDROID_HOME=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}
+export ANDROID_HOME
 BUILD_TOOLS="$ANDROID_HOME/build-tools/36.0.0"
 
 ./gradlew --stacktrace build

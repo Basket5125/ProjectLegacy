@@ -27,9 +27,8 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;36.0.0"
 
       - name: Build, lint, test, DEX budget, signature
+        # The runner exports ANDROID_HOME itself; ${{ env.* }} only sees workflow-level env and would blank it.
         run: scripts/ci.sh
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
 
       - name: Upload reports
         if: always()
