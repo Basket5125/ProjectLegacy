@@ -2279,12 +2279,20 @@ public class InnertubeEndpoint implements Endpoint {
             String first = metadataParts.get(0).toLowerCase(Locale.US);
             if (!first.contains(" view") && !first.contains(" ago")) video.channel = metadataParts.get(0);
         }
+        // A signed-in feed comes in the account's language ("106 tys. wyświetleń", "7 dni temu"), so the
+        // parts are told apart by order as well: the first one with a number is the view count, the one
+        // after it the age.
+        boolean sawViews = false;
         for (String part : metadataParts) {
             String normalized = part.toLowerCase(Locale.US);
-            if (normalized.contains(" view") || COMPACT_COUNT.matcher(normalized).matches()) {
-                // "1.2M views", or the compact "207M" used for related videos
+            if (normalized.contains(" ago")) {
+                video.published = part;
+            } else if (!sawViews && (normalized.contains(" view") || COMPACT_COUNT.matcher(normalized).matches()
+                    || normalized.matches("^[0-9].*"))) {
+                // "1.2M views", the compact "207M" of related videos, or a localized count
                 video.views = numericCount(part);
-            } else if (normalized.contains(" ago")) {
+                sawViews = true;
+            } else if (sawViews && video.published.isEmpty()) {
                 video.published = part;
             }
         }
@@ -2528,21 +2536,45 @@ public class InnertubeEndpoint implements Endpoint {
 
         static String numericCount(String value) {
             if (value == null) return "0";
+            // Digit groups split by (non-breaking) spaces: "1 234 567".
+            String text = value.replaceAll("(?<=[0-9])[\\s\\u00a0\\u202f](?=[0-9]{3}(?![0-9]))", "");
             java.util.regex.Matcher matcher = java.util.regex.Pattern
-                    .compile("([0-9]+(?:[.,][0-9]+)?)\\s*([kmb]?)",
-                            java.util.regex.Pattern.CASE_INSENSITIVE)
-                    .matcher(value.replace(",", ""));
+                    .compile("([0-9][0-9.,]*)\\s*([^\\s0-9]*)").matcher(text);
             if (!matcher.find()) return "0";
+            String number = matcher.group(1).replaceAll("[.,]$", "");
+            String suffix = matcher.group(2).toLowerCase(Locale.US).replace(".", "");
+            double multiplier = countMultiplier(suffix);
+            // "1,2" / "1.2" with a suffix (or one or two decimals) is a fraction; otherwise the marks
+            // are thousands separators ("1,234,567", "1.234.567").
+            if (number.matches("[0-9]+[.,][0-9]{1,2}") && (multiplier > 1 || !number.matches("[0-9]+[.,][0-9]{3}"))) {
+                number = number.replace(',', '.');
+            } else {
+                number = number.replaceAll("[.,]", "");
+            }
             try {
-                double count = Double.parseDouble(matcher.group(1));
-                String suffix = matcher.group(2).toLowerCase(Locale.US);
-                if ("k".equals(suffix)) count *= 1_000d;
-                else if ("m".equals(suffix)) count *= 1_000_000d;
-                else if ("b".equals(suffix)) count *= 1_000_000_000d;
-                return Long.toString(Math.round(count));
+                return Long.toString(Math.round(Double.parseDouble(number) * multiplier));
             } catch (NumberFormatException ignored) {
                 return "0";
             }
+        }
+
+        /** Thousand / million / billion as YouTube abbreviates them in common languages; 1 otherwise. */
+        private static double countMultiplier(String suffix) {
+            if (suffix.isEmpty()) return 1d;
+            if (suffix.equals("k") || suffix.equals("tys") || suffix.equals("tsd") || suffix.equals("mil")
+                    || suffix.equals("тыс") || suffix.equals("tis") || suffix.equals("ezer")
+                    || suffix.equals("rb") || suffix.equals("n")) {
+                return 1_000d;
+            }
+            if (suffix.equals("m") || suffix.equals("mln") || suffix.equals("mio") || suffix.equals("mi")
+                    || suffix.equals("млн") || suffix.equals("tr") || suffix.equals("jt")) {
+                return 1_000_000d;
+            }
+            if (suffix.equals("b") || suffix.equals("mld") || suffix.equals("mrd") || suffix.equals("bn")
+                    || suffix.equals("млрд") || suffix.equals("md")) {
+                return 1_000_000_000d;
+            }
+            return 1d;
         }
 
         private static long viewCount(String value) {

@@ -225,6 +225,13 @@ class ChannelRoutesTest {
         assertEquals("2430000", ChannelEndpoint.numericCount("2.43M subscribers"));
         assertEquals("2430000", ChannelEndpoint.numericCount("2,43 mln subskrybentów"));
         assertEquals("12000", ChannelEndpoint.numericCount("12 tys. subskrybentów"));
+        assertEquals("106000", InnertubeEndpoint.numericCount("106 tys. wyświetleń"));
+        assertEquals("2200000", InnertubeEndpoint.numericCount("2,2 mln wyświetleń"));
+        assertEquals("1200000", InnertubeEndpoint.numericCount("1.2M views"));
+        assertEquals("1234567", InnertubeEndpoint.numericCount("1,234,567 views"));
+        assertEquals("1234567", InnertubeEndpoint.numericCount("1 234 567 vues"));
+        assertEquals("3400000", InnertubeEndpoint.numericCount("3,4 Mio. Aufrufe"));
+        assertEquals("950", InnertubeEndpoint.numericCount("950 views"));
         assertEquals("1500", ChannelEndpoint.numericCount("1,5 tys."));
         assertEquals("1200000000", ChannelEndpoint.numericCount("1,2 mld wyświetleń"));
         assertEquals("1234567", ChannelEndpoint.numericCount("1 234 567 wyświetleń"));
