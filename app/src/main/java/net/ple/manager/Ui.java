@@ -252,6 +252,20 @@ final class Ui {
     }
 
     /** Section header, Holo style: small bold caps label in teal over a thin rule; starts a new section. */
+    /** {@code text} followed by a small white-on-teal "OFFICIAL" badge (the PLE Official repository). */
+    static CharSequence withOfficialBadge(CharSequence text) {
+        String badge = "\u00A0OFFICIAL\u00A0";
+        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder(text).append("  ");
+        int start = b.length();
+        b.append(badge);
+        int end = b.length();
+        b.setSpan(new android.text.style.BackgroundColorSpan(TEAL), start, end, 0);
+        b.setSpan(new android.text.style.ForegroundColorSpan(0xFFFFFFFF), start, end, 0);
+        b.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), start, end, 0);
+        b.setSpan(new android.text.style.RelativeSizeSpan(0.8f), start, end, 0);
+        return b;
+    }
+
     static TextView header(Context c, CharSequence s) {
         TextView t = new TextView(c);
         t.setText(s.toString().toUpperCase(java.util.Locale.getDefault()));

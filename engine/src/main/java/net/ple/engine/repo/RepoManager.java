@@ -73,6 +73,14 @@ public final class RepoManager {
     private final UpstreamStack upstream;
     private final EngineLogImpl log;
 
+    /** The PLE Official repository: added by default (once; the user may remove it) and marked official in the UI. */
+    public static final String OFFICIAL_URL = "https://raw.githubusercontent.com/Basket5125/ple-official/main/";
+    public static final String OFFICIAL_LABEL = "PLE Official";
+
+    public static boolean isOfficial(String url) {
+        return url != null && OFFICIAL_URL.equalsIgnoreCase(url.endsWith("/") ? url : url + "/");
+    }
+
     public RepoManager(File root, UpstreamStack upstream, EngineLogImpl log) throws IOException {
         this.cacheDir = new File(root, "repocache");
         if (!cacheDir.isDirectory() && !cacheDir.mkdirs()) {
@@ -82,6 +90,16 @@ public final class RepoManager {
         this.status = new StringMapFile(new File(root, "repostatus.json"));
         this.upstream = upstream;
         this.log = log;
+        // The official repository is added once per installation; after that, removing it is respected.
+        File seeded = new File(root, "repos.defaults");
+        if (!seeded.exists()) {
+            if (repos.get(OFFICIAL_URL) == null) {
+                repos.put(OFFICIAL_URL, OFFICIAL_LABEL);
+            }
+            if (!seeded.createNewFile()) {
+                throw new IOException("Cannot create " + seeded);
+            }
+        }
     }
 
     /** Normalises a repository base URL: http(s) only, trailing slash, no query or fragment. */
@@ -128,6 +146,7 @@ public final class RepoManager {
             r.url = e.getKey();
             r.label = e.getValue();
             r.insecureTransport = r.url.toLowerCase(Locale.US).startsWith("http://");
+            r.official = isOfficial(r.url);
             String st = status.get(r.url);
             if (st != null) {
                 // "<lastRefreshMillis>\t<packageCount>\t<signature>\t<signatureLabel>\t<lastError>"

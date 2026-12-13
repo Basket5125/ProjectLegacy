@@ -1140,6 +1140,7 @@ public final class Engine {
         if (src != null) {
             t.repoUrl = src.repoUrl;
             t.repoName = src.repoName;
+            t.repoOfficial = RepoManager.isOfficial(src.repoUrl);
             t.size = src.entry.size();
             File icon = repoManager().iconFile(src.entry);
             t.iconPath = icon != null ? icon.getAbsolutePath() : null;

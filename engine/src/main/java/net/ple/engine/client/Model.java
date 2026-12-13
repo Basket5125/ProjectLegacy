@@ -180,6 +180,8 @@ public final class Model {
         public String lastError;
         /** Plain HTTP: content is still protected by the signed index and SHA-256, but the UI warns. */
         public boolean insecureTransport;
+        /** The PLE Official repository (shown with an OFFICIAL badge). */
+        public boolean official;
         /** Signature of the cached index: {@code TRUSTED}, {@code UNKNOWN_KEY}, {@code UNSIGNED}, or null. */
         public String signature;
         public String signatureLabel;
@@ -197,6 +199,8 @@ public final class Model {
         public String repoUrl;
         /** Display name of that repository (its index name), for grouping. */
         public String repoName;
+        /** It comes from the PLE Official repository. */
+        public boolean repoOfficial;
         /** Absolute path of the cached, SHA-256-checked icon PNG, or null. */
         public String iconPath;
         public long size;

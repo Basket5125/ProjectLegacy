@@ -99,8 +99,9 @@ public final class BrowseActivity extends BaseActivity {
                     repoList.addView(Ui.text(BrowseActivity.this, getString(R.string.browse_no_repos)));
                 }
                 for (final Model.RepoInfo r : repos) {
-                    StringBuilder sb = new StringBuilder();
-                    sb.append(r.label).append('\n').append(r.url);
+                    android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(
+                            r.official ? Ui.withOfficialBadge(r.label) : r.label);
+                    sb.append('\n').append(r.url);
                     if (r.lastRefreshMillis > 0) {
                         sb.append('\n').append(getString(R.string.browse_repo_state, r.packageCount,
                                 DateFormat.getDateFormat(BrowseActivity.this).format(new Date(r.lastRefreshMillis)),
@@ -197,6 +198,7 @@ public final class BrowseActivity extends BaseActivity {
                     results.addView(Ui.text(BrowseActivity.this, getString(R.string.browse_nothing)));
                 }
                 // Not installed: one section per repository (by index name); then what is already installed.
+                java.util.Set<String> officialRepos = new java.util.HashSet<String>();
                 java.util.Map<String, List<Model.AvailableTweak>> byRepo =
                         new java.util.TreeMap<String, List<Model.AvailableTweak>>(String.CASE_INSENSITIVE_ORDER);
                 List<Model.AvailableTweak> installed = new java.util.ArrayList<Model.AvailableTweak>();
@@ -208,13 +210,20 @@ public final class BrowseActivity extends BaseActivity {
                         continue;
                     }
                     String repo = t.repoName != null ? t.repoName : t.repoUrl != null ? t.repoUrl : "?";
+                    if (t.repoOfficial) {
+                        officialRepos.add(repo);
+                    }
                     if (!byRepo.containsKey(repo)) {
                         byRepo.put(repo, new java.util.ArrayList<Model.AvailableTweak>());
                     }
                     byRepo.get(repo).add(t);
                 }
                 for (java.util.Map.Entry<String, List<Model.AvailableTweak>> e : byRepo.entrySet()) {
-                    results.addView(Ui.header(BrowseActivity.this, e.getKey()));
+                    android.widget.TextView header = Ui.header(BrowseActivity.this, e.getKey());
+                    if (officialRepos.contains(e.getKey())) {
+                        header.setText(Ui.withOfficialBadge(header.getText()));
+                    }
+                    results.addView(header);
                     for (Model.AvailableTweak t : e.getValue()) {
                         results.addView(row(t));
                     }
