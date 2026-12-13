@@ -1,83 +1,72 @@
-# PROJECT:Legacy (PLE)
+<div align="center">
 
-A network tweak manager for Android 2.3–5.1. A tweak brings an **original, unmodified** old app back to life
-after its servers have shut down: PLE intercepts the app's traffic, and the tweak's handler translates each
-request into calls to today's API and answers in the format the old app expects.
+<img src="app/src/main/res/drawable-xxhdpi/ic_launcher.png" width="96" alt="PLE icon">
 
-PLE **never modifies or redistributes** app APKs. Tweaks contain only traffic-translation logic.
+# PROJECT:Legacy
 
-> Status: **Phase 4 — repositories and updates** complete (install with dependencies, update, cascade uninstall verified on the S4). Phase 3 — manager UI complete. Phase 2 (interception engine) verified end-to-end on emulators
-> (Android 2.3, 4.1, 4.4, 5.1) and a rooted Galaxy S4; Phase 3 verified by hand on the S4 (open a `.ple`, install,
-> enable, old app answered, disable, uninstall — system restored). Next: Phase 5 (VPN mode without root).
+**Old Android apps, working again.**
 
-## Supported systems
+Android 2.3 – 5.1 · root or VPN mode · ARMv6, ARMv7, x86
 
-| | |
+[**Download**](https://github.com/Basket5125/ProjectLegacy/releases/latest) ·
+[Wiki](docs/wiki/README.md) ·
+[Write a tweak](docs/wiki/writing-tweaks/README.md) ·
+[Official tweaks](https://github.com/Basket5125/ple-official)
+
+<img src="docs/images/main.png" width="250" alt="Tweak list">&nbsp;
+<img src="docs/images/browse.png" width="250" alt="Browse tweaks">&nbsp;
+<img src="docs/images/details.png" width="250" alt="Tweak details">
+
+</div>
+
+## What it does
+
+Many old apps stopped working because their servers shut down. PLE runs a small server on the phone. A
+**tweak** tells it how to answer one app: it takes the app's old request, calls today's service, and replies in
+the old format.
+
+- **The apps stay original.** PLE never modifies or redistributes APKs.
+- **Only declared hosts.** A tweak intercepts only the servers listed in its manifest.
+- **Modern TLS on old phones.** TLS 1.2 and 1.3 to current servers, even on Android 2.3.
+- **Signed repositories.** Install and update tweaks inside the app. *PLE Official* is built in.
+- **No telemetry.** The only automatic requests are repository refreshes and the new-version check on GitHub.
+
+## Tweaks in PLE Official
+
+| App | Tweak |
 |---|---|
-| Minimum | Android 2.3 (API 9) |
-| Target / officially supported maximum | Android 5.1 (API 22) |
-| 6.0+ | may work, not guaranteed |
+| YouTube 4.x – 5.x and 10.x – 12.x | YouTube (GData) Revival |
+| Instagram 6.x | Instagram Revival |
+| Pinterest | Pinterest Revival |
+| WhatsApp 2.11 | WhatsApp 2.11 Revival |
+| Google News & Weather | Google News & Weather |
+| AccuWeather, Samsung weather widget | AccuWeather Revival |
+| Allegro | Allegro Revival |
+| Google Maps 7.x | Kill switch bypass |
+| Any app with old HTTPS (root) | TLSFix |
 
-Rationale: [ADR-0001](docs/adr/0001-supported-android-versions.md).
+Docs for each tweak: [ple-official](https://github.com/Basket5125/ple-official/tree/main/docs).
 
-## Modules
+## Quick start
 
-| Module | Role |
-|---|---|
-| `app` | manager (UI) |
-| `engine` | Android side of the interception engine: service (`:engine` process), capabilities, tweak loading |
-| `engine-core` | platform-independent engine parts: TLS/HTTP server, router, upstream client, DNS |
-| `sdk` | public API for tweak authors |
-| `format` | `.ple` package format: manifest, signatures, dependency resolver |
-| `pki` | on-device CA and leaf certificates |
-| `root` | `su` helper: hosts file, iptables, system CA store |
-| `tools/ple-cli` | desktop tool for building and signing packages |
-| `third-party/bouncycastle` | BouncyCastle 1.87 relocated to `ple.bc` (ADR-0006) |
-| `tweaks/hello-legacy` | example tweak |
-| `testapps/oldclient` | "old app" used by end-to-end tests |
+1. Download `PLE-x.y.z.apk` from [Releases](https://github.com/Basket5125/ProjectLegacy/releases/latest) and install it.
+2. Open PLE and follow the setup (about one minute).
+3. Open **Browse**, pick a tweak, tap **Install**, then turn it on.
+4. Open the old app.
 
-Architecture decisions: [docs/adr/](docs/adr/README.md). Dependencies: [docs/dependencies.md](docs/dependencies.md).
-Package format: [docs/format/ple-format-spec.md](docs/format/ple-format-spec.md). Author tool: [docs/ple-cli.md](docs/ple-cli.md).
+Step by step: [Install and use PLE](docs/wiki/using-ple/install.md).
+Before you remove PLE: [Safe uninstall](docs/wiki/using-ple/uninstall.md).
 
-## Risks for users — read before use
+## Safety in short
 
-**1. PLE installs its own certificate authority (CA) on the phone.**
-That is how it can impersonate the old apps' servers. The side effect: anyone who obtained this CA's private
-key could eavesdrop on the phone's encrypted connections. Therefore:
-- the CA is generated **on your phone** and is unique — there is no key shared between users;
-- the CA private key never leaves the phone and is never exported;
-- **only** hosts declared by enabled tweaks are intercepted.
+PLE adds its own certificate authority (CA) to the phone, so it can answer for the old servers. The CA is made on
+your phone, and its key never leaves it. PLE intercepts only the hosts of enabled tweaks. A tweak sees the
+traffic of the app it revives, so install tweaks only from repositories you trust.
+More: [Safety](docs/wiki/using-ple/safety.md).
 
-**2. A tweak is code that sees the intercepted apps' traffic.**
-A malicious tweak could read what the old app sends (e.g. logins). Install tweaks only from repositories you
-trust. Unsigned packages require developer mode and an explicit confirmation.
+## For developers
 
-**3. Root mode changes system files.**
-With root, PLE edits `/system/etc/hosts`, iptables rules and the system CA store. It always makes a backup and
-restores the original state when the last tweak is disabled. **Before uninstalling PLE, use the "Clean up
-system" button** — Android does not notify an app that it is being uninstalled, so otherwise the changes may stay.
-
-**4. Old systems are vulnerable.**
-Android 2.3–5.1 receives no security updates. PLE uses modern TLS for its own connections to current servers,
-but it does not patch the system. Do not use such a phone for banking.
-
-**5. Remote mode.**
-Some tweaks may route requests through their author's server. The manager always shows which tweak does this and
-through which server.
-
-PLE sends no telemetry.
-
-## Building
-
-Requirements: JDK 17 (Gradle selects it itself, regardless of `JAVA_HOME`), Android SDK with
-`platforms;android-34` and `build-tools;36.0.0`. Versions: [ADR-0002](docs/adr/0002-toolchain.md).
-
-```sh
-echo "sdk.dir=$HOME/Library/Android/sdk" > local.properties   # once: path to the SDK
-./gradlew build                 # debug + release (R8), lint, JVM tests, animal-sniffer
-scripts/ci.sh                   # same as CI + DEX budget + v1 signature check
-scripts/emu-smoke.sh ple10 app/build/outputs/apk/debug/app-debug.apk   # emulator smoke test
-scripts/e2e.sh ple10            # end-to-end interception test on an emulator (ADR-0012)
-```
-
-APKs: `app/build/outputs/apk/{debug,release}/`. Release builds are currently signed with the debug key.
+- [Write your first tweak](docs/wiki/writing-tweaks/README.md): Windows, macOS and Linux, from zero.
+- [Write a tweak with an AI agent](docs/wiki/ai-agent/README.md): a ready prompt for Claude Code or Codex.
+- [Build PLE from source](docs/wiki/development/building.md) · [Architecture decisions](docs/adr/README.md) ·
+  [`.ple` format](docs/format/ple-format-spec.md) · [`ple` tool](docs/ple-cli.md)
