@@ -1,0 +1,2 @@
+PLE placeholder. Never loaded. Its presence lets Android 2.x install the APK on ARMv6 (armeabi) devices,
+which otherwise reject an APK whose native libraries are all for other ABIs.

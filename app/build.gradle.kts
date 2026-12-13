@@ -16,7 +16,8 @@ android {
         ndk {
             // Conscrypt ships 32- and 64-bit libraries. Devices up to Android 5.1 run 32-bit apps fine
             // (a 64-bit device falls back to 32-bit when the APK has no 64-bit libs), so keep only these.
-            abiFilters += listOf("armeabi-v7a", "x86")
+            // "armeabi" holds only a placeholder file so ARMv6 devices can install the APK (ADR-0004).
+            abiFilters += listOf("armeabi", "armeabi-v7a", "x86")
         }
     }
 
