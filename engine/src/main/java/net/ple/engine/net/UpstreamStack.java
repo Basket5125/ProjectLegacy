@@ -69,7 +69,8 @@ public final class UpstreamStack {
         if (unavailableReason != null) {
             throw new IOException(unavailableReason);
         }
-        X509TrustManager trust = CaBundle.loadBundled().trustManager();
+        CaBundle bundle = CaBundle.loadBundled();
+        X509TrustManager trust = new BundledChainTrust(bundle.trustManager(), bundle.encoded(), log);
         javax.net.ssl.SSLSocketFactory tls = chooseTls(trust);
         if (tls == null) {
             throw new IOException(unavailableReason);

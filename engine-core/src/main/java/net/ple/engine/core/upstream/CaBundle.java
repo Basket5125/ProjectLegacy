@@ -34,11 +34,21 @@ public final class CaBundle {
     private static final String END = "-----END CERTIFICATE-----";
 
     private final List<X509Certificate> certificates;
+    private final List<byte[]> der;
     private final int skipped;
 
-    private CaBundle(List<X509Certificate> certificates, int skipped) {
+    private CaBundle(List<X509Certificate> certificates, List<byte[]> der, int skipped) {
         this.certificates = certificates;
+        this.der = der;
         this.skipped = skipped;
+    }
+
+    /**
+     * Every certificate of the file as DER, including the ones the platform could not parse, for validators that
+     * do not depend on the platform's X.509 code.
+     */
+    public List<byte[]> encoded() {
+        return der;
     }
 
     /** Loads the bundled list from the classpath. */
@@ -64,6 +74,7 @@ public final class CaBundle {
             throw new IOException("X.509 CertificateFactory unavailable: " + e);
         }
         List<X509Certificate> out = new ArrayList<X509Certificate>();
+        List<byte[]> blobs = new ArrayList<byte[]>();
         int skipped = 0;
         int from = 0;
         while (true) {
@@ -79,6 +90,7 @@ public final class CaBundle {
             from = e + END.length();
             try {
                 byte[] der = Base64Strict.decode(body);
+                blobs.add(der);
                 out.add((X509Certificate) cf.generateCertificate(new ByteArrayInputStream(der)));
             } catch (IllegalArgumentException ex) {
                 skipped++;
@@ -89,7 +101,7 @@ public final class CaBundle {
         if (out.isEmpty()) {
             throw new IOException("CA bundle contains no usable certificates (skipped " + skipped + ")");
         }
-        return new CaBundle(Collections.unmodifiableList(out), skipped);
+        return new CaBundle(Collections.unmodifiableList(out), Collections.unmodifiableList(blobs), skipped);
     }
 
     public List<X509Certificate> certificates() {
