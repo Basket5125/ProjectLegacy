@@ -90,6 +90,7 @@ public final class Iptables {
         if (!created.isSuccess() && !isAlreadyExists(created)) {
             throw failed("create chain", created);
         }
+        forget(CHAIN);
         shell.runChecked(cmd("-F " + CHAIN), TIMEOUT);
         int jumps = countJumps(shell.runChecked(cmd("-L OUTPUT -n"), TIMEOUT).stdout());
         if (jumps == 0) {
@@ -112,13 +113,17 @@ public final class Iptables {
         for (String ip : sorted) {
             checkPoolAddress(ip);
         }
-        shell.runChecked(cmd("-F " + CHAIN), TIMEOUT);
+        List<String> rules = new ArrayList<String>();
         for (String ip : sorted) {
-            shell.runChecked(cmd(dnatRule(ip, 443, tlsPort)), TIMEOUT);
-            shell.runChecked(cmd(dnatRule(ip, 80, httpPort)), TIMEOUT);
+            rules.add(dnatRule(ip, 443, tlsPort));
+            rules.add(dnatRule(ip, 80, httpPort));
             // XMPP-style clients (WhatsApp 2.x) try 5222 before 443; the listener on tlsPort tells raw streams apart.
-            shell.runChecked(cmd(dnatRule(ip, XMPP_PORT, tlsPort)), TIMEOUT);
+            rules.add(dnatRule(ip, XMPP_PORT, tlsPort));
         }
+        if (rules.equals(lastApplied.get(CHAIN)) && isSynced(sorted, tlsPort, httpPort)) {
+            return; // unchanged and still in place
+        }
+        replaceChain(shell, binary, CHAIN, rules);
         if (!isSynced(sorted, tlsPort, httpPort)) {
             throw new RootShellException(RootShellException.Kind.COMMAND_FAILED,
                     "iptables rules not visible after sync for " + sorted);
@@ -141,37 +146,144 @@ public final class Iptables {
         for (String ip : sorted) {
             checkPoolAddress(ip);
         }
-        shell.runChecked(cmd("-F " + CHAIN), TIMEOUT);
+        // Rules grouped by address: each address's rules only depend on each other (owner rules before its
+        // passthrough rules), so a change touches only the groups that differ.
+        Map<String, List<String>> groups = new java.util.LinkedHashMap<String, List<String>>();
         for (String ip : sorted) {
+            List<String> rules = new ArrayList<String>();
+            groups.put(ip, rules);
             Set<Integer> uids = scopes == null ? null : scopes.get(ip);
             if (uids == null) {
-                shell.runChecked(cmd(dnatRule(ip, 443, tlsPort)), TIMEOUT);
-                shell.runChecked(cmd(dnatRule(ip, 80, httpPort)), TIMEOUT);
-                shell.runChecked(cmd(dnatRule(ip, XMPP_PORT, tlsPort)), TIMEOUT);
+                rules.add(dnatRule(ip, 443, tlsPort));
+                rules.add(dnatRule(ip, 80, httpPort));
+                rules.add(dnatRule(ip, XMPP_PORT, tlsPort));
                 continue;
             }
             for (Integer uid : new java.util.TreeSet<Integer>(uids)) {
                 checkUid(uid.intValue());
-                shell.runChecked(cmd(ownerDnatRule(ip, 443, uid.intValue(), tlsPort)), TIMEOUT);
-                shell.runChecked(cmd(ownerDnatRule(ip, 80, uid.intValue(), httpPort)), TIMEOUT);
-                shell.runChecked(cmd(ownerDnatRule(ip, XMPP_PORT, uid.intValue(), tlsPort)), TIMEOUT);
+                rules.add(ownerDnatRule(ip, 443, uid.intValue(), tlsPort));
+                rules.add(ownerDnatRule(ip, 80, uid.intValue(), httpPort));
+                rules.add(ownerDnatRule(ip, XMPP_PORT, uid.intValue(), tlsPort));
             }
-            shell.runChecked(cmd(dnatRule(ip, 443, passTlsPort)), TIMEOUT);
-            shell.runChecked(cmd(dnatRule(ip, 80, passHttpPort)), TIMEOUT);
+            rules.add(dnatRule(ip, 443, passTlsPort));
+            rules.add(dnatRule(ip, 80, passHttpPort));
+        }
+        boolean unchanged = groups.equals(lastGroups.get(CHAIN));
+        if (!unchanged) {
+            applyGroups(groups);
         }
         CommandResult chain = shell.run(cmd("-L " + CHAIN + " -n"), TIMEOUT);
         boolean ok = chain.isSuccess();
+        Set<String> dnats = ok ? dnats(chain.stdout()) : java.util.Collections.<String>emptySet();
         for (int i = 0; ok && i < sorted.size(); i++) {
             String ip = sorted.get(i);
             boolean scoped = scopes != null && scopes.get(ip) != null;
             int tls = scoped ? passTlsPort : tlsPort;
             int http = scoped ? passHttpPort : httpPort;
-            ok = hasDnat(chain.stdout(), ip, 443, tls) && hasDnat(chain.stdout(), ip, 80, http);
+            ok = dnats.contains(dnatKey(ip, 443, tls)) && dnats.contains(dnatKey(ip, 80, http));
+        }
+        if (!ok && lastGroups.get(CHAIN) != null) {
+            // The chain was changed behind our back (or a partial update went wrong): write it all again.
+            lastGroups.remove(CHAIN);
+            lastApplied.remove(CHAIN);
+            syncHosts(addresses, tlsPort, httpPort, scopes, passTlsPort, passHttpPort);
+            return;
         }
         if (!ok) {
             throw new RootShellException(RootShellException.Kind.COMMAND_FAILED,
                     "iptables rules not visible after sync for " + sorted);
         }
+    }
+
+    /**
+     * Rules last written to each chain by this process. A sync with the same rules only checks they are still there:
+     * rewriting a few hundred rules costs seconds on an old phone.
+     */
+    private static final Map<String, List<String>> lastApplied =
+            java.util.Collections.synchronizedMap(new java.util.HashMap<String, List<String>>());
+
+    /**
+     * Flushes {@code chain} and appends {@code rules} (iptables arguments after {@code -t nat}) in one root shell
+     * command: one round trip instead of one per rule. Stops at the first failing rule.
+     */
+    static void replaceChain(RootShell shell, String binary, String chain, List<String> rules)
+            throws RootShellException {
+        lastApplied.remove(chain);
+        lastGroups.remove(chain);
+        // A subshell: "exit" must end only this script, not the long-lived root shell.
+        StringBuilder script = new StringBuilder("(\n");
+        script.append(binary).append(" -t nat -F ").append(chain).append(" || exit 7");
+        for (String rule : rules) {
+            script.append('\n').append(binary).append(" -t nat ").append(rule).append(" || exit 7");
+        }
+        script.append("\n)");
+        shell.runChecked(script.toString(), TIMEOUT + rules.size() * 200L);
+        lastApplied.put(chain, new ArrayList<String>(rules));
+    }
+
+    /** Address groups last written to each chain by {@link #applyGroups} (null: unknown, rewrite all). */
+    private static final Map<String, Map<String, List<String>>> lastGroups =
+            java.util.Collections.synchronizedMap(new java.util.HashMap<String, Map<String, List<String>>>());
+
+    /**
+     * Brings {@link #CHAIN} to {@code groups}: when the previous groups are known, deletes the rules of groups that
+     * changed or went away and appends the new ones, all in one root command; otherwise rewrites the chain.
+     */
+    private void applyGroups(Map<String, List<String>> groups) throws RootShellException {
+        Map<String, List<String>> prev = lastGroups.remove(CHAIN);
+        List<String> all = new ArrayList<String>();
+        for (List<String> g : groups.values()) {
+            all.addAll(g);
+        }
+        if (prev == null) {
+            replaceChain(shell, binary, CHAIN, all);
+            lastGroups.put(CHAIN, copy(groups));
+            return;
+        }
+        StringBuilder script = new StringBuilder("(");
+        for (Map.Entry<String, List<String>> e : prev.entrySet()) {
+            if (!e.getValue().equals(groups.get(e.getKey()))) {
+                for (String rule : e.getValue()) {
+                    script.append('\n').append(binary).append(" -t nat -D").append(rule.substring(2))
+                            .append(" || exit 7");
+                }
+            }
+        }
+        for (Map.Entry<String, List<String>> e : groups.entrySet()) {
+            if (!e.getValue().equals(prev.get(e.getKey()))) {
+                for (String rule : e.getValue()) {
+                    script.append('\n').append(binary).append(" -t nat ").append(rule).append(" || exit 7");
+                }
+            }
+        }
+        lastApplied.remove(CHAIN);
+        CommandResult r = shell.run(script.append("\n)").toString(), TIMEOUT);
+        if (!r.isSuccess()) {
+            // Out of step with the kernel's chain: rewrite it from scratch.
+            replaceChain(shell, binary, CHAIN, all);
+        } else {
+            lastApplied.put(CHAIN, all);
+        }
+        lastGroups.put(CHAIN, copy(groups));
+    }
+
+    private static Map<String, List<String>> copy(Map<String, List<String>> groups) {
+        Map<String, List<String>> out = new java.util.LinkedHashMap<String, List<String>>();
+        for (Map.Entry<String, List<String>> e : groups.entrySet()) {
+            out.put(e.getKey(), new ArrayList<String>(e.getValue()));
+        }
+        return out;
+    }
+
+    /** True if {@code rules} are what this process last wrote to {@code chain}. */
+    static boolean isLastApplied(String chain, List<String> rules) {
+        return rules.equals(lastApplied.get(chain));
+    }
+
+    /** Forgets what was written to {@code chain} (after a teardown), so the next sync writes it again. */
+    static void forget(String chain) {
+        lastApplied.remove(chain);
+        lastGroups.remove(chain);
     }
 
     static String ownerDnatRule(String ip, int port, int uid, int toPort) {
@@ -191,8 +303,9 @@ public final class Iptables {
         if (!chain.isSuccess()) {
             return false;
         }
+        Set<String> dnats = dnats(chain.stdout());
         for (String ip : addresses) {
-            if (!hasDnat(chain.stdout(), ip, 443, tlsPort) || !hasDnat(chain.stdout(), ip, 80, httpPort)) {
+            if (!dnats.contains(dnatKey(ip, 443, tlsPort)) || !dnats.contains(dnatKey(ip, 80, httpPort))) {
                 return false;
             }
         }
@@ -219,6 +332,7 @@ public final class Iptables {
                 break; // no (more) jumps
             }
         }
+        forget(CHAIN);
         CommandResult flushed = shell.run(cmd("-F " + CHAIN), TIMEOUT);
         if (flushed.isSuccess()) {
             CommandResult deleted = shell.run(cmd("-X " + CHAIN), TIMEOUT);
@@ -310,6 +424,43 @@ public final class Iptables {
 
     private static boolean isAlreadyExists(CommandResult r) {
         return r.stderrText().toLowerCase(Locale.US).contains("already exists");
+    }
+
+    /**
+     * The DNAT rules of an {@code -L PLE_OUTPUT -n} listing as {@link #dnatKey} strings, parsed once: checking each
+     * address against the whole listing took seconds on an old phone with a few hundred rules.
+     */
+    static Set<String> dnats(List<String> listing) {
+        Set<String> out = new java.util.HashSet<String>();
+        for (String line : listing) {
+            String[] t = tokens(line);
+            if (t.length < 2 || !t[0].equals("DNAT")) {
+                continue;
+            }
+            String dpt = null;
+            String to = null;
+            List<String> dests = new ArrayList<String>();
+            for (String tok : t) {
+                if (tok.startsWith("dpt:")) {
+                    dpt = tok.substring(4);
+                } else if (tok.startsWith("to:")) {
+                    to = tok.substring(3);
+                } else if (tok.startsWith("127.80.")) {
+                    dests.add(tok.endsWith("/32") ? tok.substring(0, tok.length() - 3) : tok);
+                }
+            }
+            if (dpt == null || to == null) {
+                continue;
+            }
+            for (String d : dests) {
+                out.add(d + "|" + dpt + "|" + to);
+            }
+        }
+        return out;
+    }
+
+    static String dnatKey(String ip, int port, int toPort) {
+        return ip + "|" + port + "|" + ip + ":" + toPort;
     }
 
     private static String[] tokens(String line) {

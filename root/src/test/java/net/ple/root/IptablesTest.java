@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -19,6 +20,12 @@ class IptablesTest {
     void emulatorKernelsWithoutNatAreDetected(String avd) throws Exception {
         // Captured 2026-11-29: none of the x86 emulator kernels (API 10/16/19/22) has the nat table.
         assertEquals(Iptables.Support.NO_NAT, Iptables.classify(Captures.result(avd + "-nat-L-OUTPUT")));
+    }
+
+    @BeforeEach
+    void forgetEarlierSyncs() {
+        Iptables.forget(Iptables.CHAIN);
+        Iptables.forget(TlsFixIptables.CHAIN);
     }
 
     @Test
@@ -82,6 +89,45 @@ class IptablesTest {
     }
 
     @Test
+    void anUnchangedSyncOnlyChecksTheChain() throws Exception {
+        ScriptedShell shell = new ScriptedShell().on("-L PLE_OUTPUT -n", 0,
+                "Chain PLE_OUTPUT (1 references)",
+                "DNAT tcp -- 0.0.0.0/0 127.80.0.1 tcp dpt:443 to:127.80.0.1:18443",
+                "DNAT tcp -- 0.0.0.0/0 127.80.0.1 tcp dpt:80 to:127.80.0.1:18080");
+        Iptables ipt = new Iptables(shell, "iptables");
+        ipt.syncHosts(Arrays.asList("127.80.0.1"), 18443, 18080);
+        shell.ran.clear();
+        ipt.syncHosts(Arrays.asList("127.80.0.1"), 18443, 18080);
+        assertEquals(Collections.singletonList("iptables -t nat -L PLE_OUTPUT -n"), shell.ran);
+    }
+
+    @Test
+    void aChangedScopeRewritesOnlyThatAddress() throws Exception {
+        ScriptedShell shell = new ScriptedShell().on("-L PLE_OUTPUT -n", 0,
+                "Chain PLE_OUTPUT (1 references)",
+                "DNAT tcp -- 0.0.0.0/0 127.80.0.1 tcp dpt:443 to:127.80.0.1:18445",
+                "DNAT tcp -- 0.0.0.0/0 127.80.0.1 tcp dpt:80 to:127.80.0.1:18081",
+                "DNAT tcp -- 0.0.0.0/0 127.80.0.2 tcp dpt:443 to:127.80.0.2:18445",
+                "DNAT tcp -- 0.0.0.0/0 127.80.0.2 tcp dpt:80 to:127.80.0.2:18081");
+        Iptables ipt = new Iptables(shell, "iptables");
+        java.util.Map<String, java.util.Set<Integer>> scopes = new java.util.HashMap<>();
+        scopes.put("127.80.0.1", Collections.singleton(10050));
+        scopes.put("127.80.0.2", Collections.singleton(10060));
+        ipt.syncHosts(Arrays.asList("127.80.0.1", "127.80.0.2"), 18443, 18080, scopes, 18445, 18081);
+        shell.ran.clear();
+        scopes.put("127.80.0.2", new java.util.HashSet<>(Arrays.asList(10060, 10070)));
+        ipt.syncHosts(Arrays.asList("127.80.0.1", "127.80.0.2"), 18443, 18080, scopes, 18445, 18081);
+        assertFalse(shell.ran.contains("iptables -t nat -F PLE_OUTPUT"));
+        for (String c : shell.ran) {
+            assertFalse(c.contains("127.80.0.1/32"), c);
+        }
+        assertTrue(shell.ran.contains("iptables -t nat -D PLE_OUTPUT -d 127.80.0.2/32 -p tcp --dport 443 -m owner"
+                + " --uid-owner 10060 -j DNAT --to-destination 127.80.0.2:18443"));
+        assertTrue(shell.ran.contains("iptables -t nat -A PLE_OUTPUT -d 127.80.0.2/32 -p tcp --dport 443 -m owner"
+                + " --uid-owner 10070 -j DNAT --to-destination 127.80.0.2:18443"));
+    }
+
+    @Test
     void scopedHostsReachTheEngineOnlyFromTheirUids() throws Exception {
         ScriptedShell shell = new ScriptedShell().on("-L PLE_OUTPUT -n", 0,
                 "Chain PLE_OUTPUT (1 references)",
@@ -134,7 +180,12 @@ class IptablesTest {
 
         @Override
         public CommandResult run(String command, long timeoutMillis) {
-            ran.add(command);
+            // A batched script counts as its single commands.
+            for (String line : command.split("\n")) {
+                if (!line.equals("(") && !line.equals(")")) {
+                    ran.add(line.endsWith(" || exit 7") ? line.substring(0, line.length() - 10) : line);
+                }
+            }
             for (Object[] s : script) {
                 if (command.endsWith((String) s[0])) {
                     return (CommandResult) s[1];

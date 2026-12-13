@@ -53,14 +53,15 @@ public final class TlsFixIptables {
         if (port < 1 || port > 65535) {
             throw new IllegalArgumentException("Bad port " + port);
         }
+        List<String> wanted = rules(port, includedUids, neverUids);
+        if (Iptables.isLastApplied(CHAIN, wanted) && isActive(port)) {
+            return; // unchanged and still in place
+        }
         CommandResult created = shell.run(cmd("-N " + CHAIN), TIMEOUT);
         if (!created.isSuccess() && !created.stderrText().toLowerCase(Locale.US).contains("already exists")) {
             throw failed("create chain", created);
         }
-        shell.runChecked(cmd("-F " + CHAIN), TIMEOUT);
-        for (String rule : rules(port, includedUids, neverUids)) {
-            shell.runChecked(cmd(rule), TIMEOUT);
-        }
+        Iptables.replaceChain(shell, binary, CHAIN, wanted);
         int jumps = countJumps(shell.runChecked(cmd("-L OUTPUT -n"), TIMEOUT).stdout());
         if (jumps == 0) {
             shell.runChecked(cmd("-A OUTPUT -j " + CHAIN), TIMEOUT);
@@ -129,6 +130,7 @@ public final class TlsFixIptables {
 
     /** Removes every jump and the chain; missing pieces are not errors. */
     public void teardown() throws RootShellException {
+        Iptables.forget(CHAIN);
         if (!probe()) {
             return;
         }
