@@ -1649,11 +1649,17 @@ public final class VideoListProto {
         public VideoListProto.ShelfRenderer.Contents getContent() { return mContent; }
         public boolean hasContent() { return mContent != null; }
 
+        // Hand-added: fields given as raw bytes, written after the others (the 10.x/11.x home
+        // shelves: avatar 2, vertical list 5, endpoint 17).
+        private byte[] mRaw;
+        public ShelfRenderer setRaw(byte[] value) { mRaw = value; return this; }
+
         @Override
         public void writeTo(ProtoWriter writer) {
             if (mHeader != null) writer.writeMessage(1, mHeader);
             if (mNavigation != null) writer.writeMessage(3, mNavigation);
             if (mContent != null) writer.writeMessage(5, mContent);
+            if (mRaw != null) writer.writeRawBytes(mRaw);
         }
 
         @Override
@@ -3339,6 +3345,9 @@ public final class VideoListProto {
                         public VideoListProto.Root.ResponseBody.SingleColumnBrowseResultsRenderer.Tabs.TabRenderer.Icon getIconData(int index) { return mIconData.get(index); }
                         public TabRenderer setTabIdentifier(String value) { mTabIdentifier = value == null ? "" : value; return this; }
                         public String getTabIdentifier() { return mTabIdentifier; }
+                        // Hand-added: fields written as they are (10.x tab header = 7).
+                        private byte[] mRaw;
+                        public TabRenderer setRaw(byte[] value) { mRaw = value; return this; }
 
                         @Override
                         public void writeTo(ProtoWriter writer) {
@@ -3348,6 +3357,7 @@ public final class VideoListProto {
                             for (int i = 0; i < mContentsEntry.size(); i++) writer.writeMessage(4, mContentsEntry.get(i));
                             for (int i = 0; i < mIconData.size(); i++) writer.writeMessage(6, mIconData.get(i));
                             if (mTabIdentifier.length() > 0) writer.writeString(11, mTabIdentifier);
+                            if (mRaw != null) writer.writeRawBytes(mRaw);
                         }
 
                         @Override

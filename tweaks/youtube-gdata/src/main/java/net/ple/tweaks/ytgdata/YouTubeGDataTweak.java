@@ -79,6 +79,7 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         {"/feeds/api/videos/*/ratings", new GDataAccountEndpoint("ratings")},
         {"/feeds/api/playlists/*/*", new GDataAccountEndpoint("playlist")},
         {"/feeds/api/users/*/icon", new StubEndpoint()},
+        {"/ple/icon/*", new IconEndpoint()},
     };
 
     /** Paths on www.youtube.com the old apps call; the rest of that host is passed through. */
@@ -110,9 +111,24 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         // does not start. Other www.google.com paths are forwarded to Google by the engine.
         // YouTube 5.x asks an early InnerTube "player" (protobuf) on www.googleapis.com; only that path is handled,
         // every other googleapis.com path goes to Google (other Google apps use the host).
+        // YouTube 10.x (2015) uses the same protobuf InnerTube API as 12.x, but on www.googleapis.com; its player
+        // call carries the video id in the body, 5.x's in the "id" query parameter.
         register(ctx.router(), "www.googleapis.com", new Object[][] {
-            {"/youtubei/v1/player", new PlayerProtoEndpoint()},
+            {"/youtubei/v1/player", new PlayerSwitch(new PlayerProtoEndpoint(), new YoutubeiEndpoint("player"))},
             {"/youtube/v3/*", new DataApiV3Endpoint()},
+            {"/youtubei/v1/browse", new YoutubeiEndpoint("browse")},
+            {"/youtubei/v1/next", new YoutubeiEndpoint("next")},
+            {"/youtubei/v1/search", new YoutubeiEndpoint("search")},
+            {"/youtubei/v1/guide", new YoutubeiEndpoint("guide")},
+            {"/youtubei/v1/navigation/resolve_url", new YoutubeiEndpoint("resolve_url")},
+            {"/youtubei/v1/config", new YoutubeiEndpoint("config")},
+            {"/youtubei/v1/account/accounts_list", new YoutubeiEndpoint("accounts_list")},
+            {"/youtubei/v1/*", new YoutubeiEndpoint("unknown")},
+            {"/youtubei/v1/*/*", new YoutubeiEndpoint("unknown")},
+            // 10.x reads comments from the Google+ API.
+            // The stream id is the URL-encoded watch link; routes match the decoded path.
+            {"/plus/v1whitelisted/streams/http://www.youtube.com/*/activities/filtered", new PlusCommentsEndpoint()},
+            {"/plus/v1whitelisted/activities/*/comments", new PlusCommentsEndpoint()},
         });
         // YouTube 10.x-12.x (2015-2017): the protobuf InnerTube API on youtubei.googleapis.com (ported from the
         // viitube proxy's YoutubeiEndpoint). Other paths of the host go to Google.

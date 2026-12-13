@@ -3458,8 +3458,14 @@ public final class AndroidFullNextProto {
                             public int getShelfCount() { return mShelf.size(); }
                             public AndroidFullNextProto.ShelfRenderer getShelf(int index) { return mShelf.get(index); }
 
+                            // Hand-added: an entry given as raw bytes (its union field and message),
+                            // e.g. the 10.x comments entry point 51901115.
+                            private byte[] mRaw;
+                            public ResultsContents setRaw(byte[] value) { mRaw = value; return this; }
+
                             @Override
                             public void writeTo(ProtoWriter writer) {
+                                if (mRaw != null) writer.writeRawBytes(mRaw);
                                 for (int i = 0; i < mItemSectionRender.size(); i++) writer.writeMessage(50195462, mItemSectionRender.get(i));
                                 for (int i = 0; i < mShelf.size(); i++) writer.writeMessage(51845067, mShelf.get(i));
                             }
@@ -3753,6 +3759,10 @@ public final class AndroidFullNextProto {
                         public AndroidFullNextProto.TextRuns getLongByline() { return mLongByline; }
                         public boolean hasLongByline() { return mLongByline != null; }
 
+                        // Hand-added: 10.x reads the line under the title from field 18, not 16/17.
+                        private AndroidFullNextProto.TextRuns mOwnerByline;
+                        public PlaylistPanelRenderer setOwnerByline(AndroidFullNextProto.TextRuns value) { mOwnerByline = value; return this; }
+
                         @Override
                         public void writeTo(ProtoWriter writer) {
                             if (mTitle.length() > 0) writer.writeString(1, mTitle);
@@ -3764,6 +3774,7 @@ public final class AndroidFullNextProto {
                             if (hasIsInfinite) writer.writeInt32(8, mIsInfinite);
                             if (mShortByline != null) writer.writeMessage(16, mShortByline);
                             if (mLongByline != null) writer.writeMessage(17, mLongByline);
+                            if (mOwnerByline != null) writer.writeMessage(18, mOwnerByline);
                         }
 
                         @Override
