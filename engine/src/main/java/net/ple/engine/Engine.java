@@ -170,6 +170,7 @@ public final class Engine {
             }
         });
         // The capability list is built in ensureRestored(): CaTrustCapability keeps its bookkeeping in the state.
+        scheduleUpdateChecks();
     }
 
     /** True if the failure was caused by I/O (network, DNS, upstream), anywhere in the cause chain. */
@@ -809,6 +810,7 @@ public final class Engine {
             public String run() throws Exception {
                 ensureRestored();
                 List<String> lines = repoManager().refresh(trustStore(), state.developerMode());
+                notifyUpdates();
                 if (lines.isEmpty()) {
                     return "no repositories configured";
                 }
@@ -873,24 +875,71 @@ public final class Engine {
             @Override
             public String run() throws Exception {
                 ensureRestored();
-                Map<String, RepoManager.Source> sources = new HashMap<String, RepoManager.Source>();
-                Resolution res = resolveWithRepos(Request.builder().updateAll().build(), sources);
-                List<Model.AvailableTweak> out = new ArrayList<Model.AvailableTweak>();
-                if (res.isPlan()) {
-                    for (Action a : res.plan().actions()) {
-                        if (a.type() != Action.Type.UPGRADE || a.to() == null) {
-                            continue;
-                        }
-                        RepoManager.Source src = sources.get(key(a.to()));
-                        Model.AvailableTweak t = available(a.to(), src);
-                        t.installedVersion = a.from() != null ? a.from().version().toString() : null;
-                        t.updateAvailable = true;
-                        out.add(t);
-                    }
-                }
-                return ModelJson.write(out);
+                return ModelJson.write(pendingUpdates());
             }
         });
+    }
+
+    private List<Model.AvailableTweak> pendingUpdates() throws Exception {
+        Map<String, RepoManager.Source> sources = new HashMap<String, RepoManager.Source>();
+        Resolution res = resolveWithRepos(Request.builder().updateAll().build(), sources);
+        List<Model.AvailableTweak> out = new ArrayList<Model.AvailableTweak>();
+        if (res.isPlan()) {
+            for (Action a : res.plan().actions()) {
+                if (a.type() != Action.Type.UPGRADE || a.to() == null) {
+                    continue;
+                }
+                RepoManager.Source src = sources.get(key(a.to()));
+                Model.AvailableTweak t = available(a.to(), src);
+                t.installedVersion = a.from() != null ? a.from().version().toString() : null;
+                t.updateAvailable = true;
+                out.add(t);
+            }
+        }
+        return out;
+    }
+
+    /** Shows (or clears) the "updates available" notification from the cached indexes; never throws. */
+    private void notifyUpdates() {
+        try {
+            List<String> names = new ArrayList<String>();
+            for (Model.AvailableTweak t : pendingUpdates()) {
+                names.add(t.name != null ? t.name : t.id);
+            }
+            Notifications.updates(context, names);
+        } catch (Throwable e) {
+            log.warn(SRC, "update check failed: " + e, null);
+        }
+    }
+
+    /** Refreshes the repositories in the background a few minutes after start, then every 12 hours. */
+    private void scheduleUpdateChecks() {
+        java.util.concurrent.ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
+                new ThreadFactory() {
+                    @Override
+                    public Thread newThread(Runnable r) {
+                        Thread t = new Thread(r, "ple-update-check");
+                        t.setDaemon(true);
+                        return t;
+                    }
+                });
+        timer.scheduleAtFixedRate(new Runnable() {
+            @Override
+            public void run() {
+                worker.execute(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            ensureRestored();
+                            repoManager().refresh(trustStore(), state.developerMode());
+                        } catch (Throwable e) {
+                            log.warn(SRC, "background repository refresh failed: " + e, null);
+                        }
+                        notifyUpdates();
+                    }
+                });
+            }
+        }, 3, 12 * 60, java.util.concurrent.TimeUnit.MINUTES);
     }
 
     public void update(final String id, final boolean allowAllTraffic, final Callback cb) {
@@ -901,7 +950,9 @@ public final class Engine {
                 return withConsent(allowAllTraffic, new Op() {
                     @Override
                     public String run() throws Exception {
-                        return executeRepoRequest(Request.builder().update(id).build(), "update " + id);
+                        String done = executeRepoRequest(Request.builder().update(id).build(), "update " + id);
+                        notifyUpdates();
+                        return done;
                     }
                 });
             }
@@ -916,7 +967,9 @@ public final class Engine {
                 return withConsent(allowAllTraffic, new Op() {
                     @Override
                     public String run() throws Exception {
-                        return executeRepoRequest(Request.builder().updateAll().build(), "update all");
+                        String done = executeRepoRequest(Request.builder().updateAll().build(), "update all");
+                        notifyUpdates();
+                        return done;
                     }
                 });
             }

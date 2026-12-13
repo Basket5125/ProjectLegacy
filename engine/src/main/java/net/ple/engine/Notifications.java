@@ -13,6 +13,7 @@ public final class Notifications {
 
     public static final int ONGOING_ID = 1;
     private static final int ALERT_ID = 2;
+    private static final int UPDATES_ID = 3;
 
     private Notifications() {
     }
@@ -76,6 +77,31 @@ public final class Notifications {
         } else {
             service.stopForeground(true);
         }
+    }
+
+    /**
+     * "N update(s) available" with the tweak names; its tap opens the manager's Browse screen. {@code names} empty
+     * removes it.
+     */
+    static void updates(Context context, java.util.List<String> names) {
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (names.isEmpty()) {
+            nm.cancel(UPDATES_ID);
+            return;
+        }
+        StringBuilder text = new StringBuilder();
+        for (String n : names) {
+            text.append(text.length() > 0 ? ", " : "").append(n);
+        }
+        String title = names.size() == 1 ? "1 update available" : names.size() + " updates available";
+        Notification n = build(context, title, text.toString(), false);
+        Intent browse = new Intent().setClassName(context, "net.ple.manager.BrowseActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+        n.contentIntent = PendingIntent.getActivity(context, UPDATES_ID, browse, flags);
+        n.flags |= Notification.FLAG_AUTO_CANCEL;
+        nm.notify(UPDATES_ID, n);
     }
 
     /** Shows a dismissible alert (e.g. watchdog disabled a tweak). */

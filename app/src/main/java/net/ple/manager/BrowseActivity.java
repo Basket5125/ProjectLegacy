@@ -99,17 +99,21 @@ public final class BrowseActivity extends BaseActivity {
                     repoList.addView(Ui.text(BrowseActivity.this, getString(R.string.browse_no_repos)));
                 }
                 for (final Model.RepoInfo r : repos) {
-                    android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(
+                    // One block per repository: name (and badge), address, state, then its Remove button.
+                    LinearLayout card = Ui.vertical(BrowseActivity.this);
+                    card.setPadding(0, Ui.dp(BrowseActivity.this, 8), 0, Ui.dp(BrowseActivity.this, 4));
+                    android.widget.TextView name = Ui.text(BrowseActivity.this,
                             r.official ? Ui.withOfficialBadge(r.label) : r.label);
-                    sb.append('\n').append(r.url);
-                    if (r.lastRefreshMillis > 0) {
-                        sb.append('\n').append(getString(R.string.browse_repo_state, r.packageCount,
-                                DateFormat.getDateFormat(BrowseActivity.this).format(new Date(r.lastRefreshMillis)),
-                                r.signature != null ? r.signature : "?"));
-                    } else {
-                        sb.append('\n').append(getString(R.string.browse_repo_never));
-                    }
-                    repoList.addView(Ui.text(BrowseActivity.this, sb));
+                    name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
+                    name.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                    card.addView(name);
+                    card.addView(Ui.caption(BrowseActivity.this, r.url));
+                    card.addView(Ui.secondary(BrowseActivity.this, r.lastRefreshMillis > 0
+                            ? getString(R.string.browse_repo_state, r.packageCount,
+                                    DateFormat.getDateFormat(BrowseActivity.this).format(new Date(r.lastRefreshMillis)),
+                                    r.signature != null ? r.signature : "?")
+                            : getString(R.string.browse_repo_never)));
+                    repoList.addView(card);
                     if (r.insecureTransport) {
                         repoList.addView(Ui.warning(BrowseActivity.this, getString(R.string.browse_repo_http)));
                     }
@@ -117,6 +121,10 @@ public final class BrowseActivity extends BaseActivity {
                         repoList.addView(Ui.warning(BrowseActivity.this,
                                 getString(R.string.browse_repo_error, r.lastError)));
                     }
+                    LinearLayout.LayoutParams removeLp = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.FILL_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    removeLp.topMargin = Ui.dp(BrowseActivity.this, 4);
+                    removeLp.bottomMargin = Ui.dp(BrowseActivity.this, 16);
                     repoList.addView(Ui.secondaryButton(BrowseActivity.this, R.string.browse_remove_repo,
                             new View.OnClickListener() {
                                 @Override
@@ -129,7 +137,7 @@ public final class BrowseActivity extends BaseActivity {
                                                 }
                                             });
                                 }
-                            }));
+                            }), removeLp);
                 }
             }
         }));
