@@ -14,6 +14,7 @@ public final class Notifications {
     public static final int ONGOING_ID = 1;
     private static final int ALERT_ID = 2;
     private static final int UPDATES_ID = 3;
+    private static final int APP_UPDATE_ID = 4;
 
     private Notifications() {
     }
@@ -102,6 +103,21 @@ public final class Notifications {
         n.contentIntent = PendingIntent.getActivity(context, UPDATES_ID, browse, flags);
         n.flags |= Notification.FLAG_AUTO_CANCEL;
         nm.notify(UPDATES_ID, n);
+    }
+
+    /** Dismissible "new PLE version" notification; a tap opens {@code url} (the release APK) in the browser. */
+    @SuppressWarnings("deprecation")
+    static void appUpdate(Context context, String title, String text, String url) {
+        Intent view = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url));
+        view.addCategory(Intent.CATEGORY_BROWSABLE);
+        view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+        Notification n = build(context, title, text, false);
+        n.contentIntent = PendingIntent.getActivity(context, APP_UPDATE_ID, view, flags);
+        n.flags |= Notification.FLAG_AUTO_CANCEL;
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        nm.notify(APP_UPDATE_ID, n);
     }
 
     /** Shows a dismissible alert (e.g. watchdog disabled a tweak). */

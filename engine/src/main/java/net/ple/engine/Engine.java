@@ -912,7 +912,10 @@ public final class Engine {
         }
     }
 
-    /** Refreshes the repositories in the background a few minutes after start, then every 12 hours. */
+    /**
+     * Refreshes the repositories and checks for a newer PLE release in the background a few minutes after start,
+     * then every 12 hours.
+     */
     private void scheduleUpdateChecks() {
         java.util.concurrent.ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
                 new ThreadFactory() {
@@ -936,6 +939,7 @@ public final class Engine {
                             log.warn(SRC, "background repository refresh failed: " + e, null);
                         }
                         notifyUpdates();
+                        AppUpdate.check(context, upstream, log);
                     }
                 });
             }
