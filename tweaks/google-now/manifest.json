@@ -1,0 +1,99 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.google-now",
+  "name": "Google Now Revival",
+  "version": "0.1.0",
+  "author": {
+    "name": "PLE"
+  },
+  "description": "Brings Google Now cards back to the old Google Search app (3.x). The retired Now backend (android.googleapis.com/tg/fe/request) is answered by PLE, nothing goes to Google: the opt-in, the settings, 'Customize Google Now' and the cards, built from free sources: weather (Open-Meteo, with BigDataCloud for the place name), news (Google News RSS), exchange rates (NBP), stock quotes (Yahoo Finance), football scores (ESPN) and photo spots nearby (Wikipedia).",
+  "sdkVersion": 1,
+  "android": {
+    "minSdk": 9
+  },
+  "targets": [
+    {
+      "package": "com.google.android.googlequicksearchbox"
+    }
+  ],
+  "intercept": [
+    {
+      "host": "android.googleapis.com",
+      "schemes": [
+        "https"
+      ],
+      "paths": [
+        "/tg/fe/request",
+        "/tg/ple/img"
+      ],
+      "mode": "handle",
+      "apps": [
+        "com.google.android.googlequicksearchbox"
+      ]
+    }
+  ],
+  "entryPoint": "net.ple.tweaks.gnow.GoogleNowTweak",
+  "features": [
+    {
+      "id": "now-opt-in",
+      "label": "Unlock Google Now",
+      "description": "Records the Google Now opt-in in the Google app's settings (app_shared_prefs/StartupSettings.bin) for the accounts on the phone. Current Google Play services report the retired Location Reporting as not allowed, and the Google app then refuses Now before it ever asks the server. Stops the Google app once while writing. Turning the tweak or the feature off removes the opt-in it added.",
+      "requires": [
+        "root"
+      ],
+      "withoutNote": "Without root, Google Now only works for an account that opted in back when Google still offered it."
+    }
+  ],
+  "settings": [
+    {
+      "key": "city",
+      "type": "string",
+      "label": "City for the weather card",
+      "default": "",
+      "maxLength": 128,
+      "description": "Used when the phone sends no location. The name is looked up with Open-Meteo geocoding."
+    },
+    {
+      "key": "news_enabled",
+      "type": "bool",
+      "label": "News cards",
+      "default": true,
+      "description": "Top stories from the Google News RSS feed"
+    },
+    {
+      "key": "currencies",
+      "type": "string",
+      "label": "Exchange rate cards (currency codes)",
+      "default": "EUR,USD",
+      "maxLength": 64,
+      "description": "Comma-separated, priced in PLN from the National Bank of Poland (NBP) table A"
+    },
+    {
+      "key": "stocks",
+      "type": "string",
+      "label": "Stock quotes (Yahoo symbols)",
+      "default": "WIG20.WA,CDR.WA,^GSPC",
+      "maxLength": 256,
+      "description": "Comma-separated, e.g. PKO.WA for Warsaw, AAPL, ^GSPC; from Yahoo Finance's chart API"
+    },
+    {
+      "key": "sports_leagues",
+      "type": "string",
+      "label": "Football leagues (ESPN codes)",
+      "default": "eng.1,uefa.champions",
+      "maxLength": 256,
+      "description": "Comma-separated: eng.1, esp.1, ger.1, ita.1, fra.1, uefa.champions, uefa.europa..."
+    },
+    {
+      "key": "sports_teams",
+      "type": "string",
+      "label": "Only these teams (optional)",
+      "default": "",
+      "maxLength": 256,
+      "description": "Comma-separated parts of team names; empty shows every match of the leagues from yesterday to tomorrow"
+    }
+  ],
+  "requires": [
+    "ca_trust"
+  ]
+}
