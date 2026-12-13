@@ -596,7 +596,7 @@ public class InnertubeEndpoint implements Endpoint {
             for (Video video : next) {
                 if (!isValidVideoId(video.id)) continue;
                 ENRICH_POOL.submit(new MetadataTask(video, config, context));
-                if (config.getYouTubeApiKey().isEmpty()) ENRICH_POOL.submit(new LikesTask(video, context, config.getBool("ryd_enabled", false)));
+                if (config.getYouTubeApiKey().isEmpty()) ENRICH_POOL.submit(new LikesTask(video, context, config.getBool("ryd_enabled", true)));
             }
         }
     }
@@ -848,7 +848,7 @@ public class InnertubeEndpoint implements Endpoint {
         page.video.id = videoId;
         Future<Runnable> metadata = ENRICH_POOL.submit(new MetadataTask(page.video, config, context));
         Future<Runnable> likes = config.getYouTubeApiKey().isEmpty()
-                ? ENRICH_POOL.submit(new LikesTask(page.video, context, config.getBool("ryd_enabled", false))) : null;
+                ? ENRICH_POOL.submit(new LikesTask(page.video, context, config.getBool("ryd_enabled", true))) : null;
 
         JSONObject response = post("next", watchNextPayload(videoId, config), config);
 
@@ -1983,7 +1983,7 @@ public class InnertubeEndpoint implements Endpoint {
                 futures.add(completion.submit(new MetadataTask(video, config, context)));
                 submitted++;
             }
-            boolean ryd = config.getBool("ryd_enabled", false);
+            boolean ryd = config.getBool("ryd_enabled", true);
             if (fetchFullMetadata || ryd) {
                 // With a Data API key the likes are YouTube's own; Return YouTube Dislike then
                 // only adds the dislikes.

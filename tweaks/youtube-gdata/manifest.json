@@ -218,6 +218,13 @@
       "description": "360p = progressive MP4 (plays everywhere); select / mux1080 = higher quality muxed by the tweak (slower on old phones)"
     },
     {
+      "key": "ryd_enabled",
+      "type": "bool",
+      "label": "Dislike counts (Return YouTube Dislike)",
+      "default": true,
+      "description": "Shows dislike counts from returnyoutubedislikeapi.com (the video ID is sent there)"
+    },
+    {
       "key": "youtube_api_key",
       "type": "secret",
       "label": "YouTube Data API v3 key (optional)",

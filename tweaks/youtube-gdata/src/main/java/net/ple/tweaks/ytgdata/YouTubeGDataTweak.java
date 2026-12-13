@@ -79,7 +79,6 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         {"/feeds/api/videos/*/ratings", new GDataAccountEndpoint("ratings")},
         {"/feeds/api/playlists/*/*", new GDataAccountEndpoint("playlist")},
         {"/feeds/api/users/*/icon", new StubEndpoint()},
-        {"/ple/icon/*", new IconEndpoint()},
     };
 
     /** Paths on www.youtube.com the old apps call; the rest of that host is passed through. */

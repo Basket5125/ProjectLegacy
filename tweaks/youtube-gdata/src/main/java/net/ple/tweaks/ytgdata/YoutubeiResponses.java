@@ -59,6 +59,19 @@ final class YoutubeiResponses {
      */
     private static final ThreadLocal<String> LANGUAGE = new ThreadLocal<String>();
 
+    /** The app version of this request's thread, for what only some versions understand. */
+    private static final ThreadLocal<Integer> CLIENT_VERSION = new ThreadLocal<Integer>();
+
+    static void setClientVersion(int major) {
+        CLIENT_VERSION.set(major);
+    }
+
+    /** The share intent endpoint (106983893) came with 11.x; 10.x leaves such an item dead. */
+    private static boolean shareIntentKnown() {
+        Integer major = CLIENT_VERSION.get();
+        return major == null || major >= 11;
+    }
+
     static void setLanguage(String hl) {
         LANGUAGE.set(hl == null ? "" : hl.toLowerCase(Locale.US));
     }
@@ -292,6 +305,7 @@ final class YoutubeiResponses {
         long views = parseCount(video.views);
         VideoListProto.AuthorData author = browseAuthor(video.channel, video.channelId);
         return new VideoListProto.CompactVideoRenderer()
+                .setRawMenu(videoMenu(video.id, video.title))
                 .setVideoId(video.id)
                 .setThumblist(browseThumbnails(hqThumbnail(video.id), 480, 360))
                 .setTitleData(browseRuns(video.title))
@@ -583,13 +597,16 @@ final class YoutubeiResponses {
         String accountBanner = "";
         /** Second shelf of Home: the chart, under the #PopularOnYouTube channel. */
         List<InnertubeEndpoint.Video> popular = new java.util.ArrayList<InnertubeEndpoint.Video>();
-        String popularAvatar = IconEndpoint.POPULAR_URL;
+        String popularAvatar = POPULAR_AVATAR;
         /** Newest uploads of the channel that uploaded last: the first shelf of Home. */
         List<InnertubeEndpoint.Video> firstChannelVideos = new java.util.ArrayList<InnertubeEndpoint.Video>();
     }
 
     /** YouTube's auto-generated "#PopularOnYouTube" channel. */
     static final String POPULAR_CHANNEL = "UCF0pVplsI8R5kcAqgtoRqoA";
+    /** That channel's picture, still on YouTube's image servers though the channel is gone. */
+    private static final String POPULAR_AVATAR = "https://yt3.ggpht.com/"
+            + "1iSJqBRmL9FGwCqisL_l8xWGV82F5z4j9oqbcGD1qQmmWXTlNtsiWBlSuIaBx7w4pzAtvLZhzMBjf4m0ew=s176-nd";
 
     static byte[] home(int clientMajorVersion, List<InnertubeEndpoint.Video> home,
                        List<InnertubeEndpoint.Video> second, long now,
@@ -750,6 +767,8 @@ final class YoutubeiResponses {
         item.writeBytes(8, new VideoListProto.NavigationData().setNavProperties(
                 new VideoListProto.NavigationData.NavData().setNavId(video.id)).toByteArray());
         item.writeBytes(10, browseRuns(video.channel).toByteArray());
+        byte[] menu = videoMenu(video.id, video.title);
+        if (menu != null) item.writeBytes(24, menu);                              // ⋮ (jtz)
         return item.toByteArray();
     }
 
@@ -1473,7 +1492,7 @@ final class YoutubeiResponses {
      * aeai {text = 1, icon = 2, endpoint = 3}}): Save to playlist (the app's own dialog, which
      * lists the account's playlists) when signed in, and Share.
      */
-    private static byte[] videoMenu(String videoId, String title) {
+    static byte[] videoMenu(String videoId, String title) {
         net.ple.tweaks.ytgdata.proto.ProtoWriter menu = new net.ple.tweaks.ytgdata.proto.ProtoWriter();    // aeaj
         if (YouTubeAuth.signedIn()) {
             net.ple.tweaks.ytgdata.proto.ProtoWriter save = new net.ple.tweaks.ytgdata.proto.ProtoWriter(); // aeai
@@ -1482,12 +1501,16 @@ final class YoutubeiResponses {
             save.writeBytes(3, rawField(ADD_TO_PLAYLIST_ENDPOINT, stringField(1, videoId)));
             menu.writeBytes(1, rawField(66441108, save.toByteArray()));
         }
-        net.ple.tweaks.ytgdata.proto.ProtoWriter share = new net.ple.tweaks.ytgdata.proto.ProtoWriter();   // aeai
-        share.writeBytes(1, formattedBytes(tr("Share")));
-        share.writeBytes(2, iconBytes(ICON_SHARE));
-        share.writeBytes(3, shareEndpoint(videoId, title).toByteArray());
-        menu.writeBytes(1, rawField(66441108, share.toByteArray()));
-        return rawField(66439850, menu.toByteArray());
+        if (shareIntentKnown()) {
+            net.ple.tweaks.ytgdata.proto.ProtoWriter share = new net.ple.tweaks.ytgdata.proto.ProtoWriter(); // aeai
+            share.writeBytes(1, formattedBytes(tr("Share")));
+            share.writeBytes(2, iconBytes(ICON_SHARE));
+            share.writeBytes(3, shareEndpoint(videoId, title).toByteArray());
+            menu.writeBytes(1, rawField(66441108, share.toByteArray()));
+        }
+        byte[] items = menu.toByteArray();
+        // No item, no ⋮: the app shows the button for any menu, even an empty one.
+        return items.length == 0 ? null : rawField(66439850, items);
     }
 
     /** The post's text as runs, the linked ones opening their address. */
@@ -1553,6 +1576,8 @@ final class YoutubeiResponses {
             play.writeBytes(2, rawField(WATCH_ENDPOINT, watch.toByteArray()));
             play.writeBytes(4, stringField(1, tr("Play all")));
             vl.addRawField(50, rawField(95228729, play.toByteArray()));
+            // 10.x: its round Play all button opens the header's field 2 (kau.b).
+            if (!shareIntentKnown()) vl.addRawField(2, rawField(WATCH_ENDPOINT, watch.toByteArray()));
         }
         if (YouTubeAuth.signedIn() && !playlistId.equals("WL") && !playlistId.equals("LL")) {
             net.ple.tweaks.ytgdata.proto.ProtoWriter toggle = new net.ple.tweaks.ytgdata.proto.ProtoWriter(); // afqg
@@ -1651,6 +1676,7 @@ final class YoutubeiResponses {
         long views = parseCount(video.views);
         AndroidSearchProto.AuthorData author = searchAuthor(video.channel, video.channelId);
         return new AndroidSearchProto.CompactVideoRenderer()
+                .setRawMenu(videoMenu(video.id, video.title))
                 .setVideoId(video.id)
                 .setThumblist(searchThumbnails(hqThumbnail(video.id), 480, 360))
                 .setTitleData(searchRuns(video.title))
@@ -1850,6 +1876,7 @@ final class YoutubeiResponses {
         if (!video.channelId.isEmpty()) content.setNavigation(nextChannelNavigation(video.channelId));
         AndroidFullNextProto.AuthorData author = new AndroidFullNextProto.AuthorData().setAc(content);
         return new AndroidFullNextProto.CompactVideoRenderer()
+                .setRawMenu(videoMenu(video.id, video.title))
                 .setVideoId(video.id)
                 .setThumblist(nextThumbnails(hqThumbnail(video.id), 480, 360))
                 .setTitleData(nextRuns(video.title))
@@ -2127,6 +2154,7 @@ final class YoutubeiResponses {
                                 .addCount1(new AndroidFullNextProto.SimpleText().setText(likes + " likes"))
                                 .setInt2(2)
                                 .setInt3((int) Math.min(likes, Integer.MAX_VALUE))
+                                .setInt7((int) Math.min(parseCount(video.dislikes), Integer.MAX_VALUE))
                                 .setInt13(1)
                                 .setInt23(0)));
 

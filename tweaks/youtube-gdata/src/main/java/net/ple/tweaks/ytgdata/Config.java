@@ -25,7 +25,7 @@ final class Config {
         defaults.put("invidious_instance", "");
         defaults.put("invidious_list_url", "http://144.31.189.129/notPipe.json");
         defaults.put("audio_quality", "high");
-        defaults.put("ryd_enabled", "false");
+        defaults.put("ryd_enabled", "true");
         defaults.put("show_captions", "true");
     }
 
