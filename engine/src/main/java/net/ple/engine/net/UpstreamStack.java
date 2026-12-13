@@ -198,6 +198,11 @@ public final class UpstreamStack {
     }
 
     private javax.net.ssl.SSLSocketFactory chooseTls(X509TrustManager trust) throws Exception {
+        // A native crash of the previous engine run inside Conscrypt marks it failed here, before it is used again.
+        java.io.File report = net.ple.engine.crash.CrashReports.scanAndNotify(context, null);
+        if (report != null) {
+            log.warn("engine", "previous crash found, report saved: " + report.getName(), null);
+        }
         ConscryptProbe probe = ConscryptProbe.decide(context, log);
         if (probe.verdict() == ConscryptProbe.Verdict.OK) {
             try {

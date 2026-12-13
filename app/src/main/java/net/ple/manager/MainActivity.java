@@ -31,6 +31,14 @@ public final class MainActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        final android.content.Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                // Java crashes of the UI and crashes the engine has not reported yet.
+                net.ple.engine.crash.CrashReports.scanAndNotify(app);
+            }
+        }, "ple-crash-scan").start();
         // Smoke tests (scripts/emu-smoke.sh) wait for this exact marker.
         Log.i(TAG, "PLE_SMOKE_OK sdk=" + Build.VERSION.SDK_INT);
         if (!SetupActivity.isDone(this)) {

@@ -19,6 +19,7 @@
         android:maxSdkVersion="18" />
 
     <application
+        android:name=".PleApplication"
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
@@ -116,6 +117,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".LogActivity" />
+        <activity android:name=".CrashReportActivity" />
         <activity android:name=".YouTubeLoginActivity" />
         <activity android:name=".AppPickerActivity" android:windowSoftInputMode="stateHidden" />
         <!-- `ple install` over adb: callable by the adb shell and root only (checked in code by calling uid). -->

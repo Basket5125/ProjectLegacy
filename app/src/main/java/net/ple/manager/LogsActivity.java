@@ -83,6 +83,12 @@ public final class LogsActivity extends BaseActivity {
                 export();
             }
         }));
+        content.addView(Ui.secondaryButton(this, R.string.logs_report, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                report();
+            }
+        }));
         view = Ui.mono(this, getString(R.string.loading));
         content.addView(view);
     }
@@ -174,5 +180,34 @@ public final class LogsActivity extends BaseActivity {
         Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, Uri.fromFile(out))
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivity(Intent.createChooser(share, getString(R.string.logs_share)));
+    }
+
+    /** Writes a bug report ZIP (device info, PLE's logcat, the log shown here) and opens the send screen. */
+    private void report() {
+        final String log = text();
+        final android.app.Activity self = this;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    final File zip = net.ple.engine.crash.CrashReports.buildReport(self, log);
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            startActivity(new Intent(self, CrashReportActivity.class)
+                                    .putExtra(net.ple.engine.crash.CrashReports.EXTRA_PATH, zip.getAbsolutePath())
+                                    .putExtra(CrashReportActivity.EXTRA_MANUAL, true));
+                        }
+                    });
+                } catch (final IOException e) {
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            Ui.error(self, e.toString());
+                        }
+                    });
+                }
+            }
+        }, "ple-report").start();
     }
 }

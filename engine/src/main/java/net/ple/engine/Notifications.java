@@ -15,6 +15,7 @@ public final class Notifications {
     private static final int ALERT_ID = 2;
     private static final int UPDATES_ID = 3;
     private static final int APP_UPDATE_ID = 4;
+    private static final int CRASH_ID = 5;
 
     private Notifications() {
     }
@@ -118,6 +119,20 @@ public final class Notifications {
         n.flags |= Notification.FLAG_AUTO_CANCEL;
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         nm.notify(APP_UPDATE_ID, n);
+    }
+
+    /** Dismissible "PLE crashed" notification; a tap opens the report screen for {@code zip}. */
+    public static void crashReport(Context context, java.io.File zip) {
+        Intent open = new Intent().setClassName(context.getPackageName(), net.ple.engine.crash.CrashReports.ACTIVITY)
+                .putExtra(net.ple.engine.crash.CrashReports.EXTRA_PATH, zip.getAbsolutePath())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+        Notification n = build(context, "PLE crashed", "Tap to send the error report to the developer", false);
+        n.contentIntent = PendingIntent.getActivity(context, CRASH_ID, open, flags);
+        n.flags |= Notification.FLAG_AUTO_CANCEL;
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        nm.notify(CRASH_ID, n);
     }
 
     /** Shows a dismissible alert (e.g. watchdog disabled a tweak). */

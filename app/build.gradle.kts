@@ -14,8 +14,8 @@ android {
         applicationId = "net.ple.manager"
         minSdk = libs.versions.android.minSdk.get().toInt()       // ADR-0001
         targetSdk = libs.versions.android.targetSdk.get().toInt() // ADR-0001
-        versionCode = 2
-        versionName = "0.1.0"
+        versionCode = 3
+        versionName = "0.1.1"
         ndk {
             // Conscrypt ships 32- and 64-bit libraries. Devices up to Android 5.1 run 32-bit apps fine
             // (a 64-bit device falls back to 32-bit when the APK has no 64-bit libs), so keep only these.

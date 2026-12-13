@@ -35,7 +35,10 @@ public final class ConscryptProbe {
     private static final String FILE = "conscrypt-probe.txt";
     private static final String STARTED = "STARTED";
     private static final String RUNNING = "RUNNING";
-    private static final long WAIT_MS = 20000;
+    /** Bump when the probe tests more: cached verdicts of an older probe are ignored. 2 = full TLS handshakes. */
+    private static final int PROBE_VERSION = 2;
+    /** Two RSA-2048 key generations plus handshakes take several seconds on a 2011 phone. */
+    private static final long WAIT_MS = 60000;
     private static final long POLL_MS = 200;
 
     private final Verdict verdict;
@@ -148,7 +151,27 @@ public final class ConscryptProbe {
         } catch (Exception e) {
             versionCode = -1;
         }
-        return versionCode + "|" + Build.FINGERPRINT;
+        return versionCode + "|p" + PROBE_VERSION + "|" + Build.FINGERPRINT;
+    }
+
+    /**
+     * Records Conscrypt as unusable on this device until the next app update or ROM change, e.g. after the engine
+     * process died in Conscrypt's native code although the probe passed.
+     */
+    public static synchronized void markFailed(Context context, String reason) {
+        write(context, cacheKey(context) + "\n" + RESULT_FAILED + " " + reason.replace('\n', ' ') + "\n");
+    }
+
+    /** True if Conscrypt is currently cleared for use (a passed probe for this app version and build). */
+    public static boolean cachedOk(Context context) {
+        String[] cached = read(context);
+        return cached != null && cached[0].equals(cacheKey(context)) && cached[1].startsWith(RESULT_OK);
+    }
+
+    /** The raw probe file (verdict line), for bug reports. */
+    public static String describeCached(Context context) {
+        String[] cached = read(context);
+        return cached == null ? "no probe result" : cached[0] + " " + cached[1];
     }
 
     private static String[] read(Context context) {

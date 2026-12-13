@@ -1792,6 +1792,17 @@ public final class Engine {
         updateMode();
         log.info(SRC, "interception mode: " + mode);
         restored = true;
+        worker.execute(new Runnable() {
+            @Override
+            public void run() {
+                // With root the full debuggerd backtrace of an earlier crash is readable; no new su prompt.
+                net.ple.root.RootShell shell = MODE_ROOT.equals(mode) ? rootAccess.existingShell() : null;
+                java.io.File report = net.ple.engine.crash.CrashReports.scanAndNotify(context, shell);
+                if (report != null) {
+                    log.warn(SRC, "previous crash found, report saved: " + report.getName(), null);
+                }
+            }
+        });
         for (EngineState.TweakRecord r : state.tweaks()) {
             if (!r.enabled) {
                 continue;

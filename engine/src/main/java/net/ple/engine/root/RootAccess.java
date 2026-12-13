@@ -108,6 +108,11 @@ public final class RootAccess {
         return s;
     }
 
+    /** The root shell if it is already open, else {@code null}; never asks for root. */
+    public synchronized SuSession existingShell() {
+        return session;
+    }
+
     /** Root file helper with an app-private staging directory. */
     public synchronized SystemFiles files() throws RootShellException {
         if (files == null) {

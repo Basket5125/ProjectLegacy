@@ -131,6 +131,17 @@
     <string name="logs_export">Export</string>
     <string name="logs_exported">Log exported: %1$s</string>
     <string name="logs_share">Share log</string>
+    <string name="logs_report">Create bug report</string>
+    <string name="crash_title">PLE crashed</string>
+    <string name="report_title">Bug report</string>
+    <string name="crash_body">PLE crashed. A report with the error and information about this device was saved. Please send it to the developer: tap Send and attach the file to a new issue on GitHub (Open GitHub issues), or send it by e-mail or a messenger. Without it the bug is hard to fix.</string>
+    <string name="report_body">A bug report with information about this device and PLE\'s logs was saved. Send it to the developer together with a description of the problem: attach the file to a new issue on GitHub (Open GitHub issues), or send it by e-mail or a messenger.</string>
+    <string name="crash_contents">The ZIP contains the error, the device model, Android version, CPU, installed tweaks and app versions, and PLE\'s own log. E-mail addresses, phone numbers, locations, passwords and tokens are masked. PLE never sends it by itself.</string>
+    <string name="crash_send">Send report</string>
+    <string name="crash_open_issues">Open GitHub issues</string>
+    <string name="crash_close">Close</string>
+    <string name="crash_missing">The report file is gone.</string>
+    <string name="crash_mail_text">PLE bug report attached. Please also open an issue at %1$s with a short description.</string>
 
     <string name="settings_dev_mode">Developer mode</string>
     <string name="dev_mode_warning">Developer mode lets you install unsigned packages and packages signed by unknown keys.\n\nA tweak runs inside PLE, next to the key of the certificate authority your phone trusts. A malicious tweak could read everything the intercepted apps send, including passwords. Enable this only if you write tweaks yourself.</string>
