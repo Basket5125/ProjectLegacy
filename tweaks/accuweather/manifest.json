@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.accuweather",
   "name": "AccuWeather Revival (app + Samsung weather widget)",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "author": {
     "name": "PLE"
   },
@@ -79,6 +79,17 @@
       "host": "samsungmobile.accu-weather.com",
       "schemes": [
         "http"
+      ],
+      "paths": [
+        "/widget/samsungmobile/"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "samsungmobile.zebramokurdi.cfd",
+      "schemes": [
+        "http",
+        "https"
       ],
       "paths": [
         "/widget/samsungmobile/"

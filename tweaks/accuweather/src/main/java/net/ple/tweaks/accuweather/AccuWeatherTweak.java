@@ -32,6 +32,9 @@ public final class AccuWeatherTweak extends AbstractTweak {
     /** The most pins one briefing answer carries (one multi-location forecast call). */
     private static final int MAX_PINS = 50;
     static final String SAMSUNG_HOST = "samsungmobile.accu-weather.com";
+    /** A community-patched build of the TouchWiz widget points at this now-dead host instead of SAMSUNG_HOST. */
+    static final String COMMUNITY_HOST = "samsungmobile.zebramokurdi.cfd";
+    static final String[] SAMSUNG_HOSTS = {SAMSUNG_HOST, COMMUNITY_HOST};
     private static final long FORECAST_CACHE_MILLIS = 10 * 60 * 1000L;
     private static final long PLACE_CACHE_MILLIS = 24 * 3600 * 1000L;
     private static final String XML = "text/xml; charset=utf-8";
@@ -117,24 +120,26 @@ public final class AccuWeatherTweak extends AbstractTweak {
         registerMap(ctx);
         // Samsung's TouchWiz weather widget (WeatherWidgetDaemon): the same weather-data.asp document, and
         // city-find.asp for the phone's position (returnGeoPosition=1&latitude&longitude) or a name (location=).
-        ctx.router().get(SAMSUNG_HOST, "/widget/samsungmobile/weather-data.asp", new Handler() {
-            @Override
-            public Response handle(Request request) {
-                return weather(ctx, request, true);
-            }
-        });
-        ctx.router().get(SAMSUNG_HOST, "/widget/samsungmobile/city-find.asp", new Handler() {
-            @Override
-            public Response handle(Request request) {
-                return cityFind(ctx, request);
-            }
-        });
-        ctx.router().get(SAMSUNG_HOST, "/widget/samsungmobile/briefing_weather.asp", new Handler() {
-            @Override
-            public Response handle(Request request) {
-                return briefing(ctx, request);
-            }
-        });
+        for (String host : SAMSUNG_HOSTS) {
+            ctx.router().get(host, "/widget/samsungmobile/weather-data.asp", new Handler() {
+                @Override
+                public Response handle(Request request) {
+                    return weather(ctx, request, true);
+                }
+            });
+            ctx.router().get(host, "/widget/samsungmobile/city-find.asp", new Handler() {
+                @Override
+                public Response handle(Request request) {
+                    return cityFind(ctx, request);
+                }
+            });
+            ctx.router().get(host, "/widget/samsungmobile/briefing_weather.asp", new Handler() {
+                @Override
+                public Response handle(Request request) {
+                    return briefing(ctx, request);
+                }
+            });
+        }
         ctx.log().info("accuweather routes registered");
     }
 
