@@ -30,6 +30,12 @@
             </intent-filter>
         </service>
 
+        <!-- Update checks on the wall clock and when the UI opens (UpdateCheckReceiver). -->
+        <receiver
+            android:name="net.ple.engine.UpdateCheckReceiver"
+            android:exported="false"
+            android:process=":engine" />
+
         <receiver
             android:name="net.ple.engine.BootReceiver"
             android:exported="true"

@@ -37,6 +37,8 @@ public final class MainActivity extends BaseActivity {
             public void run() {
                 // Java crashes of the UI and crashes the engine has not reported yet.
                 net.ple.engine.crash.CrashReports.scanAndNotify(app);
+                // New PLE and tweak versions: checked now if the last check is over an hour old.
+                net.ple.engine.UpdateCheckReceiver.soon(app);
             }
         }, "ple-crash-scan").start();
         // Smoke tests (scripts/emu-smoke.sh) wait for this exact marker.

@@ -913,10 +913,16 @@ public final class Engine {
     }
 
     /**
-     * Refreshes the repositories and checks for a newer PLE release in the background a few minutes after start,
-     * then every 12 hours.
+     * Refreshes the repositories and checks for a newer PLE release: a few minutes after start, then whenever
+     * {@link UpdateCheckReceiver}'s wall-clock alarm finds the last check over 6 hours old, and when the UI opens
+     * after an hour. The in-process timer stays as a backup; its delays only count while the phone is awake.
      */
     private void scheduleUpdateChecks() {
+        try {
+            UpdateCheckReceiver.schedule(context);
+        } catch (RuntimeException e) {
+            log.warn(SRC, "update alarm not set: " + e, null);
+        }
         java.util.concurrent.ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
                 new ThreadFactory() {
                     @Override
@@ -929,21 +935,53 @@ public final class Engine {
         timer.scheduleAtFixedRate(new Runnable() {
             @Override
             public void run() {
-                worker.execute(new Runnable() {
-                    @Override
-                    public void run() {
-                        try {
-                            ensureRestored();
-                            repoManager().refresh(trustStore(), state.developerMode());
-                        } catch (Throwable e) {
-                            log.warn(SRC, "background repository refresh failed: " + e, null);
-                        }
-                        notifyUpdates();
-                        AppUpdate.check(context, upstream, log);
-                    }
-                });
+                checkUpdatesIfDue(UpdateCheckReceiver.DUE_AFTER_MS);
             }
-        }, 3, 12 * 60, java.util.concurrent.TimeUnit.MINUTES);
+        }, 3, 60, java.util.concurrent.TimeUnit.MINUTES);
+    }
+
+    private final Object updateCheckLock = new Object();
+    private boolean updateCheckQueued;
+
+    /**
+     * Runs the update checks on the worker if the last one (wall clock, kept across restarts) is older than
+     * {@code minAgeMs}. Never more than one queued at a time.
+     */
+    void checkUpdatesIfDue(long minAgeMs) {
+        final android.content.SharedPreferences prefs =
+                context.getSharedPreferences("ple-app-update", Context.MODE_PRIVATE);
+        long last = prefs.getLong("last_check", 0);
+        long now = System.currentTimeMillis();
+        // A clock set back (last in the future) counts as due.
+        if (last <= now && now - last < minAgeMs) {
+            return;
+        }
+        synchronized (updateCheckLock) {
+            if (updateCheckQueued) {
+                return;
+            }
+            updateCheckQueued = true;
+        }
+        worker.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    try {
+                        ensureRestored();
+                        repoManager().refresh(trustStore(), state.developerMode());
+                    } catch (Throwable e) {
+                        log.warn(SRC, "background repository refresh failed: " + e, null);
+                    }
+                    notifyUpdates();
+                    AppUpdate.check(context, upstream, log);
+                    prefs.edit().putLong("last_check", System.currentTimeMillis()).commit();
+                } finally {
+                    synchronized (updateCheckLock) {
+                        updateCheckQueued = false;
+                    }
+                }
+            }
+        });
     }
 
     public void update(final String id, final boolean allowAllTraffic, final Callback cb) {
