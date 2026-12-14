@@ -1,0 +1,35 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.tunein",
+  "name": "TuneIn Radio: HTTPS stations",
+  "version": "0.1.0",
+  "author": {
+    "name": "PLE"
+  },
+  "description": "Old TuneIn Radio (11.x) still lists stations, but most of them now stream over HTTPS with TLS 1.2, which the app's player cannot open, so playback fails. PLE rewrites the HTTPS stream links in TuneIn's station answers to a local relay that opens the real stream with modern TLS and passes the audio through. No root needed.",
+  "sdkVersion": 1,
+  "android": {
+    "minSdk": 9
+  },
+  "targets": [
+    {
+      "package": "tunein.player"
+    }
+  ],
+  "intercept": [
+    {
+      "host": "opml.radiotime.com",
+      "schemes": [
+        "http"
+      ],
+      "paths": [
+        "/Tune.ashx",
+        "/ple/stream"
+      ],
+      "mode": "handle"
+    }
+  ],
+  "entryPoint": "net.ple.tweaks.tunein.TuneInTweak",
+  "requires": [],
+  "settings": []
+}
