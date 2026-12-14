@@ -24,23 +24,29 @@ import net.ple.sdk.UpstreamResponse;
  * stream over HTTPS with TLS 1.2, which the app's player cannot open. Tune.ashx answers are passed through with every
  * {@code https://} stream URL rewritten to {@code http://opml.radiotime.com/ple/stream?u=...}; that path is served by
  * PLE, which opens the real stream with modern TLS and relays the bytes. Playlists (.pls/.m3u/.m3u8) fetched through
- * the relay get the same rewrite, so nested HTTPS links work too.
+ * the relay get the same rewrite, so nested HTTPS links work too. Station logos on the TuneIn CDN are switched back
+ * to plain HTTP, which the CDN still serves.
  */
 public final class TuneInTweak extends AbstractTweak {
 
     static final String HOST = "opml.radiotime.com";
     static final String RELAY = "http://" + HOST + "/ple/stream?u=";
     private static final Pattern HTTPS = Pattern.compile("https://[^\\s\"'<>]+");
+    /** OPML pages whose station logos point at the HTTPS CDN; Tune.ashx also carries the stream links. */
+    static final String[] PAGES = {"/Tune.ashx", "/Describe.ashx", "/Browse.ashx", "/Search.ashx", "/Recommend.ashx"};
+    private static final Pattern LOGO_CDN = Pattern.compile("https:(\\\\?/\\\\?/cdn-[a-z0-9-]+\\.tunein\\.com)");
     private static final int PLAYLIST_MAX = 256 * 1024;
 
     @Override
     public void onLoad(final TweakContext ctx) throws Exception {
-        ctx.router().get(HOST, "/Tune.ashx", new Handler() {
-            @Override
-            public Response handle(Request request) throws Exception {
-                return tune(ctx.upstream(), request);
-            }
-        });
+        for (final String path : PAGES) {
+            ctx.router().get(HOST, path, new Handler() {
+                @Override
+                public Response handle(Request request) throws Exception {
+                    return page(ctx.upstream(), request, path);
+                }
+            });
+        }
         ctx.router().get(HOST, "/ple/stream", new Handler() {
             @Override
             public Response handle(Request request) throws Exception {
@@ -49,14 +55,14 @@ public final class TuneInTweak extends AbstractTweak {
         });
     }
 
-    private static Response tune(UpstreamClient upstream, Request request) throws Exception {
+    private static Response page(UpstreamClient upstream, Request request, String path) throws Exception {
         String q = request.rawQuery();
-        UpstreamRequest up = UpstreamRequest.get("http://" + HOST + "/Tune.ashx" + (q == null ? "" : "?" + q));
+        UpstreamRequest up = UpstreamRequest.get("http://" + HOST + path + (q == null ? "" : "?" + q));
         copy(request, up, "User-Agent");
         UpstreamResponse r = upstream.execute(up);
         try {
             String type = r.header("Content-Type");
-            String body = rewrite(r.bodyAsString(), null);
+            String body = rewrite(logos(r.bodyAsString()), null);
             return Response.bytes(r.statusCode(), type == null ? "text/plain; charset=utf-8" : type,
                     body.getBytes("UTF-8"));
         } finally {
@@ -130,6 +136,11 @@ public final class TuneInTweak extends AbstractTweak {
         }
         m.appendTail(out);
         return out.toString();
+    }
+
+    /** The logo CDN still serves plain HTTP, which the app's image loader can open. */
+    static String logos(String text) {
+        return LOGO_CDN.matcher(text).replaceAll("http:$1");
     }
 
     static String unwrap(String relayUrl) throws UnsupportedEncodingException {

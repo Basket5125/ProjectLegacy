@@ -24,6 +24,15 @@ class TuneInTweakTest {
     }
 
     @Test
+    void logosGoBackToHttp() {
+        assertEquals("<logo>http://cdn-profiles.tunein.com/s1/images/logoq.jpg</logo>",
+                TuneInTweak.logos("<logo>https://cdn-profiles.tunein.com/s1/images/logoq.jpg</logo>"));
+        assertEquals("\"image\": \"http:\\/\\/cdn-radiotime-logos.tunein.com\\/s1q.png\"",
+                TuneInTweak.logos("\"image\": \"https:\\/\\/cdn-radiotime-logos.tunein.com\\/s1q.png\""));
+        assertEquals("https://radio.example/a.mp3", TuneInTweak.logos("https://radio.example/a.mp3"));
+    }
+
+    @Test
     void detectsPlaylists() {
         assertTrue(TuneInTweak.isPlaylist("https://a/x.pls?t=1", "application/octet-stream"));
         assertTrue(TuneInTweak.isPlaylist("https://a/live", "application/vnd.apple.mpegurl"));
