@@ -261,15 +261,29 @@ final class Forecast {
         boolean storm = code >= 95;
         boolean snowy = snow > 0 || (code >= 71 && code <= 77) || code == 85 || code == 86;
         boolean icy = code == 56 || code == 57 || code == 66 || code == 67;
+        int rainProb = snowy && !icy && rain == 0 ? 0 : precip;
+        int snowProb = snowy ? precip : 0;
+        int iceProb = icy ? precip : 0;
         el(x, "precipitationprobability", Integer.toString(precip));
-        el(x, "rainprobability", Integer.toString(snowy && !icy && rain == 0 ? 0 : precip));
-        el(x, "snowprobability", Integer.toString(snowy ? precip : 0));
-        el(x, "iceprobability", Integer.toString(icy ? precip : 0));
+        el(x, "rainprobability", Integer.toString(rainProb));
+        el(x, "snowprobability", Integer.toString(snowProb));
+        el(x, "iceprobability", Integer.toString(iceProb));
         el(x, "tstormprob", Integer.toString(storm ? precip : 0));
+        // The TouchWiz widget's add-city parser (ParserHandlerSingle) reads camelCase probability tags and
+        // parseInt()s them; without these the buffers stay empty and the add fails with NumberFormatException.
+        // The standalone app's parser reads the lowercase names above, so emit both.
+        el(x, "precipitationProbability", Integer.toString(precip));
+        el(x, "rainProbability", Integer.toString(rainProb));
+        el(x, "snowProbability", Integer.toString(snowProb));
+        el(x, "iceProbability", Integer.toString(iceProb));
         // Open-Meteo snowfall is in cm (or inches with precipitation_unit=inch): mm for the app in metric.
+        double snowMm = metric ? snow * 10 : snow;
         el(x, "rainamount", fmt(rain, metric ? 1 : 2));
-        el(x, "snowamount", fmt(metric ? snow * 10 : snow, metric ? 1 : 2));
+        el(x, "snowamount", fmt(snowMm, metric ? 1 : 2));
         el(x, "iceamount", fmt(0, metric ? 1 : 2));
+        // The TouchWiz widget's add-city parser (ParserHandlerSingle) does Float.parseFloat on precipamount; without
+        // this element its buffer stays empty and the add fails with NumberFormatException, so always emit it.
+        el(x, "precipamount", fmt(rain + snowMm, metric ? 1 : 2));
     }
 
     private static void appendHour(StringBuilder x, Map<?, ?> hourly, int i, long offset, boolean metric,

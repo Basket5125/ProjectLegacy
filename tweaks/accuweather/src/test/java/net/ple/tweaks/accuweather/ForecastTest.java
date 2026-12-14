@@ -107,6 +107,60 @@ class ForecastTest {
         assertFalse(Forecast.toXml(warsaw(), root, true, "pl", now).contains("currentGmtOffset"));
     }
 
+    /**
+     * The TouchWiz weather widget's add-city parser (AccuWeatherResponseParser$ParserHandlerSingle) reads these
+     * day/night tags. It does Float.parseFloat on the *amount tags and Integer.parseInt on the camelCase
+     * *Probability tags; a missing or empty element makes it throw NumberFormatException and the add fails.
+     */
+    @Test
+    void dayCarriesTheTouchwizWidgetParserFields() throws Exception {
+        Map<?, ?> root = (Map<?, ?>) Json.parse(fixture());
+        long now = (long) Json.num(((Map<?, ?>) root.get("current")).get("time"), 0);
+        String xml = Forecast.toXml(warsaw(), root, true, "pl", now);
+        final Set<String> floats = new HashSet<String>(Arrays.asList(
+                "rainamount", "snowamount", "iceamount", "precipamount"));
+        final Set<String> ints = new HashSet<String>(Arrays.asList(
+                "precipitationProbability", "rainProbability", "snowProbability", "iceProbability"));
+        final List<String> path = new ArrayList<String>();
+        final List<String> bad = new ArrayList<String>();
+        final Set<String> seen = new HashSet<String>();
+        final StringBuilder text = new StringBuilder();
+        SAXParserFactory.newInstance().newSAXParser().parse(new ByteArrayInputStream(xml.getBytes("UTF-8")),
+                new DefaultHandler() {
+                    @Override
+                    public void startElement(String uri, String local, String q, Attributes a) {
+                        path.add(q);
+                        text.setLength(0);
+                    }
+
+                    @Override
+                    public void characters(char[] ch, int start, int length) {
+                        text.append(ch, start, length);
+                    }
+
+                    @Override
+                    public void endElement(String uri, String local, String q) {
+                        if (path.size() == 5) {
+                            try {
+                                if (floats.contains(q)) {
+                                    Float.parseFloat(text.toString().trim());
+                                    seen.add(q);
+                                } else if (ints.contains(q)) {
+                                    Integer.parseInt(text.toString().trim());
+                                    seen.add(q);
+                                }
+                            } catch (NumberFormatException e) {
+                                bad.add(q + "=" + text);
+                            }
+                        }
+                        path.remove(path.size() - 1);
+                    }
+                });
+        assertTrue(bad.isEmpty(), bad.toString());
+        assertTrue(seen.containsAll(floats), "missing float tags, got " + seen);
+        assertTrue(seen.containsAll(ints), "missing camelCase probability tags, got " + seen);
+    }
+
     @Test
     void positionKeysRoundTrip() {
         String key = Place.positionKey(52.2297, 21.0122);
