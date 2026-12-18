@@ -76,8 +76,9 @@ final class AudioWarmup {
                 Thread.sleep(SETTLE_MS);
                 String url = audioUrl();
                 if (url.isEmpty()) return;
-                HttpClient.getRange(url, 0, FIRST_BYTES - 1,
-                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+                // The warm-up URL is usually the Invidious instance's audio stream, so identify the tweak to it
+                // (the googlevideo fallback accepts this User-Agent just as well).
+                HttpClient.getRange(url, 0, FIRST_BYTES - 1, InvidiousLookup.INVIDIOUS_USER_AGENT);
                 Log.i(TAG, "sound of " + videoId + " ready");
             } catch (Exception e) {
                 Log.i(TAG, "Could not get the sound of " + videoId + " ready: " + e);

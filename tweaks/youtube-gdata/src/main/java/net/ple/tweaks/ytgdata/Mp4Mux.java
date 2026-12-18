@@ -27,8 +27,10 @@ import java.util.concurrent.ThreadFactory;
  */
 final class Mp4Mux {
 
-    private static final String USER_AGENT =
-            "YoutubeLocalProxy (https://github.com/Basket5125/YoutubeLocalProxy)";
+    /** The adaptive streams muxed here usually come from the Invidious instances (and the byte fetches are the
+     * heaviest load on them), so they carry the tweak's identifying User-Agent
+     * ({@link InvidiousLookup#INVIDIOUS_USER_AGENT}) like the lookups do. The googlevideo fallback accepts it too. */
+    private static final String USER_AGENT = InvidiousLookup.INVIDIOUS_USER_AGENT;
     /** Source runs (about 5 s of video or 10 s of audio each) downloaded ahead of the player. */
     private static final int PREFETCH_RUNS = 6;
     /** Read-ahead in bytes, whatever the number of runs: several runs of 1080p are megabytes. */

@@ -40,6 +40,8 @@ public class CaptionsEndpoint implements Endpoint {
         String vssId = "";
         String kind = "";
         boolean translatable;
+        /** True when {@link #url} points at an Invidious instance (not YouTube's own timedtext). */
+        boolean fromInvidious;
     }
 
     @Override
@@ -101,6 +103,7 @@ public class CaptionsEndpoint implements Endpoint {
             if (entry == null) continue;
             Track track = new Track();
             track.url = entry.optString("url", "");
+            track.fromInvidious = true;
             track.languageCode = entry.optString("language_code", entry.optString("languageCode", ""));
             track.languageName = entry.optString("label", track.languageCode);
             if (track.languageName.toLowerCase(java.util.Locale.US).contains("auto-generated")) track.kind = "asr";
@@ -232,8 +235,12 @@ public class CaptionsEndpoint implements Endpoint {
         }
         String converted;
         try {
-            String userAgent = config.getString("user_agent",
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:102.0) Gecko/20100101 Firefox/102.0");
+            // Invidious-hosted captions carry the tweak's identifying User-Agent; YouTube's own timedtext keeps
+            // the browser one so Google serves it.
+            String userAgent = track.fromInvidious
+                    ? InvidiousLookup.INVIDIOUS_USER_AGENT
+                    : config.getString("user_agent",
+                            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:102.0) Gecko/20100101 Firefox/102.0");
             converted = toTranscript(HttpClient.getUrl(track.url, userAgent));
         } catch (Exception e) {
             Log.w(TAG, "Subtitles of " + videoId + " (" + track.languageCode

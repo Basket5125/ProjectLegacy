@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.youtube-gdata",
   "name": "YouTube (GData) Revival",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "author": {
     "name": "PLE"
   },

@@ -24,6 +24,13 @@ final class InvidiousLookup {
 
     /** The list of instances is fetched from here by default; a different URL can be set. */
     static final String DEFAULT_LIST_URL = "http://144.31.189.129/notPipe.json";
+    /**
+     * User-Agent for every request to the instance-list host and to the Invidious instances. It names the tweak,
+     * its version and the project, which the instance-list maintainer requires (a browser User-Agent that hides
+     * the client got PLE banned). The YouTube/Google requests keep the browser {@code user_agent} setting.
+     */
+    static final String INVIDIOUS_USER_AGENT =
+            "PLE-YouTube-GData/0.3.0 (+https://github.com/Basket5125/ple-official)";
     private static final long LIST_MAX_AGE_MS = 60L * 60 * 1000;
     /** Short per-instance timeouts, so a dead instance is given up on quickly and the next tried. */
     private static final int CONNECT_TIMEOUT_MS = 3000;
@@ -69,10 +76,15 @@ final class InvidiousLookup {
         if (!good.isEmpty()) set.add(good);
         String manual = normalize(config.getString("invidious_instance", ""));
         if (!manual.isEmpty()) set.add(manual);
+        // The fetched list is shuffled so phones do not all hammer the first instances on it; each phone settles
+        // on its own working one (lastGood), which spreads the load, as the instance-list maintainer requires.
+        List<String> fetched = new ArrayList<String>();
         for (String url : fetchList(config)) {
             String n = normalize(url);
-            if (!n.isEmpty()) set.add(n);
+            if (!n.isEmpty()) fetched.add(n);
         }
+        java.util.Collections.shuffle(fetched);
+        set.addAll(fetched);
         // Instances whose video links were refused lately go last, not first.
         List<String> ordered = new ArrayList<String>();
         List<String> refused = new ArrayList<String>();
@@ -101,9 +113,7 @@ final class InvidiousLookup {
         }
         List<String> list = new ArrayList<String>();
         try {
-            String userAgent = config.getString("user_agent",
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:102.0) Gecko/20100101 Firefox/102.0");
-            JSONObject root = new JSONObject(HttpClient.getUrl(url, userAgent,
+            JSONObject root = new JSONObject(HttpClient.getUrl(url, INVIDIOUS_USER_AGENT,
                     CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS));
             JSONArray array = root.optJSONArray("invidious");
             if (array != null) {
@@ -313,8 +323,9 @@ final class InvidiousLookup {
         return null;
     }
 
-    /** Instances asked at the same time, and how long the race may take in all. */
-    private static final int RACE_WIDTH = 3;
+    /** Instances asked at the same time, and how long the race may take in all. Kept low so the instances the
+     * list points to are not all hit for every play; lastGood answers alone whenever it is healthy. */
+    private static final int RACE_WIDTH = 2;
     private static final long HEAD_START_MS = 1000;
     private static final long RACE_TIMEOUT_MS = 20000;
     /** A video no instance could play is not asked for again for a while. */
@@ -367,8 +378,7 @@ final class InvidiousLookup {
      * reason to try the next instance.
      */
     private static Streams fetchFrom(String instance, String videoId, Config config) throws Exception {
-        String userAgent = config.getString("user_agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:102.0) Gecko/20100101 Firefox/102.0");
+        String userAgent = INVIDIOUS_USER_AGENT;
         JSONObject answer = new JSONObject(HttpClient.getUrl(
                 instance + "/api/v1/videos/" + videoId + "?local=true", userAgent,
                 CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS));

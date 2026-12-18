@@ -29,6 +29,14 @@ final class YoutubeiResponses {
      */
     static final int PIVOT_BAR_VERSION = 12;
 
+    /**
+     * Apps up to this version (YouTube 5.x-6.x, e.g. 5.18.5, which already uses the protobuf InnerTube browse)
+     * show the home feed as one plain vertical video list under two text tabs, Home and Music. They do not render
+     * the 2015 redesign's shelves (shelfRenderer) at all, so for them the feed is built from a flat
+     * {@link #videoSections} list like the search results, which they do render.
+     */
+    static final int EARLY_LIST_VERSION = 6;
+
     // IconType values of the 2017 apps (the enum of YouTube 12.45.56). Only the ones the app has
     // a drawable for are used; it draws an unknown icon as an empty image.
     private static final int ICON_MIX = 17;
@@ -619,6 +627,13 @@ final class YoutubeiResponses {
         if (clientMajorVersion >= PIVOT_BAR_VERSION) {
             tabs.addTab(tab("FEwhat_to_watch", "Home", true, 0, videoSections(home, now, true, avatars)));
             return finishBrowse(root, tabs, null);
+        }
+        if (clientMajorVersion <= EARLY_LIST_VERSION) {
+            // YouTube 5.x-6.x: a plain video list under two text tabs, Home and Music. They render the compact
+            // video rows (browseVideo), not the 2017 feed cards (browseFeedVideo), so feedCards stays off.
+            tabs.addTab(tab("FEwhat_to_watch", "Home", true, 0, videoSections(home, now)));
+            tabs.addTab(tab("FEmusic", "Music", false, 0, videoSections(second, now)));
+            return finishBrowse(root, tabs, textHeader("YouTube"));
         }
         if (!v11Tabs) {
             // 10.x: icon tabs like the 2015 redesign - Home (shelves), Subscriptions (or

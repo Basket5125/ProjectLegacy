@@ -58,8 +58,11 @@ public class StreamRelayEndpoint implements Endpoint {
         if (url == null) {
             return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.NOT_FOUND, "text/plain", "unknown link");
         }
+        // Identify the tweak to the upstream (usually an Invidious instance) instead of forwarding the player's
+        // own User-Agent; the instance-list maintainer asks every request to name the project. Range is still
+        // forwarded so seeking works. googlevideo, the other upstream, accepts this User-Agent just as well.
         final UpstreamResponse r = HttpClient.open(url, session.getHeaders().get("range"),
-                session.getHeaders().get("user-agent"));
+                InvidiousLookup.INVIDIOUS_USER_AGENT);
         final int code = r.statusCode();
         long length = -1;
         String lengthHeader = r.header("Content-Length");
