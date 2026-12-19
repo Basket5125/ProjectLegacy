@@ -27,6 +27,9 @@ final class Config {
         defaults.put("audio_quality", "high");
         defaults.put("ryd_enabled", "true");
         defaults.put("show_captions", "true");
+        defaults.put("home_cache_hours", "24");
+        defaults.put("home_preload", "true");
+        defaults.put("home_preload_hour", "3");
     }
 
     static Config get(Object ignored) {

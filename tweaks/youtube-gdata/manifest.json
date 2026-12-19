@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.youtube-gdata",
   "name": "YouTube (GData) Revival",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "author": {
     "name": "PLE"
   },
@@ -243,6 +243,13 @@
       "label": "YouTube sign-in (set by the in-app login)",
       "maxLength": 4096,
       "description": "The youtube.com session cookies captured by the 'Sign in to YouTube' button, so playback and the account's own feeds work. Use the 'Sign out of YouTube' button to remove it."
+    },
+    {
+      "key": "home_preload",
+      "type": "bool",
+      "label": "Preload the home page at night",
+      "default": true,
+      "description": "Rebuilds the cached home feed once a day (around 3 AM, while the engine is running) so YouTube apps open on a ready cache. The home feed is also kept for a day once built."
     }
   ]
 }

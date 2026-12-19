@@ -644,10 +644,53 @@ public class YoutubeiEndpoint implements Endpoint {
         Log.i(TAG, "browse " + id + " (app " + version + ", " + gl + ")");
 
         if (id.startsWith("FEwhat_to_watch") && YouTubeAuth.signedIn()) {
-            // Signed in: the account's own recommendations, as youtube.com shows them.
-            String key = "home_account_" + Integer.toHexString(YouTubeAuth.accountName().hashCode()) + "_t7" + (version >= YoutubeiResponses.PIVOT_BAR_VERSION ? "v12" : version >= 11 ? "v11" : version <= YoutubeiResponses.EARLY_LIST_VERSION ? "v5" : "v10");
+            recordHomeVariant(version, gl);
+            byte[] home = serveHomeSignedIn(context, config, version, gl, now, true);
+            if (home != null) return protobuf(home);
+            // The account feed was empty: fall through to the signed-out home below.
+        }
+        if (id.startsWith("FEwhat_to_watch")) {
+            recordHomeVariant(version, gl);
+            return protobuf(serveHomeSignedOut(context, config, version, gl, now, true));
+        }
+        if (id.startsWith("FEtrending") || id.startsWith("FEmusic")) {
+            boolean music = id.startsWith("FEmusic");
+            // A category of the Trending tab's bar ("vtpcat:Gaming"), or the whole chart.
+            String params = request.getParams();
+            String category = music ? "Music" : "";
+            if (!music && params.startsWith(CATEGORY_PARAMS)) {
+                String chosen = params.substring(CATEGORY_PARAMS.length());
+                for (String known : TRENDING_CATEGORIES) if (known.equals(chosen)) category = chosen;
+            }
+            boolean feedCards = version >= YoutubeiResponses.PIVOT_BAR_VERSION;
+            String key = (music ? "music_" : "trending_") + gl
+                    + (category.isEmpty() || music ? "" : "_" + category)
+                    + (feedCards ? "_v12" : "");
             byte[] cached = cached(context, key, POPULAR_MAX_AGE_MS);
             if (cached != null) return protobuf(cached);
+            List<InnertubeEndpoint.Video> videos = popular(gl, category, 30, config);
+            String title = music ? "Music" : category.isEmpty() ? "Trending" : YoutubeiResponses.tr(category);
+            net.ple.tweaks.ytgdata.proto.ChannelBarProto bar = feedCards && !music ? categoryBar() : null;
+            byte[] answer = YoutubeiResponses.videoList(music ? "FEmusic" : "Trending", title, videos, now,
+                    feedCards, feedCards ? feedAvatars(videos, config) : NO_AVATARS, bar, null);
+            if (!videos.isEmpty()) store(context, key, answer);
+            return protobuf(answer);
+        }
+        return browseRest(request, session, config, context, id, version, gl, now);
+    }
+
+    /**
+     * Signed-in home ("FEwhat_to_watch"): the account's own recommendations, as youtube.com shows them. Returns the
+     * answer bytes, or {@code null} when the account feed is empty (the caller then serves the signed-out home).
+     * With {@code useCache} false the cache is skipped and a fresh answer is built and stored (the nightly preload).
+     */
+    static byte[] serveHomeSignedIn(Ctx context, Config config, int version, String gl, long now, boolean useCache)
+            throws Exception {
+            String key = "home_account_" + Integer.toHexString(YouTubeAuth.accountName().hashCode()) + "_t7" + (version >= YoutubeiResponses.PIVOT_BAR_VERSION ? "v12" : version >= 11 ? "v11" : version <= YoutubeiResponses.EARLY_LIST_VERSION ? "v5" : "v10");
+            if (useCache) {
+                byte[] cached = cached(context, key, homeMaxAgeMs(config));
+                if (cached != null) return cached;
+            }
             final Config cfg = config;
             final String region = gl;
             // 10.x shows tabs of its own: shelves (the subscribed channels with new videos get
@@ -724,10 +767,17 @@ public class YoutubeiEndpoint implements Endpoint {
                 byte[] answer = YoutubeiResponses.home(version, home, second, now,
                         feedAvatars(all, config), true, extras);
                 store(context, key, answer);
-                return protobuf(answer);
+                return answer;
             }
-        }
-        if (id.startsWith("FEwhat_to_watch")) {
+            return null;
+    }
+
+    /**
+     * Signed-out home ("FEwhat_to_watch"): the chart, or a feed built from what this phone has searched for.
+     * Always returns answer bytes; an empty feed is not cached. {@code useCache} false forces a fresh build (preload).
+     */
+    static byte[] serveHomeSignedOut(Ctx context, Config config, int version, String gl, long now, boolean useCache)
+            throws Exception {
             final boolean v11 = version >= 11;
             String key = "home_" + gl + "_t7"
                     + (version >= YoutubeiResponses.PIVOT_BAR_VERSION ? "v12" : v11 ? "v11"
@@ -737,8 +787,10 @@ public class YoutubeiEndpoint implements Endpoint {
             // instead of the plain chart, the way the apps of today fill theirs from an account.
             boolean profiled = taste.ready();
             if (profiled) key += "_" + taste.signature();
-            byte[] cached = cached(context, key, profiled ? PROFILE_MAX_AGE_MS : POPULAR_MAX_AGE_MS);
-            if (cached != null) return protobuf(cached);
+            if (useCache) {
+                byte[] cached = cached(context, key, homeMaxAgeMs(config));
+                if (cached != null) return cached;
+            }
             List<InnertubeEndpoint.Video> home = profiled
                     ? profiledFeed(taste, gl, config, context) : popular(gl, "", 30, config);
             // Version 11 apps show the same chart as Trending; older apps have a Music tab.
@@ -747,31 +799,13 @@ public class YoutubeiEndpoint implements Endpoint {
             byte[] answer = YoutubeiResponses.home(version, home, second, now,
                     feedAvatars(home, config), false, signedOut);
             if (!home.isEmpty()) store(context, key, answer);
-            return protobuf(answer);
-        }
-        if (id.startsWith("FEtrending") || id.startsWith("FEmusic")) {
-            boolean music = id.startsWith("FEmusic");
-            // A category of the Trending tab's bar ("vtpcat:Gaming"), or the whole chart.
-            String params = request.getParams();
-            String category = music ? "Music" : "";
-            if (!music && params.startsWith(CATEGORY_PARAMS)) {
-                String chosen = params.substring(CATEGORY_PARAMS.length());
-                for (String known : TRENDING_CATEGORIES) if (known.equals(chosen)) category = chosen;
-            }
-            boolean feedCards = version >= YoutubeiResponses.PIVOT_BAR_VERSION;
-            String key = (music ? "music_" : "trending_") + gl
-                    + (category.isEmpty() || music ? "" : "_" + category)
-                    + (feedCards ? "_v12" : "");
-            byte[] cached = cached(context, key, POPULAR_MAX_AGE_MS);
-            if (cached != null) return protobuf(cached);
-            List<InnertubeEndpoint.Video> videos = popular(gl, category, 30, config);
-            String title = music ? "Music" : category.isEmpty() ? "Trending" : YoutubeiResponses.tr(category);
-            net.ple.tweaks.ytgdata.proto.ChannelBarProto bar = feedCards && !music ? categoryBar() : null;
-            byte[] answer = YoutubeiResponses.videoList(music ? "FEmusic" : "Trending", title, videos, now,
-                    feedCards, feedCards ? feedAvatars(videos, config) : NO_AVATARS, bar, null);
-            if (!videos.isEmpty()) store(context, key, answer);
-            return protobuf(answer);
-        }
+            return answer;
+    }
+
+    /** The browse ids that are not the home or Trending/Music feeds (subscriptions, library, playlists, channels). */
+    private NanoHTTPD.Response browseRest(BareAndroidRequestProto.Root request, NanoHTTPD.IHTTPSession session,
+                                          Config config, Ctx context, String id, int version, String gl, long now)
+            throws Exception {
         if (id.startsWith("FEsubscriptions") && YouTubeAuth.signedIn()) {
             String key = "subscriptions_account_" + Integer.toHexString(YouTubeAuth.accountName().hashCode()) + (version >= YoutubeiResponses.PIVOT_BAR_VERSION ? "_v12" : "");
             byte[] cached = cached(context, key, 5L * 60 * 1000);
@@ -2004,6 +2038,98 @@ public class YoutubeiEndpoint implements Endpoint {
      * older files are not read as if they were bytes; they go on the next cache clear.
      */
     private static final String ANSWER_CACHE = "youtubei_v2";
+
+    // ------------------------------------------------------------------ home cache + nightly preload
+
+    /** How long a built home page is served before it is rebuilt. Default one day (setting home_cache_hours). */
+    static long homeMaxAgeMs(Config config) {
+        int hours = config.getInt("home_cache_hours", 24);
+        if (hours < 1) hours = 1;
+        return hours * 60L * 60 * 1000;
+    }
+
+    /** The home variants ("version|gl") an app on this phone has actually asked for, newest last, kept small. */
+    private static final java.util.LinkedHashSet<String> HOME_VARIANTS = new java.util.LinkedHashSet<String>();
+    private static final int MAX_HOME_VARIANTS = 12;
+    private static final String HOME_VARIANTS_KEY = "home_variants";
+
+    /** Remembers a home variant so the nightly preload can rebuild exactly the pages this phone opens. */
+    static void recordHomeVariant(int version, String gl) {
+        String v = version + "|" + gl;
+        synchronized (HOME_VARIANTS) {
+            if (HOME_VARIANTS.contains(v)) return;
+            if (HOME_VARIANTS.size() >= MAX_HOME_VARIANTS) {
+                java.util.Iterator<String> it = HOME_VARIANTS.iterator();
+                it.next();
+                it.remove();
+            }
+            HOME_VARIANTS.add(v);
+            persistHomeVariants();
+        }
+    }
+
+    private static void persistHomeVariants() {
+        if (Host.storage == null) return;
+        StringBuilder sb = new StringBuilder();
+        for (String v : HOME_VARIANTS) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(v);
+        }
+        try {
+            Host.storage.put(HOME_VARIANTS_KEY, sb.toString());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void loadHomeVariants() {
+        if (Host.storage == null) return;
+        String csv;
+        try {
+            csv = Host.storage.get(HOME_VARIANTS_KEY);
+        } catch (Exception e) {
+            return;
+        }
+        if (csv == null || csv.isEmpty()) return;
+        for (String v : csv.split(",")) {
+            if (!v.isEmpty()) HOME_VARIANTS.add(v);
+        }
+    }
+
+    /**
+     * Rebuilds and caches the home page for every variant this phone has opened, so the next open is instant.
+     * Run off the request path (the nightly {@link HomePreloader}); each variant is built fresh (cache skipped).
+     * Returns how many variants were rebuilt.
+     */
+    static int preloadHome(Ctx context, Config config) {
+        java.util.List<String> variants;
+        synchronized (HOME_VARIANTS) {
+            if (HOME_VARIANTS.isEmpty()) loadHomeVariants();
+            variants = new java.util.ArrayList<String>(HOME_VARIANTS);
+        }
+        if (variants.isEmpty()) return 0;
+        long now = System.currentTimeMillis();
+        boolean signedIn = YouTubeAuth.signedIn();
+        int done = 0;
+        for (String v : variants) {
+            try {
+                int bar = v.indexOf('|');
+                if (bar < 0) continue;
+                int version = Integer.parseInt(v.substring(0, bar));
+                String gl = v.substring(bar + 1);
+                if (signedIn) {
+                    byte[] a = serveHomeSignedIn(context, config, version, gl, now, false);
+                    if (a == null) serveHomeSignedOut(context, config, version, gl, now, false);
+                } else {
+                    serveHomeSignedOut(context, config, version, gl, now, false);
+                }
+                done++;
+            } catch (Exception e) {
+                Log.w(TAG, "home preload " + v + " failed: " + e);
+            }
+        }
+        Log.i(TAG, "home preload: rebuilt " + done + "/" + variants.size() + " variant(s)");
+        return done;
+    }
 
     private static byte[] cached(Ctx context, String key, long maxAgeMs) {
         synchronized (MEMORY) {

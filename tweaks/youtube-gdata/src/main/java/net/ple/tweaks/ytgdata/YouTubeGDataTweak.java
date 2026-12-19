@@ -165,6 +165,8 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         UpdateCheckBypass.apply(context(), true);
         PlusServiceBlock.apply(context(), true);
         SignOutKeeper.apply(context(), true);
+        // Rebuild the home page once a day at night, so YT apps open on a ready cache.
+        HomePreloader.start();
     }
 
     @Override
@@ -173,6 +175,7 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         UpdateCheckBypass.apply(context(), false);
         PlusServiceBlock.apply(context(), false);
         SignOutKeeper.apply(context(), false);
+        HomePreloader.stop();
     }
 
     private static void register(Router router, String host, Object[][] routes) {

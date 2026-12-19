@@ -30,7 +30,7 @@ final class InvidiousLookup {
      * the client got PLE banned). The YouTube/Google requests keep the browser {@code user_agent} setting.
      */
     static final String INVIDIOUS_USER_AGENT =
-            "PLE-YouTube-GData/0.3.0 (+https://github.com/Basket5125/ple-official)";
+            "PLE-YouTube-GData/0.4.0 (+https://github.com/Basket5125/ple-official)";
     private static final long LIST_MAX_AGE_MS = 60L * 60 * 1000;
     /** Short per-instance timeouts, so a dead instance is given up on quickly and the next tried. */
     private static final int CONNECT_TIMEOUT_MS = 3000;
