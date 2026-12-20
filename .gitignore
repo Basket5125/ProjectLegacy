@@ -11,6 +11,7 @@ captures/
 .idea/
 *.iml
 .vscode/
+.vs/
 out/
 
 # OS
