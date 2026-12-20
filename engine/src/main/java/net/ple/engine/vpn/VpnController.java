@@ -3,15 +3,16 @@ package net.ple.engine.vpn;
 import android.content.Context;
 import android.net.VpnService;
 import android.os.Build;
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.ple.engine.core.vpn.VpnConfig;
+import net.ple.engine.net.DnsServers;
 
 /**
  * Engine-side handle of the VPN mode (ADR-0014). The pool mirrors the loopback allocation: {@code 127.80.a.b} in
@@ -24,7 +25,9 @@ public final class VpnController {
     private static final int HTTP_PORT = 18080;
     private static final long START_TIMEOUT_MS = 15000;
 
-    private static volatile VpnConfig config = buildConfig(Collections.<String, String>emptyMap());
+    private static volatile Map<String, String> hosts = Collections.emptyMap();
+    private static volatile List<InetSocketAddress> upstreamDns = Collections.emptyList();
+    private static volatile VpnConfig config = buildConfig(hosts, upstreamDns);
 
     private VpnController() {
     }
@@ -48,19 +51,24 @@ public final class VpnController {
         if (isRunning()) {
             return;
         }
+        upstreamDns = DnsServers.get(context);
+        config = buildConfig(hosts, upstreamDns);
         if (!PleVpnService.startAndWait(context, START_TIMEOUT_MS)) {
             String why = PleVpnService.lastError();
             throw new IllegalStateException(why != null ? why : "VPN did not come up within 15 s");
         }
     }
 
-    public static void stop(Context context) {
+    public static synchronized void stop(Context context) {
         PleVpnService.stop(context);
+        upstreamDns = Collections.emptyList();
+        config = buildConfig(hosts, upstreamDns);
     }
 
     /** @param hosts host (or {@code *.suffix}) to its {@code 127.80.a.b} address, as allocated by the engine */
-    public static void sync(Map<String, String> hosts) {
-        config = buildConfig(hosts);
+    public static void sync(Map<String, String> updatedHosts) {
+        hosts = Collections.unmodifiableMap(new LinkedHashMap<String, String>(updatedHosts));
+        config = buildConfig(hosts, upstreamDns);
         PleVpnService s = PleVpnService.running();
         if (s != null) {
             s.update(config);
@@ -69,6 +77,12 @@ public final class VpnController {
 
     static VpnConfig currentConfig() {
         return config;
+    }
+
+    /** DNS servers from the active network, or the pre-VPN network captured when VPN mode started. */
+    public static List<InetSocketAddress> dnsServers(Context context) throws IOException {
+        List<InetSocketAddress> configured = upstreamDns;
+        return isRunning() && !configured.isEmpty() ? configured : DnsServers.get(context);
     }
 
     public static String stats() {
@@ -85,7 +99,7 @@ public final class VpnController {
         return "10.112." + p[2] + "." + p[3];
     }
 
-    static VpnConfig buildConfig(Map<String, String> hosts) {
+    static VpnConfig buildConfig(Map<String, String> hosts, List<InetSocketAddress> dns) {
         Map<String, InetAddress> exact = new LinkedHashMap<String, InetAddress>();
         Map<String, InetAddress> wild = new LinkedHashMap<String, InetAddress>();
         try {
@@ -97,13 +111,10 @@ public final class VpnController {
                     exact.put(e.getKey(), a);
                 }
             }
-            List<InetSocketAddress> dns = new ArrayList<InetSocketAddress>();
-            dns.add(new InetSocketAddress(InetAddress.getByName("1.1.1.1"), 53));
-            dns.add(new InetSocketAddress(InetAddress.getByName("8.8.8.8"), 53));
             InetAddress loopback = InetAddress.getByName("127.0.0.1");
             return new VpnConfig(InetAddress.getByName(PleVpnService.ADDRESS), InetAddress.getByName(PleVpnService.DNS),
-                    Collections.unmodifiableMap(exact), Collections.unmodifiableMap(wild),
-                    Collections.unmodifiableList(dns), new InetSocketAddress(loopback, TLS_PORT),
+                    Collections.unmodifiableMap(exact), Collections.unmodifiableMap(wild), dns,
+                    new InetSocketAddress(loopback, TLS_PORT),
                     new InetSocketAddress(loopback, HTTP_PORT));
         } catch (UnknownHostException e) {
             // Only numeric literals are parsed here; this cannot happen.

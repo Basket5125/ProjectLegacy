@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     `java-library`
 }
@@ -6,11 +8,13 @@ plugins {
 // `ple build` + `ple pack` from this directory.
 
 // Framework classes (SQLite for the history import, BitmapFactory for avatars) come from android.jar.
-val androidSdk: String = rootProject.file("local.properties").takeIf { it.exists() }?.readLines()
-    ?.firstOrNull { it.startsWith("sdk.dir=") }?.substringAfter("=") ?: (System.getenv("ANDROID_HOME") ?: "")
+val androidSdk: String = rootProject.file("local.properties").takeIf { it.exists() }?.let { file ->
+    Properties().apply { file.inputStream().use { load(it) } }.getProperty("sdk.dir")
+} ?: (System.getenv("ANDROID_HOME") ?: "")
 
 dependencies {
     compileOnly(project(":sdk"))
     compileOnly(files("$androidSdk/platforms/android-34/android.jar"))
     testImplementation(project(":sdk"))
 }
+

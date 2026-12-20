@@ -17,12 +17,11 @@ import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
 import net.ple.engine.core.dns.DnsResolver;
 import net.ple.engine.core.dns.DnsTransport;
-import net.ple.engine.core.dns.DohTransport;
 import net.ple.engine.core.dns.UdpTransport;
 import net.ple.engine.core.upstream.CaBundle;
 import net.ple.engine.core.upstream.UpstreamClientFactory;
 import net.ple.engine.log.EngineLogImpl;
-import okhttp3.Dns;
+import net.ple.engine.vpn.VpnController;
 import okhttp3.OkHttpClient;
 import org.conscrypt.Conscrypt;
 
@@ -75,17 +74,15 @@ public final class UpstreamStack {
         if (tls == null) {
             throw new IOException(unavailableReason);
         }
-        OkHttpClient bootstrap = UpstreamClientFactory.create(tls, trust, Dns.SYSTEM);
         List<DnsTransport> transports = new ArrayList<DnsTransport>();
-        transports.add(new DohTransport(DohTransport.cloudflare(), bootstrap));
-        transports.add(new DohTransport(DohTransport.google(), bootstrap));
-        transports.add(new UdpTransport(new InetSocketAddress("1.1.1.1", 53)));
-        transports.add(new UdpTransport(new InetSocketAddress("8.8.8.8", 53)));
+        for (InetSocketAddress server : VpnController.dnsServers(context)) {
+            transports.add(new UdpTransport(server));
+        }
         DnsResolver dns = new DnsResolver(transports, false, log, DnsResolver.systemClock());
         client = UpstreamClientFactory.create(tls, trust, dns);
         tlsContext = tls;
         dnsResolver = dns;
-        log.info("engine", "upstream stack ready (TLS: " + provider + ", bundled CA set, own DNS)");
+        log.info("engine", "upstream stack ready (TLS: " + provider + ", bundled CA set, network DNS)");
         return client;
     }
 

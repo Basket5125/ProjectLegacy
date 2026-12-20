@@ -16,7 +16,7 @@ deterministic; on-device tests are slow and brittle. We want to test as much as 
 
 | Module | Type | Contents |
 |---|---|---|
-| `engine-core` | java-library (animal-sniffer API 9) | ClientHello/SNI parser, TLS server on `SSLEngine` (blocking sockets, thread pool), HTTP/1.1 parser/serializer, route router, implementation of `net.ple.sdk.Request`, handler isolation (timeout, 502), upstream client (OkHttp 3.12.13 + injected `SSLSocketFactory`/`X509TrustManager`), own DNS resolver (DoH + UDP) |
+| `engine-core` | java-library (animal-sniffer API 9) | ClientHello/SNI parser, TLS server on `SSLEngine` (blocking sockets, thread pool), HTTP/1.1 parser/serializer, route router, implementation of `net.ple.sdk.Request`, handler isolation (timeout, 502), upstream client (OkHttp 3.12.13 + injected `SSLSocketFactory`/`X509TrustManager`), own DNS resolver (configured network DNS over UDP) |
 | `pki` | java-library (API 9) | device CA, leaf certificates, cache, `subject_hash_old`, PEM export / `cacerts` format, BKS-V1 writing |
 | `root` | android-library | `su` session with a marker protocol, su detection, hosts file (managed block), iptables (`PLE_OUTPUT`), system CA store; text logic in classes without Android API (JVM tests) |
 | `engine` | android-library | `EngineService` (`:engine` process, foreground), boot, IPC (`Messenger`), capabilities with reference counting and reconciliation, allocation of `127.80.x.y` addresses, tweak manager (verification + resolver from `format`, `DexClassLoader`), `TweakContext`, Conscrypt probe, secret store |
@@ -41,8 +41,9 @@ connects them through small adapters (contracts in `net.ple.engine.core.spi`).
 5. **Tweak isolation:** `DexClassLoader` with a filtering parent — only `java.*`, `javax.*`,
    `android.*`, `net.ple.sdk.*` are visible; engine internals, BC, OkHttp — not visible. Handler exception → 502 + log;
    handler timeout (default 30 s) → 504; N=5 failures in 60 s → the tweak is disabled automatically.
-6. **Upstream not through the system:** our own resolver (DoH to a bootstrap IP, UDP fallback) injected into
-   OkHttp as `Dns` — the system resolver returns `127.80.x.y` for intercepted hosts (a loop).
+6. **Upstream not through the system resolver:** our own UDP resolver, using the active network's configured DNS
+   servers (from `LinkProperties`, or legacy DNS properties on older Android), is injected into OkHttp as `Dns` —
+   the system resolver returns `127.80.x.y` for intercepted hosts (a loop). No public resolver is hardcoded.
 7. **Persistent state** (host map, capabilities, installed tweaks, settings) in private JSON files written
    atomically (write to a temp file + `rename`). No SQLite — simpler and sufficient.
 

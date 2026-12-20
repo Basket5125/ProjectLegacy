@@ -60,16 +60,6 @@ public final class DohTransport implements DnsTransport {
         }
     }
 
-    /** Cloudflare: {@code https://cloudflare-dns.com/dns-query} via 1.1.1.1 / 1.0.0.1. */
-    public static Endpoint cloudflare() {
-        return new Endpoint("https://cloudflare-dns.com/dns-query", "1.1.1.1", "1.0.0.1");
-    }
-
-    /** Google: {@code https://dns.google/dns-query} via 8.8.8.8 / 8.8.4.4. */
-    public static Endpoint google() {
-        return new Endpoint("https://dns.google/dns-query", "8.8.8.8", "8.8.4.4");
-    }
-
     private final Endpoint endpoint;
     private final OkHttpClient client;
 

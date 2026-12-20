@@ -15,8 +15,9 @@ apps) trust CAs in the user store, which KeyChain can install (the system then r
 1. **Narrow VPN.** The TUN interface `10.111.0.1/32` routes only the PLE pool `10.112.0.0/16` and the fake DNS
    server `10.111.0.53`, which is the VPN's only DNS server. Other traffic does not enter the VPN.
 2. **Fake DNS.** For intercepted hosts (exact or wildcard rules) it answers with a pool address in `10.112.0.0/16`.
-   Wildcards work here, unlike in the hosts-file mode. Every other query is forwarded unchanged to real DNS servers
-   over protected UDP sockets, and the reply is relayed back with the same id.
+   Wildcards work here, unlike in the hosts-file mode. Every other query is forwarded unchanged to the active network's
+   configured DNS servers (captured before the VPN starts) over protected UDP sockets, and the reply is relayed back
+   with the same id.
 3. **Userspace TCP in pure Java** (`engine-core`, `net.ple.engine.core.vpn`). It terminates TCP connections to pool
    addresses on ports 443 and 80 (minimal server-side state machine: SYN, ACK, data, FIN/RST, retransmission of our
    segments, receive window) and relays the bytes to the engine's local server. The pool address identifies the
