@@ -1,5 +1,6 @@
 package net.ple.tweaks.ytgdata;
 
+import net.ple.tweaks.ytgdata.proto.AndroidFullNextProto;
 import net.ple.tweaks.ytgdata.proto.AndroidNextRequestProto;
 import net.ple.tweaks.ytgdata.proto.AndroidSearchRequestProto;
 import net.ple.tweaks.ytgdata.proto.BareAndroidRequestProto;
@@ -71,7 +72,7 @@ public class YoutubeiEndpoint implements Endpoint {
         Log.i(TAG, "req " + mode + " " + session.getUri()
                 + (auth == null ? " (no auth)" : auth.toLowerCase(java.util.Locale.US).startsWith("bearer")
                         ? " (Bearer len " + auth.length() + ")" : " (" + auth.split(" ")[0] + ")"));
-        if ("config".equals(mode)) return config(session);
+        if ("config".equals(mode)) return config(session, body, config);
         if ("device_204".equals(mode)) {
             return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.NO_CONTENT, "text/plain", "");
         }
@@ -93,7 +94,7 @@ public class YoutubeiEndpoint implements Endpoint {
             // A signed-in v12 gets the top bar youtube.com sent it: camera and the account avatar.
             if (auth != null && version >= SIGN_IN_VERSION && YouTubeAuth.signedIn()) {
                 ProtoWriter out = new ProtoWriter();
-                out.writeBytes(4, bytesField(MOBILE_TOPBAR_RENDERER, topbar(config)));  // adjb.items
+                out.writeBytes(4, bytesField(MOBILE_TOPBAR_RENDERER, topbar(config, version)));  // adjb.items
                 byte[] extra = out.toByteArray();
                 byte[] joined = new byte[guide.length + extra.length];
                 System.arraycopy(guide, 0, joined, 0, guide.length);
@@ -103,12 +104,21 @@ public class YoutubeiEndpoint implements Endpoint {
             if (auth != null && version < SIGN_IN_VERSION && YouTubeAuth.signedIn()) {
                 guide = signedInDrawer(config);
             }
-            return protobuf(guide);
+            return protobuf(guideWithMiniPlayerConfig(guide, version,
+                    YoutubeiResponses.isClient143853() && config.getBool("home_music_originals", true)));
         }
         if ("unknown".equals(mode)) {
             // A /youtubei/v1 endpoint this proxy does not serve (liking, subscribing, uploading).
             // An empty message leaves that part of the screen empty; a 404 or a 400 shows an error.
             String path = session.getUri().substring(session.getUri().indexOf("/v1/") + 4);
+            guideVersion(body, session);
+            if ("account/get_setting".equals(path)) {
+                return protobuf(YoutubeiResponses.autoplaySettings());
+            }
+            byte[] notificationAction = NotificationActions.answer(path, body);
+            if (notificationAction != null) return protobuf(notificationAction);
+            byte[] commentAction = CommentActions.answer(path, body, config);
+            if (commentAction != null) return protobuf(commentAction);
             // The apps drop a zero-length answer without calling back (the like button would never
             // turn on), so these get a message with one field the app does not know and skips.
             byte[] action = AccountActions.answer(path, body, config);
@@ -117,7 +127,10 @@ public class YoutubeiEndpoint implements Endpoint {
             return protobuf(new byte[0]);
         }
 
-        if ("search".equals(mode)) return search(body, config, context);
+        if ("search".equals(mode)) {
+            guideVersion(body, session);
+            return search(body, config, context);
+        }
         BareAndroidRequestProto.Root request;
         try {
             request = BareAndroidRequestProto.Root.parseFrom(body);
@@ -147,6 +160,7 @@ public class YoutubeiEndpoint implements Endpoint {
     private static final int ACCOUNT_SECTION_LIST_RENDERER = 77108254;
     private static final int ACCOUNT_ITEM_RENDERER = 63434476;
     private static final int ACCOUNT_ITEM = 62381864;                 // Lable -> Labkz
+    private static final int ACCOUNT_GROUP_HEADER = 74902114;
     private static final int SELECT_ACTIVE_IDENTITY_ENDPOINT = 77196420; // acdz.cv -> afdl
     private static final int DATASYNC_ID_TOKEN = 77196997;            // Lablv.a -> Laehq (identity id)
     private static final int ACCOUNT_NAME_TOKEN = 77208462;           // Lablv.c -> Labps (account name)
@@ -164,6 +178,7 @@ public class YoutubeiEndpoint implements Endpoint {
     private NanoHTTPD.Response accountsList(NanoHTTPD.IHTTPSession session, byte[] body,
                                             Config config) {
         if (!YouTubeAuth.signedIn()) return protobuf(new byte[0]);
+        guideVersion(body, session);
         byte[] sectionUnion = bytesField(ACCOUNT_SECTION_LIST_RENDERER, accountSection(config));  // ablq
         return protobuf(bytesField(3, sectionUnion));                              // ablp contents
     }
@@ -200,11 +215,26 @@ public class YoutubeiEndpoint implements Endpoint {
         account.writeBool(8, true);                          // m: hasChannel
         account.writeBool(10, false);                        // n: isDisabled
         account.writeBytes(12, endpoint);                    // f: NavigationEndpoint
+        if (YoutubeiResponses.isClient143853()) {
+            String channel = ownChannel(config);
+            if (!channel.isEmpty()) {
+                try {
+                    String subscribers = ChannelEndpoint.fetchProfileInfo(channel, config).subscribers;
+                    if (!subscribers.isEmpty()) account.writeBytes(13, formattedString(subscribers));
+                } catch (Exception e) {
+                    Log.w(TAG, "account subscriber lookup failed: " + e);
+                }
+            }
+        }
         byte[] accountUnion = bytesField(ACCOUNT_ITEM, account.toByteArray());  // Lable
 
         ProtoWriter item = new ProtoWriter();                // ablc accountItemRenderer
         item.writeBytes(1, accountUnion);
         item.writeBytes(5, formattedString(name));
+        if (YoutubeiResponses.isClient143853() && !YouTubeAuth.storedEmail().isEmpty()) {
+            item.writeBytes(7, bytesField(ACCOUNT_GROUP_HEADER,
+                    bytesField(1, formattedString(YouTubeAuth.storedEmail()))));
+        }
 
         byte[] itemUnion = bytesField(ACCOUNT_ITEM_RENDERER, item.toByteArray());  // abli
         return bytesField(1, itemUnion);                                           // ablf
@@ -358,8 +388,13 @@ public class YoutubeiEndpoint implements Endpoint {
     private static final int ACTIVE_ACCOUNT_HEADER = 77195710;
     private static final int MENU_SECTION = 122175950;
     private static final int COMPACT_LINK = 79129962;
+    private static final int MENU_TITLE = 123890900;
+    private static final int MENU_FOOTER = 242554289;
     // NavigationEndpoint (acdz) fields the menu uses; each has a handler in the app (cdv's map).
     private static final int UPLOAD_ENDPOINT = 63555155;      // afur: the system's video picker
+    private static final int CAMERA_ENDPOINT = 98957793;      // 14.38.53: native camera/gallery
+    private static final int CREATION_ENTRY_ENDPOINT = 144891985;
+    private static final int CREATION_ENTRY_RENDERER = 144798207;
     private static final int SETTINGS_ENDPOINT = 50078082;    // absm: SettingsActivity
     private static final int SIGN_OUT_ENDPOINT = 54240896;    // afie: signs the app out
     private static final int SIGN_IN_ENDPOINT = 49706687;     // afic: the account picker
@@ -372,16 +407,32 @@ public class YoutubeiEndpoint implements Endpoint {
     private static final int ICON_SWITCH_ACCOUNT = 182;
     private static final int ICON_SETTINGS = 44;
     private static final int ICON_EXIT = 381;
+    private static final int ICON_CREATOR_STUDIO = 34;
+    private static final int ICON_ANALYTICS = 149;
+    private static final int ICON_YOUTUBE = 117;
+    private static final int ICON_MEMBERSHIPS = 501;
+    private static final int ICON_INCOGNITO = 504;
+    private static final int ICON_PRIVACY = 573;
+    private static final int ICON_HELP = 80;
+    private static final int ICON_YOUTUBE_TV = 369;
 
-    private static byte[] topbar(Config config) {
+    private static byte[] topbar(Config config, int clientVersion) {
         ProtoWriter camera = new ProtoWriter();                      // abxa buttonRenderer
         camera.writeBytes(8, icon(ICON_VIDEO_CAMERA));
-        camera.writeBytes(9, bytesField(UPLOAD_ENDPOINT, new byte[0]));
+        if (YoutubeiResponses.isClient143853() && config.getBool("second_create_menu", false)) {
+            camera.writeBytes(9, creationEntry());
+        } else {
+            camera.writeBytes(9, bytesField(clientVersion == 14 ? CAMERA_ENDPOINT : UPLOAD_ENDPOINT,
+                    new byte[0]));
+        }
         camera.writeBytes(10, stringMessage(YoutubeiResponses.tr("Upload")));
 
         String email = signedInEmail(config);
         String name = YouTubeAuth.accountName();
-        if (name.isEmpty()) name = email;
+        boolean account2019 = YoutubeiResponses.isClient143853();
+        boolean newAccountMenu = account2019 && config.getBool("new_account_menu", false);
+        boolean premiumAppearance = account2019 && config.getBool("home_music_originals", true);
+        if (name.isEmpty()) name = account2019 ? YoutubeiResponses.tr("Account") : email;
         String picture = YouTubeAuth.accountPhoto();
         ProtoWriter photo = new ProtoWriter();                       // afov
         photo.writeBytes(1, thumbnail(picture.isEmpty() ? DEFAULT_AVATAR
@@ -390,30 +441,90 @@ public class YoutubeiEndpoint implements Endpoint {
         ProtoWriter header = new ProtoWriter();                      // ablu
         header.writeBytes(1, formattedString(name));
         header.writeBytes(2, photo.toByteArray());
-        header.writeBytes(7, formattedString(email));
+        if (newAccountMenu || premiumAppearance) {
+            if (!YouTubeAuth.storedEmail().isEmpty()) header.writeBytes(9, formattedString(email));
+            header.writeBytes(11, formattedString(YoutubeiResponses.tr("Manage your Google Account")));
+        } else if (!account2019) {
+            header.writeBytes(7, formattedString(email));
+        }
+        if (premiumAppearance) header.writeBytes(7, formattedString("YouTube Premium"));
 
         ProtoWriter section = new ProtoWriter();                     // aeep
         String channel = ownChannel(config);
+        byte[] channelEndpoint = null;
         if (!channel.isEmpty()) {
             ProtoWriter browse = new ProtoWriter();                  // abwg
             browse.writeString(2, channel);
+            channelEndpoint = bytesField(BROWSE_ENDPOINT, browse.toByteArray());
+        }
+        if (channelEndpoint != null || account2019) {
             section.writeBytes(1, bytesField(COMPACT_LINK, menuLink(ICON_ACCOUNT_BOX,
-                    YoutubeiResponses.tr("My channel"), bytesField(BROWSE_ENDPOINT, browse.toByteArray()))));
+                    YoutubeiResponses.tr(account2019 ? "Your channel" : "My channel"), channelEndpoint)));
+        }
+        if (account2019 && !newAccountMenu) {
+            section.writeBytes(1, bytesField(COMPACT_LINK, menuLink(ICON_CREATOR_STUDIO,
+                    YoutubeiResponses.tr("YouTube Studio"),
+                    new AndroidFullNextProto.NavigationData().setUrl("https://studio.youtube.com/").toByteArray())));
+        }
+        if (account2019) {
+            section.writeBytes(1, bytesField(COMPACT_LINK, menuLink(ICON_ANALYTICS,
+                    YoutubeiResponses.tr("Time watched"), newAccountMenu
+                            ? menuUrl("https://www.youtube.com/account_time_watched") : null)));
+            if (newAccountMenu) {
+                section.writeBytes(1, bytesField(COMPACT_LINK, menuLink(ICON_YOUTUBE_TV,
+                        YoutubeiResponses.tr("Get YouTube TV"), menuUrl("https://tv.youtube.com/"))));
+            }
+            if (!premiumAppearance) {
+                section.writeBytes(1, bytesField(COMPACT_LINK, menuLink(ICON_YOUTUBE,
+                        YoutubeiResponses.tr("Get YouTube Premium"), newAccountMenu
+                                ? menuUrl("https://www.youtube.com/premium") : null)));
+            }
+            section.writeBytes(1, bytesField(COMPACT_LINK, menuLink(ICON_MEMBERSHIPS,
+                    YoutubeiResponses.tr("Paid memberships"), newAccountMenu
+                            ? menuUrl("https://www.youtube.com/paid_memberships") : null)));
         }
         section.writeBytes(1, bytesField(COMPACT_LINK, menuLink(ICON_SWITCH_ACCOUNT,
                 YoutubeiResponses.tr("Switch account"), bytesField(SIGN_IN_ENDPOINT, new byte[0]))));
-        section.writeBytes(1, bytesField(COMPACT_LINK, menuLink(ICON_SETTINGS,
-                YoutubeiResponses.tr("Settings"), bytesField(SETTINGS_ENDPOINT, new byte[0]))));
-        section.writeBytes(1, bytesField(COMPACT_LINK, menuLink(ICON_EXIT,
-                YoutubeiResponses.tr("Sign out"), bytesField(SIGN_OUT_ENDPOINT, new byte[0]))));
 
         ProtoWriter menu = new ProtoWriter();                        // aeen
         menu.writeBytes(1, bytesField(ACTIVE_ACCOUNT_HEADER, header.toByteArray()));
+        if (account2019) {
+            section.writeBytes(1, bytesField(COMPACT_LINK, menuLink(ICON_INCOGNITO,
+                    YoutubeiResponses.tr("Turn on Incognito"), null)));
+            menu.writeBytes(2, bytesField(MENU_SECTION, section.toByteArray()));
+            section = new ProtoWriter();
+        }
+        section.writeBytes(1, bytesField(COMPACT_LINK, menuLink(ICON_SETTINGS,
+                YoutubeiResponses.tr("Settings"), bytesField(SETTINGS_ENDPOINT, new byte[0]))));
+        if (account2019 && !newAccountMenu) {
+            section.writeBytes(1, bytesField(COMPACT_LINK, menuLink(ICON_PRIVACY,
+                    YoutubeiResponses.tr("Terms & privacy policy"), null)));
+        }
+        if (account2019) {
+            section.writeBytes(1, bytesField(COMPACT_LINK, menuLink(ICON_HELP,
+                    YoutubeiResponses.tr("Help & feedback"), newAccountMenu
+                            ? menuUrl("https://support.google.com/youtube/") : null)));
+        } else {
+            section.writeBytes(1, bytesField(COMPACT_LINK, menuLink(ICON_EXIT,
+                    YoutubeiResponses.tr("Sign out"), bytesField(SIGN_OUT_ENDPOINT, new byte[0]))));
+        }
         menu.writeBytes(2, bytesField(MENU_SECTION, section.toByteArray()));
+        if (newAccountMenu) {
+            ProtoWriter footer = new ProtoWriter();
+            footer.writeBytes(1, formattedString(YoutubeiResponses.tr("Privacy Policy")));
+            footer.writeBytes(2, formattedString(YoutubeiResponses.tr("Terms of Service")));
+            footer.writeBytes(4, menuUrl("https://policies.google.com/privacy"));
+            footer.writeBytes(5, menuUrl("https://www.youtube.com/t/terms"));
+            menu.writeBytes(5, bytesField(MENU_FOOTER, footer.toByteArray()));
+        }
+        if (account2019) {
+            menu.writeBytes(6, bytesField(MENU_TITLE, bytesField(2, formattedString(YoutubeiResponses.tr("Account")))));
+        }
 
         ProtoWriter avatar = new ProtoWriter();                      // afqs
         avatar.writeBytes(2, photo.toByteArray());
         avatar.writeBytes(3, bytesField(MULTI_PAGE_MENU, menu.toByteArray()));
+        if (account2019) avatar.writeBool(12, premiumAppearance);
 
         ProtoWriter bar = new ProtoWriter();                         // aedl
         // Search, as the app expects it here: a button with an empty searchEndpoint (afcn), which
@@ -429,13 +540,36 @@ public class YoutubeiEndpoint implements Endpoint {
         return bar.toByteArray();
     }
 
+    private static byte[] creationEntry() {
+        ProtoWriter sheet = new ProtoWriter();
+        sheet.writeBytes(1, creationOption("Video", 370, bytesField(CAMERA_ENDPOINT, new byte[0])));
+        sheet.writeBytes(1, creationOption("Live", 372, new byte[0]));
+        sheet.writeBytes(1, creationOption("Story", 371, new byte[0]));
+        sheet.writeBytes(1, creationOption("Post", 390, new byte[0]));
+        sheet.writeBytes(2, formattedString(YoutubeiResponses.tr("Create")));
+        return bytesField(CREATION_ENTRY_ENDPOINT,
+                bytesField(1, bytesField(CREATION_ENTRY_RENDERER, sheet.toByteArray())));
+    }
+
+    private static byte[] creationOption(String title, int iconType, byte[] endpoint) {
+        ProtoWriter button = new ProtoWriter();
+        button.writeBytes(5, formattedString(YoutubeiResponses.tr(title)));
+        button.writeBytes(8, icon(iconType));
+        button.writeBytes(9, endpoint);
+        return bytesField(TOPBAR_BUTTON, button.toByteArray());
+    }
+
     /** compactLinkRenderer acgl: icon = 1, title = 3, navigationEndpoint = 4. */
     private static byte[] menuLink(int iconType, String title, byte[] endpoint) {
         ProtoWriter link = new ProtoWriter();
         link.writeBytes(1, icon(iconType));
         link.writeBytes(3, formattedString(title));
-        link.writeBytes(4, endpoint);
+        if (endpoint != null) link.writeBytes(4, endpoint);
         return link.toByteArray();
+    }
+
+    private static byte[] menuUrl(String url) {
+        return new AndroidFullNextProto.NavigationData().setUrl(url).toByteArray();
     }
 
     /** Icon adkz {iconType = 1}. */
@@ -490,6 +624,18 @@ public class YoutubeiEndpoint implements Endpoint {
     private static final String TOP_COMMENTS_SORT_TOKEN = "cs";
     /** Top comments continued in their own section (apps from 12 on). */
     private static final String SECTION_COMMENTS_TOKEN = "ci";
+    private static final String REPLIES_TOKEN = "cr";
+    private static final String NOTIFICATION_COMMENTS_TOKEN = "nc";
+    private static final String POST_COMMENTS_TOKEN = "pc";
+    private static final String POST_SORT_TOKEN = "ps";
+
+    static String postSortToken(String params, String upstream) {
+        try {
+            return continuationToken(POST_SORT_TOKEN, 0, params + "|" + java.net.URLEncoder.encode(upstream, "UTF-8"));
+        } catch (java.io.UnsupportedEncodingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     /** The reload tokens of the comments' sort menu: top comments, newest first. */
     static String commentsSortToken(String videoId, boolean newest) {
@@ -509,6 +655,12 @@ public class YoutubeiEndpoint implements Endpoint {
     private static final String COMMUNITY_TOKEN = "p";
     private static final String PLAYLISTS_TOKEN = "l";
     private static final String RELATED_TOKEN = "r";
+    /**
+     * Home's next pages (12.x). The argument is YouTube's own token for the account's feed, or
+     * "-" for the chart shown signed out, which goes on up to {@link #HOME_CHART_MAX} videos.
+     */
+    private static final String HOME_TOKEN = "h";
+    private static final int HOME_CHART_MAX = 200;
 
     private static String continuationToken(String kind, int offset, String argument) {
         return TOKEN_PREFIX + kind + "|" + offset + "|" + argument;
@@ -603,6 +755,42 @@ public class YoutubeiEndpoint implements Endpoint {
         return found;
     }
 
+    private static YoutubeiResponses.CreatorShelf loadCreatorShelf(
+            List<InnertubeEndpoint.Video> trending, Config config, Ctx context) {
+        java.util.Set<String> tried = new java.util.HashSet<String>();
+        for (InnertubeEndpoint.Video candidate : trending) {
+            if (!candidate.channelId.matches("UC[A-Za-z0-9_-]{22}")
+                    || candidate.channel.trim().isEmpty() || !tried.add(candidate.channelId)) continue;
+            if (tried.size() > 3) break;
+            try {
+                ChannelEndpoint.Uploads uploads = ChannelEndpoint.loadUploads(candidate.channelId, 6, config);
+                List<InnertubeEndpoint.Video> videos = new ArrayList<InnertubeEndpoint.Video>();
+                for (InnertubeEndpoint.Video video : uploads.videos) {
+                    if (video.id.matches("[A-Za-z0-9_-]{11}") && !video.title.trim().isEmpty()) {
+                        videos.add(video);
+                    }
+                }
+                if (videos.isEmpty()) continue;
+                YoutubeiResponses.CreatorShelf creator = new YoutubeiResponses.CreatorShelf();
+                creator.channelId = candidate.channelId;
+                creator.channelName = candidate.channel;
+                creator.avatar = candidate.channelAvatar;
+                creator.videos = videos;
+                creator.metadataComplete = InnertubeEndpoint.enrichVideos(videos, config, context);
+                return creator;
+            } catch (Exception e) {
+                Log.w(TAG, "Creator uploads unavailable for " + candidate.channelId, e);
+            }
+        }
+        Log.i(TAG, "No creator uploads available for Trending");
+        return null;
+    }
+
+    private static boolean shouldLoadCreatorShelf(boolean client2019, boolean music,
+                                                   String category, String params) {
+        return client2019 && !music && category.isEmpty() && !params.startsWith(CATEGORY_PARAMS);
+    }
+
     /** What a loader gave within {@link #EXTRAS_WAIT_MS}, or {@code fallback}. */
     private static <T> T await(Future<T> pending, T fallback) {
         if (pending == null) return fallback;
@@ -637,21 +825,90 @@ public class YoutubeiEndpoint implements Endpoint {
         int version = clientMajorVersion(request, session);
         String gl = InnertubeEndpoint.popularRegion(requestRegion(request), config);
         if (!request.getContinuation().isEmpty()) {
+            String[] token = parseToken(request.getContinuation());
+            if (token != null && REPLIES_TOKEN.equals(token[0])) {
+                return repliesPage(token[2], tokenOffset(token), config);
+            }
+            if (token != null && NOTIFICATION_COMMENTS_TOKEN.equals(token[0])) {
+                return notificationCommentsPage(token[2], tokenOffset(token), config, false);
+            }
+            if (token != null && POST_COMMENTS_TOKEN.equals(token[0])) {
+                return postDetailPage(token[2], tokenOffset(token), config, false);
+            }
+            if (token != null && POST_SORT_TOKEN.equals(token[0])) {
+                return postDetailPage(token[2], 0, config, true);
+            }
+            if (token != null && "cl".equals(token[0]) && YoutubeiResponses.isClient143853()
+                    && YouTubeAuth.signedIn() && token[2].matches("[0-2]:[01]")) {
+                return protobuf(YoutubeiResponses.nativeChannelList(
+                        InnertubeEndpoint.subscribedChannels(config), token[2].charAt(0) - '0',
+                        token[2].endsWith(":1"), true));
+            }
+            if (token != null && HOME_TOKEN.equals(token[0])) return homePage(token, gl, config);
             return browseContinuation(request.getContinuation(), config, context);
+        }
+        if ("FEpost_detail".equals(id) && YoutubeiResponses.isClient143853()) {
+            return postDetailPage(request.getParams(), 0, config, true);
+        }
+        if (id.startsWith(ReplyPage.PREFIX)) return repliesPage(id, 0, config);
+        if (id.startsWith(NotificationCommentPage.PREFIX)) {
+            NotificationCommentPage page = NotificationCommentPage.parse(id);
+            InnertubeEndpoint.HighlightedComment result;
+            try {
+                result = InnertubeEndpoint.notificationComment(page, config);
+            } catch (Exception error) {
+                Log.w(TAG, "Could not load notification comment", error);
+                return protobuf(YoutubeiResponses.highlightedCommentUnavailable());
+            }
+            try {
+                return notificationCommentsPage(page.browseId(), 0, config, true, result);
+            } catch (Exception error) {
+                Log.w(TAG, "Could not load remaining comments", error);
+                return protobuf(YoutubeiResponses.highlightedCommentPage(result.comment, result.title, page.videoId,
+                        page.commentId.indexOf('.') >= 0, java.util.Collections.<InnertubeEndpoint.Comment>emptyList(),
+                        System.currentTimeMillis(), continuationToken(NOTIFICATION_COMMENTS_TOKEN, 0, page.browseId()),
+                        true, true));
+            }
         }
         if (id.isEmpty()) id = "FEwhat_to_watch";
         long now = System.currentTimeMillis();
         Log.i(TAG, "browse " + id + " (app " + version + ", " + gl + ")");
 
+        if ("FEwhat_to_watch".equals(id) && YoutubeiResponses.isClient143853()
+                && request.getParams().startsWith(YoutubeiResponses.HOME_TOPIC_PARAMS)) {
+            String topic = request.getParams().substring(YoutubeiResponses.HOME_TOPIC_PARAMS.length());
+            YoutubeiResponses.HomeExtras extras = homeTopicExtras(topic, config);
+            if (!extras.topics.contains(topic)) throw new IllegalArgumentException("Invalid Home topic");
+            String key = "home_topic_" + gl + "_" + topic + "_" + extras.topics.hashCode()
+                    + "_" + YouTubeAuth.accountName().hashCode() + "_v5postdetail_"
+                    + extras.showHomeShortcuts + feedCardCacheSuffix();
+            byte[] cached = cached(context, key, PROFILE_MAX_AGE_MS);
+            if (cached != null) return protobuf(YoutubeiResponses.homeWithInboxBadge(
+                    cached, version, YouTubeAuth.signedIn()));
+            List<InnertubeEndpoint.Video> videos = "Recently Uploaded".equals(topic)
+                    ? InnertubeEndpoint.recentlyUploaded(30, config)
+                    : InnertubeEndpoint.searchPage(topic, 1, 30, config, context).videos;
+            HomePosts posts = homePosts(videos, config);
+            extras.posts = posts.items;
+            byte[] answer = YoutubeiResponses.home(version, videos, videos, now,
+                    feedAvatars(videos, config), YouTubeAuth.signedIn(), extras);
+            if (!videos.isEmpty() && posts.complete) store(context, key, answer);
+            return protobuf(YoutubeiResponses.homeWithInboxBadge(answer, version, YouTubeAuth.signedIn()));
+        }
+        YoutubeiResponses.HomeExtras homeTopics = YoutubeiResponses.isClient143853()
+                && id.startsWith("FEwhat_to_watch")
+                ? homeTopicExtras("", config) : new YoutubeiResponses.HomeExtras();
         if (id.startsWith("FEwhat_to_watch") && YouTubeAuth.signedIn()) {
             recordHomeVariant(version, gl);
-            byte[] home = serveHomeSignedIn(context, config, version, gl, now, true);
-            if (home != null) return protobuf(home);
+            byte[] home = serveHomeSignedIn(context, config, version, gl, now, true, homeTopics);
+            if (home != null) return protobuf(YoutubeiResponses.homeWithInboxBadge(home, version, true));
             // The account feed was empty: fall through to the signed-out home below.
         }
         if (id.startsWith("FEwhat_to_watch")) {
             recordHomeVariant(version, gl);
-            return protobuf(serveHomeSignedOut(context, config, version, gl, now, true));
+            return protobuf(YoutubeiResponses.homeWithInboxBadge(
+                    serveHomeSignedOut(context, config, version, gl, now, true, homeTopics),
+                    version, YouTubeAuth.signedIn()));
         }
         if (id.startsWith("FEtrending") || id.startsWith("FEmusic")) {
             boolean music = id.startsWith("FEmusic");
@@ -663,17 +920,54 @@ public class YoutubeiEndpoint implements Endpoint {
                 for (String known : TRENDING_CATEGORIES) if (known.equals(chosen)) category = chosen;
             }
             boolean feedCards = version >= YoutubeiResponses.PIVOT_BAR_VERSION;
+            boolean creatorShelf = shouldLoadCreatorShelf(YoutubeiResponses.isClient143853(),
+                    music, category, params);
             String key = (music ? "music_" : "trending_") + gl
                     + (category.isEmpty() || music ? "" : "_" + category)
-                    + (feedCards ? "_v12" : "");
+                    + (feedCards ? "_v12" : "") + feedCardCacheSuffix()
+                    + (creatorShelf ? "_creator4" : "");
             byte[] cached = cached(context, key, POPULAR_MAX_AGE_MS);
             if (cached != null) return protobuf(cached);
-            List<InnertubeEndpoint.Video> videos = popular(gl, category, 30, config);
+            final List<InnertubeEndpoint.Video> videos = popular(gl, category, 30, config);
             String title = music ? "Music" : category.isEmpty() ? "Trending" : YoutubeiResponses.tr(category);
             net.ple.tweaks.ytgdata.proto.ChannelBarProto bar = feedCards && !music ? categoryBar() : null;
+            Future<YoutubeiResponses.CreatorShelf> creatorTask = creatorShelf && videos.size() >= 3
+                    ? LOADERS.submit(new Callable<YoutubeiResponses.CreatorShelf>() {
+                        @Override public YoutubeiResponses.CreatorShelf call() {
+                            return loadCreatorShelf(videos, config, context);
+                        }
+                    }) : null;
+            java.util.Map<String, String> avatars = feedCards ? feedAvatars(videos, config) : NO_AVATARS;
+            YoutubeiResponses.CreatorShelf creator = null;
+            if (creatorTask != null) {
+                try {
+                    creator = creatorTask.get(8, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    Log.w(TAG, "Interrupted while loading Trending creator", e);
+                } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+                    Log.w(TAG, "Trending creator not ready", e);
+                }
+                if (creator != null && creator.avatar.isEmpty()) {
+                    for (InnertubeEndpoint.Video video : videos) {
+                        if (video.channelId.equals(creator.channelId) && !video.channelAvatar.isEmpty()) {
+                            creator.avatar = video.channelAvatar;
+                            break;
+                        }
+                    }
+                    String avatar = avatars.get(creator.channelId);
+                    if (creator.avatar.isEmpty() && avatar != null) creator.avatar = avatar;
+                }
+                if (creator != null && creator.avatar.isEmpty()) {
+                    Log.i(TAG, "Trending creator picture not ready");
+                    creator = null;
+                }
+            }
             byte[] answer = YoutubeiResponses.videoList(music ? "FEmusic" : "Trending", title, videos, now,
-                    feedCards, feedCards ? feedAvatars(videos, config) : NO_AVATARS, bar, null);
-            if (!videos.isEmpty()) store(context, key, answer);
+                    feedCards, avatars, bar, null, creator);
+            if (!videos.isEmpty() && (creatorTask == null || (creator != null && creator.metadataComplete))) {
+                store(context, key, answer);
+            }
             return protobuf(answer);
         }
         return browseRest(request, session, config, context, id, version, gl, now);
@@ -681,12 +975,17 @@ public class YoutubeiEndpoint implements Endpoint {
 
     /**
      * Signed-in home ("FEwhat_to_watch"): the account's own recommendations, as youtube.com shows them. Returns the
-     * answer bytes, or {@code null} when the account feed is empty (the caller then serves the signed-out home).
-     * With {@code useCache} false the cache is skipped and a fresh answer is built and stored (the nightly preload).
+     * answer bytes (without the Inbox badge, which the caller adds), or {@code null} when the account feed is empty
+     * (the caller then serves the signed-out home). With {@code useCache} false the cache is skipped and a fresh
+     * answer is built and stored (the nightly preload).
      */
-    static byte[] serveHomeSignedIn(Ctx context, Config config, int version, String gl, long now, boolean useCache)
-            throws Exception {
-            String key = "home_account_" + Integer.toHexString(YouTubeAuth.accountName().hashCode()) + "_t7" + (version >= YoutubeiResponses.PIVOT_BAR_VERSION ? "v12" : version >= 11 ? "v11" : version <= YoutubeiResponses.EARLY_LIST_VERSION ? "v5" : "v10");
+    static byte[] serveHomeSignedIn(Ctx context, Config config, int version, String gl, long now, boolean useCache,
+                                    YoutubeiResponses.HomeExtras homeTopics) throws Exception {
+            String key = "home_account_" + Integer.toHexString(YouTubeAuth.accountName().hashCode()) + "_t7more"
+                    + (version >= YoutubeiResponses.PIVOT_BAR_VERSION ? "v12" : version >= 11 ? "v11"
+                            : version <= YoutubeiResponses.EARLY_LIST_VERSION ? "v5" : "v10")
+                    + feedCardCacheSuffix()
+                    + (YoutubeiResponses.isClient143853() ? "_controls6postdetail_" + homeTopics.showHomeShortcuts : "");
             if (useCache) {
                 byte[] cached = cached(context, key, homeMaxAgeMs(config));
                 if (cached != null) return cached;
@@ -731,7 +1030,7 @@ public class YoutubeiEndpoint implements Endpoint {
                 boolean v11 = version >= 11;
                 List<InnertubeEndpoint.Video> second = v11 ? home
                         : await(musicF, new ArrayList<InnertubeEndpoint.Video>());
-                YoutubeiResponses.HomeExtras extras = new YoutubeiResponses.HomeExtras();
+                YoutubeiResponses.HomeExtras extras = homeTopics;
                 if (v10) {
                     extras.subscriptionVideos = await(subsF, extras.subscriptionVideos);
                     extras.channels = await(channelsF, extras.channels);
@@ -762,11 +1061,19 @@ public class YoutubeiEndpoint implements Endpoint {
                         if (extras.accountPhoto.isEmpty()) extras.accountPhoto = own.avatar;
                     }
                 }
+                if (version >= YoutubeiResponses.PIVOT_BAR_VERSION && !YoutubeiResponses.isClient143853()) {
+                    String upstream = InnertubeEndpoint.accountFeedContinuation("FEwhat_to_watch", config);
+                    if (!upstream.isEmpty()) {
+                        extras.continuation = continuationToken(HOME_TOKEN, home.size(), upstream);
+                    }
+                }
                 List<InnertubeEndpoint.Video> all = new ArrayList<InnertubeEndpoint.Video>(home);
                 all.addAll(extras.subscriptionVideos);
+                HomePosts posts = YoutubeiResponses.isClient143853() ? homePosts(home, config) : new HomePosts();
+                extras.posts = posts.items;
                 byte[] answer = YoutubeiResponses.home(version, home, second, now,
                         feedAvatars(all, config), true, extras);
-                store(context, key, answer);
+                if (posts.complete) store(context, key, answer);
                 return answer;
             }
             return null;
@@ -776,12 +1083,15 @@ public class YoutubeiEndpoint implements Endpoint {
      * Signed-out home ("FEwhat_to_watch"): the chart, or a feed built from what this phone has searched for.
      * Always returns answer bytes; an empty feed is not cached. {@code useCache} false forces a fresh build (preload).
      */
-    static byte[] serveHomeSignedOut(Ctx context, Config config, int version, String gl, long now, boolean useCache)
+    static byte[] serveHomeSignedOut(Ctx context, Config config, int version, String gl, long now, boolean useCache,
+                                     YoutubeiResponses.HomeExtras homeTopics)
             throws Exception {
             final boolean v11 = version >= 11;
-            String key = "home_" + gl + "_t7"
+            String key = "home_" + gl + "_t7more"
                     + (version >= YoutubeiResponses.PIVOT_BAR_VERSION ? "v12" : v11 ? "v11"
-                            : version <= YoutubeiResponses.EARLY_LIST_VERSION ? "v5" : "v10");
+                            : version <= YoutubeiResponses.EARLY_LIST_VERSION ? "v5" : "v10")
+                    + feedCardCacheSuffix()
+                    + (YoutubeiResponses.isClient143853() ? "_controls6postdetail_" + homeTopics.showHomeShortcuts : "");
             TasteProfile taste = TasteProfile.get(context);
             // Once this phone has searched for a few things, the home feed is built out of them
             // instead of the plain chart, the way the apps of today fill theirs from an account.
@@ -795,10 +1105,16 @@ public class YoutubeiEndpoint implements Endpoint {
                     ? profiledFeed(taste, gl, config, context) : popular(gl, "", 30, config);
             // Version 11 apps show the same chart as Trending; older apps have a Music tab.
             List<InnertubeEndpoint.Video> second = v11 ? home : popular(gl, "Music", 20, config);
-            YoutubeiResponses.HomeExtras signedOut = new YoutubeiResponses.HomeExtras();
+            YoutubeiResponses.HomeExtras signedOut = homeTopics;
+            if (version >= YoutubeiResponses.PIVOT_BAR_VERSION && !YoutubeiResponses.isClient143853()
+                    && !profiled && home.size() > 0) {
+                signedOut.continuation = continuationToken(HOME_TOKEN, home.size(), "-");
+            }
+            HomePosts posts = YoutubeiResponses.isClient143853() ? homePosts(home, config) : new HomePosts();
+            signedOut.posts = posts.items;
             byte[] answer = YoutubeiResponses.home(version, home, second, now,
                     feedAvatars(home, config), false, signedOut);
-            if (!home.isEmpty()) store(context, key, answer);
+            if (!home.isEmpty() && posts.complete) store(context, key, answer);
             return answer;
     }
 
@@ -807,7 +1123,11 @@ public class YoutubeiEndpoint implements Endpoint {
                                           Config config, Ctx context, String id, int version, String gl, long now)
             throws Exception {
         if (id.startsWith("FEsubscriptions") && YouTubeAuth.signedIn()) {
-            String key = "subscriptions_account_" + Integer.toHexString(YouTubeAuth.accountName().hashCode()) + (version >= YoutubeiResponses.PIVOT_BAR_VERSION ? "_v12" : "");
+            String key = "subscriptions_account_" + Integer.toHexString(YouTubeAuth.accountName().hashCode())
+                    + (version >= YoutubeiResponses.PIVOT_BAR_VERSION ? "_v12" : "")
+                    + feedCardCacheSuffix()
+                    + (YoutubeiResponses.useModernFeedLayout()
+                            ? "_bar5_" + Integer.toHexString(YoutubeiResponses.tr("ALL").hashCode()) : "");
             byte[] cached = cached(context, key, 5L * 60 * 1000);
             if (cached != null) return protobuf(cached);
             List<InnertubeEndpoint.Video> videos = InnertubeEndpoint.accountFeed("FEsubscriptions", 40, config);
@@ -820,7 +1140,7 @@ public class YoutubeiEndpoint implements Endpoint {
                 return protobuf(answer);
             }
         }
-        if (id.startsWith("FEsubscriptions")) return protobuf(YoutubeiResponses.subscriptions());
+        if (id.startsWith("FEsubscriptions")) return protobuf(YoutubeiResponses.subscriptions(YouTubeAuth.signedIn()));
         if (id.startsWith("FEhistory") && YouTubeAuth.signedIn()) {
             // Watch history: the 10.x drawer links it (12.x reaches it from the Library tab's list).
             List<InnertubeEndpoint.Video> videos = InnertubeEndpoint.accountFeed("FEhistory", 40, config);
@@ -828,26 +1148,61 @@ public class YoutubeiEndpoint implements Endpoint {
             return protobuf(YoutubeiResponses.videoList("FEhistory", YoutubeiResponses.tr("History"), videos, now,
                     feedCards, feedCards ? feedAvatars(videos, config) : NO_AVATARS));
         }
-        if (id.startsWith("FEnotifications_inbox") && YouTubeAuth.signedIn()) {
-            // The bell of the 10.x Account tab: the account's notifications, as videos.
-            List<InnertubeEndpoint.Video> videos = InnertubeEndpoint.notifications(config);
-            return protobuf(YoutubeiResponses.videoList(id, YoutubeiResponses.tr("Notifications"), videos, now,
-                    false, NO_AVATARS));
+        if ((id.equals("FEshared") || id.equals("FEproxy_inbox")) && version >= 14) {
+            if (!YouTubeAuth.signedIn()) return protobuf(YoutubeiResponses.notificationsSignIn());
+            try {
+                return protobuf(YoutubeiResponses.inbox(NotificationActions.visible(InnertubeEndpoint.notifications(config)),
+                        "No notifications."));
+            } catch (Exception error) {
+                Log.w(TAG, "Could not load notifications", error);
+                return protobuf(YoutubeiResponses.inbox(
+                        java.util.Collections.<InnertubeEndpoint.Notification>emptyList(),
+                        "Couldn't load notifications."));
+            }
+        }
+        if (id.startsWith("FEnotifications_inbox")) {
+            if (!YouTubeAuth.signedIn()) return protobuf(YoutubeiResponses.notificationsSignIn());
+            try {
+                return protobuf(YoutubeiResponses.notificationList(NotificationActions.visible(InnertubeEndpoint.notifications(config)),
+                        "No notifications."));
+            } catch (Exception error) {
+                Log.w(TAG, "Could not load notifications", error);
+                return protobuf(YoutubeiResponses.notificationList(
+                        java.util.Collections.<InnertubeEndpoint.Notification>emptyList(),
+                        "Couldn't load notifications."));
+            }
         }
         if (id.equals(YoutubeiResponses.ALL_CHANNELS) && YouTubeAuth.signedIn()) {
             // "ALL" of the Subscriptions bar: every subscribed channel.
+            if (YoutubeiResponses.isClient143853()) {
+                String params = request.getParams();
+                boolean selection = params.matches("vtpchannels:[0-2]:[01]");
+                return protobuf(YoutubeiResponses.nativeChannelList(
+                        InnertubeEndpoint.subscribedChannels(config),
+                        selection ? params.charAt("vtpchannels:".length()) - '0' : 0,
+                        selection && params.endsWith(":1"), false));
+            }
             return protobuf(YoutubeiResponses.channelList(id, YoutubeiResponses.tr("Subscriptions"),
                     InnertubeEndpoint.subscribedChannels(config)));
         }
         if (id.startsWith("FElibrary")) {
-            return protobuf(YoutubeiResponses.library(InnertubeEndpoint.accountPlaylists(config)));
+            boolean signedIn = YouTubeAuth.signedIn();
+            String channel = signedIn && YoutubeiResponses.useModernFeedLayout() ? ownChannel(config) : "";
+            List<InnertubeEndpoint.Video> history = signedIn && YoutubeiResponses.useModernFeedLayout()
+                    ? InnertubeEndpoint.accountFeed("FEhistory", 9, config)
+                    : java.util.Collections.<InnertubeEndpoint.Video>emptyList();
+            String sortParams = request.getParams();
+            int sort = (YoutubeiResponses.SORT_PARAMS + "1").equals(sortParams) ? 1 : 0;
+            return protobuf(YoutubeiResponses.library(
+                    InnertubeEndpoint.accountPlaylists(config), signedIn, channel, history, now, sort));
         }
         if (id.startsWith("FEaccount")) return protobuf(YoutubeiResponses.account());
         if (id.startsWith("VL")) {
             String playlistId = id.substring(2);
             if (!playlistId.matches("[A-Za-z0-9_-]+")) return protobuf(new byte[0]);
             // Watch later, Liked videos and private playlists only exist for the account.
-            String key = "playlist3_" + playlistId + (YouTubeAuth.signedIn() ? "_a" : "") + (version < 11 ? "_v10" : "");
+            String key = "playlist3_" + playlistId + (YouTubeAuth.signedIn() ? "_a" : "") + (version < 11 ? "_v10" : "")
+                    + (YoutubeiResponses.isClient143853() ? "_share14" : "");
             byte[] cached = cached(context, key, 15L * 60 * 1000);
             if (cached != null) return protobuf(cached);
             PlaylistEndpoint.Playlist playlist = PlaylistEndpoint.fetchPlaylist(playlistId, 100, config);
@@ -862,6 +1217,10 @@ public class YoutubeiEndpoint implements Endpoint {
                 return protobuf(new byte[0]);
             }
             String params = request.getParams();
+            if (YoutubeiResponses.isClient143853() && YouTubeAuth.signedIn()
+                    && YoutubeiResponses.CHANNEL_LIST_OPEN.equals(params)) {
+                YouTubeAuth.markChannelDotRead(channelId);
+            }
             int sort = -1;
             if (params.startsWith(YoutubeiResponses.SORT_PARAMS)) {
                 try {
@@ -880,7 +1239,8 @@ public class YoutubeiEndpoint implements Endpoint {
     private NanoHTTPD.Response sortedUploadsPage(String channelId, String kind, int offset, Config config,
                                                  Ctx context) throws Exception {
         int sort = POPULAR_TOKEN.equals(kind) ? ChannelEndpoint.SORT_POPULAR : ChannelEndpoint.SORT_OLDEST;
-        String key = "uploads_" + kind + "_" + channelId + "_" + offset;
+        String key = "uploads_" + kind + "_" + channelId + "_" + offset
+                + (YoutubeiResponses.isClient143853() ? "_share14" : "");
         byte[] cached = cached(context, key, 30L * 60 * 1000);
         if (cached != null) return protobuf(cached);
         ChannelEndpoint.Uploads uploads = ChannelEndpoint.loadSortedUploads(channelId, sort,
@@ -921,7 +1281,8 @@ public class YoutubeiEndpoint implements Endpoint {
             Log.i(TAG, "No answer for this continuation");
             return protobuf(new byte[0]);
         }
-        String key = "uploads_" + channelId + "_" + offset;
+        String key = "uploads_" + channelId + "_" + offset
+                + (YoutubeiResponses.isClient143853() ? "_share14" : "");
         byte[] cached = cached(context, key, 30L * 60 * 1000);
         if (cached != null) return protobuf(cached);
         Log.i(TAG, "uploads of " + channelId + " from " + offset);
@@ -956,6 +1317,31 @@ public class YoutubeiEndpoint implements Endpoint {
      * Popular videos, shared for an hour by every tab and app version, so Home and Trending
      * show the same chart (YouTube's ranking shifts a little between two searches).
      */
+    /** The next page of Home (12.x), for the token of the page before it. */
+    private NanoHTTPD.Response homePage(String[] token, String gl, Config config) {
+        int offset = tokenOffset(token);
+        String upstream = token[2];
+        List<InnertubeEndpoint.Video> page;
+        String next = "";
+        if (!"-".equals(upstream)) {
+            // The account's feed: YouTube's next page, whatever its size.
+            InnertubeEndpoint.FeedPage feed = InnertubeEndpoint.accountFeedPage(upstream, config);
+            page = feed.videos;
+            if (!feed.next.isEmpty() && !page.isEmpty() && offset + page.size() < MAX_OFFSET) {
+                next = continuationToken(HOME_TOKEN, offset + page.size(), feed.next);
+            }
+        } else {
+            int wanted = Math.min(offset + PAGE_SIZE, HOME_CHART_MAX);
+            List<InnertubeEndpoint.Video> chart = popular(gl, "", wanted, config);
+            page = slice(chart, offset, PAGE_SIZE);
+            next = nextToken(HOME_TOKEN, offset, page.size(),
+                    chart.size() >= wanted && wanted < HOME_CHART_MAX, "-");
+        }
+        Log.i(TAG, "home from " + offset + ": " + page.size() + " videos");
+        return protobuf(YoutubeiResponses.homeContinuation(page, System.currentTimeMillis(),
+                feedAvatars(page, config), next));
+    }
+
     private static List<InnertubeEndpoint.Video> popular(String gl, String category, int limit,
                                                          Config config) {
         String key = gl + "|" + category + "|" + limit;
@@ -1039,20 +1425,89 @@ public class YoutubeiEndpoint implements Endpoint {
     /** Reading the next page of a list ahead; dropped when the phone has better things to do. */
     private static final ExecutorService PREFETCHERS = MemoryBudget.prefetchPool("youtubei-ahead");
 
+    private static final class HomePosts {
+        final List<ChannelEndpoint.Post> items = new ArrayList<ChannelEndpoint.Post>();
+        boolean complete = true;
+    }
+
+    private static HomePosts homePosts(List<InnertubeEndpoint.Video> videos, Config config) {
+        int limit = videos.size() / 3;
+        HomePosts result = new HomePosts();
+        if (limit == 0) return result;
+        java.util.Set<String> channels = new java.util.LinkedHashSet<String>();
+        for (InnertubeEndpoint.Video video : videos) {
+            if (video.channelId != null && video.channelId.matches("UC[A-Za-z0-9_-]{22}")) {
+                channels.add(video.channelId);
+            }
+            if (channels.size() == 10) break;
+        }
+        final boolean anonymous = !YouTubeAuth.signedIn();
+        List<Future<List<ChannelEndpoint.Post>>> pending = new ArrayList<Future<List<ChannelEndpoint.Post>>>();
+        for (final String channelId : channels) {
+            pending.add(LOADERS.submit(new Callable<List<ChannelEndpoint.Post>>() {
+                public List<ChannelEndpoint.Post> call() throws Exception {
+                    try {
+                        YouTubeAuth.setAnonymous(anonymous);
+                        ChannelEndpoint.Posts posts = ChannelEndpoint.communityPage(channelId, 1, config);
+                        synchronized (posts) {
+                            return new ArrayList<ChannelEndpoint.Post>(posts.posts);
+                        }
+                    } finally {
+                        YouTubeAuth.setAnonymous(false);
+                    }
+                }
+            }));
+        }
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);
+        List<List<ChannelEndpoint.Post>> pages = new ArrayList<List<ChannelEndpoint.Post>>();
+        for (Future<List<ChannelEndpoint.Post>> future : pending) {
+            try {
+                long remaining = Math.max(0, deadline - System.nanoTime());
+                pages.add(future.get(remaining, TimeUnit.NANOSECONDS));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                result.complete = false;
+                break;
+            } catch (Exception e) {
+                result.complete = false;
+                Log.i(TAG, "Home community posts unavailable: " + e);
+            }
+        }
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        for (int row = 0; result.items.size() < limit; row++) {
+            boolean more = false;
+            for (List<ChannelEndpoint.Post> page : pages) {
+                if (row >= page.size()) continue;
+                more = true;
+                ChannelEndpoint.Post post = page.get(row);
+                if ((post.id.isEmpty() || seen.add(post.id)) && result.items.size() < limit) result.items.add(post);
+            }
+            if (!more) break;
+        }
+        return result;
+    }
+
 
     /** The posts of a channel's Community tab. */
     private static final class CommunityTask implements Callable<List<ChannelEndpoint.Post>> {
         private final String channelId;
         private final Config config;
+        private final boolean anonymous;
 
         CommunityTask(String channelId, Config config) {
             this.channelId = channelId;
             this.config = config;
+            this.anonymous = !YouTubeAuth.signedIn();
         }
 
         @Override
         public List<ChannelEndpoint.Post> call() throws Exception {
-            return ChannelEndpoint.loadCommunity(channelId, COMMUNITY_POSTS, config);
+            try {
+                YouTubeAuth.setAnonymous(anonymous);
+                return ChannelEndpoint.loadCommunity(channelId, COMMUNITY_POSTS, config);
+            } finally {
+                YouTubeAuth.setAnonymous(false);
+            }
         }
     }
 
@@ -1069,13 +1524,24 @@ public class YoutubeiEndpoint implements Endpoint {
     /** The categories over the Trending tab, as the 2018 apps had them (query words). */
     private static final String[] TRENDING_CATEGORIES = {"Music", "Gaming", "News", "Movies"};
 
+    private static YoutubeiResponses.HomeExtras homeTopicExtras(String selected, Config config) {
+        YoutubeiResponses.HomeExtras extras = new YoutubeiResponses.HomeExtras();
+        extras.topics.add("Baking");
+        extras.topics.add("DIY Projects");
+        extras.topics.add("Recently Uploaded");
+        extras.topics.addAll(java.util.Arrays.asList(TRENDING_CATEGORIES));
+        extras.selectedTopic = selected;
+        extras.showHomeShortcuts = config.getBool("home_music_originals", true);
+        return extras;
+    }
+
     /** The Trending categories' bar, with the pictures the proxy draws (IconEndpoint). */
     private static net.ple.tweaks.ytgdata.proto.ChannelBarProto categoryBar() {
         List<net.ple.tweaks.ytgdata.proto.ChannelBarProto.Channel> entries =
                 new ArrayList<net.ple.tweaks.ytgdata.proto.ChannelBarProto.Channel>();
         for (String name : TRENDING_CATEGORIES) {
             entries.add(new net.ple.tweaks.ytgdata.proto.ChannelBarProto.Channel("FEtrending",
-                    YoutubeiResponses.tr(name), "http://127.0.0.1:8080/proxy/icon/category_" + name + ".png",
+                    YoutubeiResponses.tr(name), IconEndpoint.BASE + "category_" + name + ".png",
                     CATEGORY_PARAMS + name));
         }
         return new net.ple.tweaks.ytgdata.proto.ChannelBarProto(entries).withTitles();
@@ -1163,8 +1629,11 @@ public class YoutubeiEndpoint implements Endpoint {
     /** More posts of a channel's Community tab. */
     private NanoHTTPD.Response communityPage(String channelId, int offset, Config config,
                                              Ctx context) throws Exception {
-        String key = "community_" + channelId + "_" + offset;
-        byte[] cached = cached(context, key, 30L * 60 * 1000);
+        String key = "community_" + channelId + "_" + offset
+                + (YoutubeiResponses.isClient143853() ? "_share14_poststyle1_poll2_video2_detail"
+                : YoutubeiResponses.supportsNativeCommunityPosts() ? "_post15_poll2_video2" : "")
+                + (YouTubeAuth.signedIn() ? "_signed" : "_anonymous");
+        byte[] cached = YouTubeAuth.signedIn() ? null : cached(context, key, 30L * 60 * 1000);
         if (cached != null) return protobuf(cached);
         ChannelEndpoint.Posts loaded = ChannelEndpoint.communityPage(channelId,
                 offset + ChannelEndpoint.POSTS_PER_PAGE, config);
@@ -1177,8 +1646,16 @@ public class YoutubeiEndpoint implements Endpoint {
                 || loaded.posts.size() > offset + page.size();
         String next = nextToken(COMMUNITY_TOKEN, offset, page.size(), more, channelId);
         byte[] answer = YoutubeiResponses.communityContinuation(page, next);
-        if (!page.isEmpty()) store(context, key, answer);
+        if (!YouTubeAuth.signedIn() && !page.isEmpty() && !hasDemoPoll(page)) store(context, key, answer);
         return protobuf(answer);
+    }
+
+    private static boolean hasDemoPoll(List<ChannelEndpoint.Post> posts) {
+        if (!YoutubeiResponses.supportsNativeCommunityPosts()) return false;
+        for (ChannelEndpoint.Post post : posts) {
+            if (post.poll != null) return true;
+        }
+        return false;
     }
 
     /** More playlists of a channel. */
@@ -1303,10 +1780,16 @@ public class YoutubeiEndpoint implements Endpoint {
                                   int clientMajorVersion, int sort) throws Exception {
         boolean withCommunity = clientMajorVersion >= YoutubeiResponses.COMMUNITY_TAB_VERSION;
         AccountActions.refreshSubscriptions(config);
-        String key = "channel_" + channelId + (withCommunity ? "_c" : "")
+        boolean own = YouTubeAuth.signedIn() && channelId.equals(ownChannel(config));
+        String key = "channel4_" + channelId + (withCommunity ? "_c" : "")
+                + (YoutubeiResponses.isClient143853() ? "_bell1_featured2_poststyle1_poll2_video2_detail"
+                : YoutubeiResponses.supportsNativeCommunityPosts() ? "_post15_poll2_video2" : "")
                 + (sort >= 0 ? "_sort" + sort : "")
-                + (YouTubeAuth.signedIn() ? "_s" + AccountActions.subscriptionsVersion() : "");
-        byte[] cached = cached(context, key, 30L * 60 * 1000);
+                + (YouTubeAuth.signedIn() ? "_s" + AccountActions.subscriptionsVersion() : "")
+                + (own ? "_owner1" : "")
+                + feedCardCacheSuffix();
+        byte[] cached = YouTubeAuth.signedIn() && withCommunity
+                ? null : cached(context, key, 30L * 60 * 1000);
         if (cached != null) return cached;
         Future<ChannelEndpoint.ChannelInfo> infoTask = LOADERS.submit(new ChannelInfoTask(channelId, config));
         Future<ChannelEndpoint.ChannelPlaylists> playlistsTask =
@@ -1358,10 +1841,72 @@ public class YoutubeiEndpoint implements Endpoint {
                 : nextToken(COMMUNITY_TOKEN, 0, posts.size(), true, channelId);
         String playlistsToken = playlists.isEmpty() ? ""
                 : nextToken(PLAYLISTS_TOKEN, 0, playlists.size(), true, channelId);
+        java.util.Map<String, String> featuredCounts = YoutubeiResponses.isClient143853()
+                ? featuredVideoCounts(info, config) : java.util.Collections.<String, String>emptyMap();
         byte[] answer = YoutubeiResponses.channel(info, uploads.videos, playlists, now, uploadsToken,
-                posts, clientMajorVersion, communityToken, playlistsToken, sort);
-        if (!uploads.videos.isEmpty()) store(context, key, answer);
+                posts, clientMajorVersion, communityToken, playlistsToken, sort, featuredCounts);
+        if (!(YouTubeAuth.signedIn() && withCommunity)
+                && !uploads.videos.isEmpty() && info.homeLoaded && !featuredCounts.containsValue("")
+                && !hasDemoPoll(posts))
+            store(context, key, answer);
         return answer;
+    }
+
+    private static java.util.Map<String, String> featuredVideoCounts(ChannelEndpoint.ChannelInfo info,
+                                                                       final Config config) {
+        java.util.Map<String, Future<ChannelEndpoint.ChannelInfo>> pending =
+                new java.util.LinkedHashMap<String, Future<ChannelEndpoint.ChannelInfo>>();
+        java.util.Map<String, String> counts = new java.util.HashMap<String, String>();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        for (ChannelEndpoint.HomeShelf shelf : info.shelves) {
+            for (String[] channel : shelf.channels) {
+                if ((channel.length > 4 && !channel[4].isEmpty())
+                        || pending.containsKey(channel[0]) || counts.containsKey(channel[0])) continue;
+                final String id = channel[0];
+                if (System.nanoTime() >= deadline) {
+                    counts.put(id, "");
+                    continue;
+                }
+                pending.put(id, LOADERS.submit(new Callable<ChannelEndpoint.ChannelInfo>() {
+                    @Override public ChannelEndpoint.ChannelInfo call() throws Exception {
+                        boolean wasAnonymous = YouTubeAuth.isAnonymousRequest();
+                        try {
+                            YouTubeAuth.setAnonymous(true);
+                            return ChannelEndpoint.fetchProfileInfo(id, config);
+                        } finally {
+                            YouTubeAuth.setAnonymous(wasAnonymous);
+                        }
+                    }
+                }));
+                if (pending.size() == 4) {
+                    readFeaturedVideoCounts(pending, counts, deadline);
+                    pending.clear();
+                }
+            }
+        }
+        readFeaturedVideoCounts(pending, counts, deadline);
+        return counts;
+    }
+
+    private static void readFeaturedVideoCounts(
+            java.util.Map<String, Future<ChannelEndpoint.ChannelInfo>> pending,
+            java.util.Map<String, String> counts, long deadline) {
+        for (java.util.Map.Entry<String, Future<ChannelEndpoint.ChannelInfo>> entry : pending.entrySet()) {
+            try {
+                long remaining = Math.max(0, deadline - System.nanoTime());
+                counts.put(entry.getKey(), entry.getValue().get(remaining, TimeUnit.NANOSECONDS).uploads);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                Log.w(TAG, "Featured channel counts interrupted", e);
+                counts.put(entry.getKey(), "");
+            } catch (java.util.concurrent.ExecutionException e) {
+                Log.w(TAG, "Could not load featured channel count " + entry.getKey(), e);
+                counts.put(entry.getKey(), "");
+            } catch (java.util.concurrent.TimeoutException e) {
+                Log.i(TAG, "Featured channel count not ready for " + entry.getKey());
+                counts.put(entry.getKey(), "");
+            }
+        }
     }
 
     // ------------------------------------------------------------------ next, player, search
@@ -1369,6 +1914,7 @@ public class YoutubeiEndpoint implements Endpoint {
     private NanoHTTPD.Response next(BareAndroidRequestProto.Root request, byte[] body,
                                     NanoHTTPD.IHTTPSession session, Config config, Ctx context)
             throws Exception {
+        int version = clientMajorVersion(request, session);
         // The apps send the continuation of the related videos in the /next request's field 8.
         String continuation = request.getNextContinuation().isEmpty()
                 ? request.getContinuation() : request.getNextContinuation();
@@ -1386,7 +1932,6 @@ public class YoutubeiEndpoint implements Endpoint {
             Log.i(TAG, "next request without a video id");
             return protobuf(new byte[0]);
         }
-        int version = clientMajorVersion(request, session);
         boolean slim = version >= YoutubeiResponses.PIVOT_BAR_VERSION;
         boolean withComments = slim && config.getBool("show_comments", true);
         // 10.x loads the comments itself from the Google+ API; the list only marks their place.
@@ -1396,23 +1941,32 @@ public class YoutubeiEndpoint implements Endpoint {
         // request is the playlist, field 7 the place in it.
         String playlistId = "";
         int playlistIndex = 0;
+        NotificationCommentPage linkedComment = null;
         try {
             AndroidNextRequestProto.Root watch = AndroidNextRequestProto.Root.parseFrom(body);
             playlistId = watch.getPlaylistId();
             playlistIndex = watch.getPlaylistIndex();
+            linkedComment = NotificationCommentPage.fromWatchParams(videoId, watch.getParams());
         } catch (IOException e) {
-            Log.i(TAG, "next request without playlist fields: " + e);
+            Log.w(TAG, "Could not read watch request parameters", e);
         }
-        String key = "next5_" + videoId + (slim ? "_v12" : version < 11 ? "_v10" : "") + (withComments ? "_c" : "")
+        String key = "next10_" + videoId + (slim ? "_v12" : version < 11 ? "_v10" : "") + (withComments ? "_c" : "")
                 + (plusComments ? "_plus" : "")
                 + (version >= 14 ? "_v14" : "")
+                + (YoutubeiResponses.isClient143853()
+                        ? "_comments19v14_chips2_category1_hashtag3_bell1_autonav2_engagement2_" + Integer.toHexString(YoutubeiResponses.tr("Related").hashCode()) : "")
                 + (playlistId.isEmpty() ? "" : "_" + playlistId + "_" + playlistIndex);
         // The subscribe button shows the account's real state, so the answer is per version of it.
         AccountActions.refreshSubscriptions(config);
+        if (YoutubeiResponses.isClient143853()) {
+            AccountActions.refreshSaved(videoId, config);
+            key += "_save2_" + (AccountActions.isSaved(videoId) ? "on" : "off");
+        }
         if (YouTubeAuth.signedIn()) {
             key += "_s" + AccountActions.subscriptionsVersion() + "_r" + AccountActions.ratingsVersion();
         }
-        byte[] cached = cached(context, key, 10L * 60 * 1000);
+        byte[] cached = linkedComment != null || YouTubeAuth.signedIn() && withComments
+                ? null : cached(context, key, 10L * 60 * 1000);
         if (cached != null) return protobuf(cached);
         // Loaded next to the watch page, not after it, and only waited for briefly: a video
         // whose comments are slow still opens at once, without them. Off unless the settings
@@ -1422,12 +1976,39 @@ public class YoutubeiEndpoint implements Endpoint {
         InnertubeEndpoint.WatchPage page = InnertubeEndpoint.watchPage(videoId, PAGE_SIZE, config, context);
         TasteProfile.get(context).rememberWatch(videoId, page.video.channelId);
         List<InnertubeEndpoint.Comment> comments = new ArrayList<InnertubeEndpoint.Comment>();
+        boolean commentsReady = commentTask == null;
         if (commentTask != null) {
             try {
                 comments = commentTask.get(4, TimeUnit.SECONDS);
+                InnertubeEndpoint.completeCommentCreatorAvatars(videoId, comments);
+                commentsReady = true;
             } catch (Exception e) {
                 Log.i(TAG, "Comments of " + videoId + " were not ready: " + e);
             }
+        }
+        int ordinaryCount = comments.size();
+        boolean commentsDisabled = withComments && commentsReady && YoutubeiResponses.isClient143853()
+                && InnertubeEndpoint.commentsDisabled(videoId, false);
+        String highlightedId = "";
+        if (withComments && linkedComment != null) {
+            try {
+                InnertubeEndpoint.Comment selected = InnertubeEndpoint.notificationComment(linkedComment, config).comment;
+                List<InnertubeEndpoint.Comment> combined = new ArrayList<InnertubeEndpoint.Comment>();
+                combined.add(selected);
+                for (InnertubeEndpoint.Comment comment : comments) {
+                    if (!linkedComment.commentId.equals(comment.id)) combined.add(comment);
+                }
+                comments = combined;
+                highlightedId = linkedComment.commentId;
+                InnertubeEndpoint.completeCommentCreatorAvatars(videoId, comments);
+            } catch (Exception e) {
+                Log.w(TAG, "Could not load linked watch comment", e);
+            }
+        }
+        boolean namesReady = !YoutubeiResponses.isClient143853() || resolveCommentNames(comments, config);
+        boolean standaloneCountdown = YoutubeiResponses.isClient143853() && playlistId.isEmpty();
+        if (standaloneCountdown && page.related.isEmpty()) {
+            ensureUpNextRecommendations(page, config, context);
         }
         // With comments switched on the token of the list belongs to them from the start, even
         // when the first ones were too slow to arrive: a list that still carried the token of
@@ -1437,14 +2018,54 @@ public class YoutubeiEndpoint implements Endpoint {
         // From 12 on the comments continue in their own section, under a sort menu; the older
         // apps continue them as the end of the watch page's list.
         boolean sortable = version >= YoutubeiResponses.PIVOT_BAR_VERSION;
-        String moreComments = !withComments ? ""
-                : continuationToken(sortable ? SECTION_COMMENTS_TOKEN : COMMENTS_TOKEN, comments.size(), videoId);
+        String moreComments = !withComments || commentsDisabled ? ""
+                : continuationToken(sortable ? SECTION_COMMENTS_TOKEN : COMMENTS_TOKEN, ordinaryCount,
+                        highlightedId.isEmpty() ? videoId : videoId + "|" + linkedComment.browseId());
         YoutubeiResponses.Queue queue = queue(videoId, playlistId, playlistIndex, config);
         byte[] answer = YoutubeiResponses.next(page, System.currentTimeMillis(), version,
-                relatedToken, moreComments, comments, plusComments, queue);
+                relatedToken, moreComments, comments, plusComments, queue, !playlistId.isEmpty(),
+                highlightedId, commentsDisabled);
         preload(context, config, videoId, page, queue);
-        if (!page.video.title.isEmpty()) store(context, key, answer);
+        if (linkedComment == null && !(YouTubeAuth.signedIn() && withComments) && !page.video.title.isEmpty() && commentsReady && namesReady
+                && (!YoutubeiResponses.isClient143853() || page.metadataReady)
+                && (!standaloneCountdown || !page.related.isEmpty())) {
+            store(context, key, answer);
+        }
         return protobuf(answer);
+    }
+
+    private static void ensureUpNextRecommendations(InnertubeEndpoint.WatchPage page,
+                                                     Config config, Ctx context) {
+        try {
+            addUpNextRecommendations(page, InnertubeEndpoint.relatedPage(
+                    page.video.id, 0, 1, config).videos);
+        } catch (Exception e) {
+            Log.w(TAG, "Could not load additional related videos", e);
+        }
+        if (!page.related.isEmpty()) return;
+        if (page.video.title.trim().isEmpty()) {
+            Log.i(TAG, "No title to find an Up next video for " + page.video.id);
+            return;
+        }
+        try {
+            addUpNextRecommendations(page, InnertubeEndpoint.searchPage(
+                    page.video.title, 1, PAGE_SIZE, config, context).videos);
+        } catch (Exception e) {
+            Log.w(TAG, "Could not find a fallback Up next video", e);
+        }
+        if (page.related.isEmpty()) {
+            Log.i(TAG, "No Up next recommendation for " + page.video.id);
+        }
+    }
+
+    private static void addUpNextRecommendations(InnertubeEndpoint.WatchPage page,
+                                                  List<InnertubeEndpoint.Video> candidates) {
+        for (InnertubeEndpoint.Video candidate : candidates) {
+            if (candidate != null && InnertubeEndpoint.isValidVideoId(candidate.id)
+                    && !page.video.id.equals(candidate.id)) {
+                page.related.add(candidate);
+            }
+        }
     }
 
     /**
@@ -1491,41 +2112,58 @@ public class YoutubeiEndpoint implements Endpoint {
     /** The comments of a video, which the app asks for with the token of its watch page. */
     private NanoHTTPD.Response commentsContinuation(String[] token, Config config, Ctx context)
             throws Exception {
-        String videoId = token[2];
+        String argument = token[2];
+        int separator = argument.indexOf('|');
+        String videoId = separator < 0 ? argument : argument.substring(0, separator);
         if (!InnertubeEndpoint.isValidVideoId(videoId)) return protobuf(new byte[0]);
+        String highlightedId = "";
+        if (separator >= 0) {
+            NotificationCommentPage target = NotificationCommentPage.fromWatchParams(
+                    videoId, argument.substring(separator + 1));
+            if (target == null) throw new IOException("Invalid linked comment continuation");
+            highlightedId = target.commentId;
+        }
         int offset = tokenOffset(token);
         boolean newest = NEWEST_COMMENTS_TOKEN.equals(token[0]);
         String key = "comments_" + videoId + "_" + offset + "_" + token[0]
+                + (YoutubeiResponses.isClient143853() ? "_2019v13" : "")
                 + (YouTubeAuth.signedIn() ? "_a" : "");
-        byte[] cached = cached(context, key, 15L * 60 * 1000);
+        byte[] cached = YouTubeAuth.signedIn() || !highlightedId.isEmpty()
+                ? null : cached(context, key, 15L * 60 * 1000);
         if (cached != null) return protobuf(cached);
         Log.i(TAG, "comments of " + videoId + " from " + offset);
         List<InnertubeEndpoint.Comment> loaded = InnertubeEndpoint.comments(videoId,
-                offset + COMMENT_PAGE, config, newest);
+                offset + COMMENT_PAGE, config, newest, YoutubeiResponses.isClient143853());
         List<InnertubeEndpoint.Comment> page = new ArrayList<InnertubeEndpoint.Comment>();
-        for (int i = offset; i < loaded.size() && page.size() < COMMENT_PAGE; i++) {
-            page.add(loaded.get(i));
+        int end = Math.min(loaded.size(), offset + COMMENT_PAGE);
+        for (int i = offset; i < end; i++) {
+            if (!highlightedId.equals(loaded.get(i).id)) page.add(loaded.get(i));
         }
+        InnertubeEndpoint.completeCommentCreatorAvatars(videoId, page);
+        boolean namesReady = !YoutubeiResponses.isClient143853() || resolveCommentNames(page, config);
         // YouTube is asked, not the page that was just read: a page filled to the last comment
         // still has more behind it, and the list would otherwise end there.
-        boolean more = InnertubeEndpoint.hasMoreComments(videoId, offset + page.size(), newest);
+        boolean more = InnertubeEndpoint.hasMoreComments(videoId, end, newest);
+        boolean disabled = YoutubeiResponses.isClient143853() && offset == 0
+                && InnertubeEndpoint.commentsDisabled(videoId, newest);
         boolean inSection = !COMMENTS_TOKEN.equals(token[0]);
         String next = nextToken(newest ? NEWEST_COMMENTS_TOKEN
                         : inSection ? SECTION_COMMENTS_TOKEN : COMMENTS_TOKEN,
-                offset, page.size(), more, videoId);
+                offset, end - offset, more, argument);
         // The comments' own section continues with its own continuation; the first page of a sort
         // choice replaces its contents and header.
         boolean reload = offset == 0 && (NEWEST_COMMENTS_TOKEN.equals(token[0])
                 || TOP_COMMENTS_SORT_TOKEN.equals(token[0]));
         byte[] answer = inSection
                 ? YoutubeiResponses.commentsSection(page, System.currentTimeMillis(), next,
-                        reload ? videoId : null, newest)
+                        reload ? videoId : null, newest, disabled)
                 : YoutubeiResponses.commentsContinuation(page, System.currentTimeMillis(), next);
-        if (!page.isEmpty()) store(context, key, answer);
+        if (!YouTubeAuth.signedIn() && highlightedId.isEmpty() && !page.isEmpty() && namesReady)
+            store(context, key, answer);
         // The page after this one is read while this one is on screen, so the list does not stop
         // to wait for it when it is scrolled on.
         if (!next.isEmpty()) {
-            PREFETCHERS.execute(new CommentsPrefetch(videoId, offset + page.size() + COMMENT_PAGE,
+            PREFETCHERS.execute(new CommentsPrefetch(videoId, end + COMMENT_PAGE,
                     newest, config));
         }
         return protobuf(answer);
@@ -1537,20 +2175,27 @@ public class YoutubeiEndpoint implements Endpoint {
         private final int limit;
         private final boolean newest;
         private final Config config;
+        private final boolean anonymous;
+        private final boolean anonymousHearts;
 
         CommentsPrefetch(String videoId, int limit, boolean newest, Config config) {
             this.videoId = videoId;
             this.limit = limit;
             this.newest = newest;
             this.config = config;
+            this.anonymous = !YouTubeAuth.signedIn();
+            this.anonymousHearts = YoutubeiResponses.isClient143853();
         }
 
         @Override
         public void run() {
             try {
-                InnertubeEndpoint.comments(videoId, limit, config, newest);
+                YouTubeAuth.setAnonymous(anonymous);
+                InnertubeEndpoint.comments(videoId, limit, config, newest, anonymousHearts);
             } catch (Exception e) {
                 Log.i(TAG, "Prefetch of comments of " + videoId + " failed: " + e);
+            } finally {
+                YouTubeAuth.setAnonymous(false);
             }
         }
     }
@@ -1559,22 +2204,240 @@ public class YoutubeiEndpoint implements Endpoint {
         private final String videoId;
         private final int limit;
         private final Config config;
+        private final boolean anonymous;
+        private final boolean anonymousHearts;
 
         CommentsTask(String videoId, int limit, Config config) {
             this.videoId = videoId;
             this.limit = limit;
             this.config = config;
+            this.anonymous = !YouTubeAuth.signedIn();
+            this.anonymousHearts = YoutubeiResponses.isClient143853();
         }
 
         @Override
         public List<InnertubeEndpoint.Comment> call() throws Exception {
-            List<InnertubeEndpoint.Comment> comments = InnertubeEndpoint.comments(videoId, limit, config);
-            return comments;
+            try {
+                YouTubeAuth.setAnonymous(anonymous);
+                return InnertubeEndpoint.comments(videoId, limit, config, false, anonymousHearts);
+            } finally {
+                YouTubeAuth.setAnonymous(false);
+            }
         }
+    }
+
+    private static final ExecutorService COMMENT_NAMES =
+            MemoryBudget.pool("comment-names", 4, Thread.NORM_PRIORITY - 1, 128);
+
+    private static boolean resolveCommentNames(List<InnertubeEndpoint.Comment> comments, final Config config) {
+        java.util.Map<String, Future<String>> pending = new java.util.LinkedHashMap<String, Future<String>>();
+        java.util.Map<String, Future<String>> pinned = new java.util.LinkedHashMap<String, Future<String>>();
+        for (InnertubeEndpoint.Comment comment : comments) {
+            final String handle = InnertubeEndpoint.pinnedHandle(comment.pinnedText);
+            if (!handle.isEmpty() && !pinned.containsKey(handle)) {
+                pinned.put(handle, COMMENT_NAMES.submit(new Callable<String>() {
+                    @Override public String call() throws Exception {
+                        try {
+                            YouTubeAuth.setAnonymous(true);
+                            return ChannelEndpoint.commentAuthorNameForHandle(handle, config);
+                        } finally {
+                            YouTubeAuth.setAnonymous(false);
+                        }
+                    }
+                }));
+            }
+            if (!comment.author.startsWith("@") || !comment.authorId.matches("UC[A-Za-z0-9_-]{22}")
+                    || pending.containsKey(comment.authorId)) continue;
+            final String id = comment.authorId;
+            pending.put(id, COMMENT_NAMES.submit(new Callable<String>() {
+                @Override public String call() throws Exception {
+                    try {
+                        YouTubeAuth.setAnonymous(true);
+                        return ChannelEndpoint.commentAuthorName(id, config);
+                    } finally {
+                        YouTubeAuth.setAnonymous(false);
+                    }
+                }
+            }));
+        }
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+        boolean complete = true;
+        for (InnertubeEndpoint.Comment comment : comments) {
+            Future<String> future = pending.get(comment.authorId);
+            if (future == null || !comment.author.startsWith("@")) continue;
+            try {
+                long remaining = Math.max(0, deadline - System.nanoTime());
+                String name = future.get(remaining, TimeUnit.NANOSECONDS);
+                if (!name.isEmpty() && !name.startsWith("@")) comment.author = name;
+                else complete = false;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                Log.w(TAG, "Comment author lookup interrupted", e);
+                return false;
+            } catch (java.util.concurrent.ExecutionException e) {
+                Log.w(TAG, "Could not resolve comment author " + comment.authorId, e);
+                complete = false;
+            } catch (java.util.concurrent.TimeoutException e) {
+                Log.i(TAG, "Comment author lookup not ready for " + comment.authorId);
+                complete = false;
+            }
+        }
+        for (InnertubeEndpoint.Comment comment : comments) {
+            String handle = InnertubeEndpoint.pinnedHandle(comment.pinnedText);
+            Future<String> future = pinned.get(handle);
+            if (future == null) continue;
+            try {
+                long remaining = Math.max(0, deadline - System.nanoTime());
+                String name = future.get(remaining, TimeUnit.NANOSECONDS);
+                if (!name.isEmpty() && !name.startsWith("@")) {
+                    comment.pinnedText = InnertubeEndpoint.replacePinnedHandle(comment.pinnedText, name);
+                } else complete = false;
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                Log.w(TAG, "Pinned creator lookup interrupted", e);
+                return false;
+            } catch (java.util.concurrent.ExecutionException e) {
+                Log.w(TAG, "Could not resolve pinned creator " + handle, e);
+                complete = false;
+            } catch (java.util.concurrent.TimeoutException e) {
+                Log.i(TAG, "Pinned creator lookup not ready for " + handle);
+                complete = false;
+            }
+        }
+        return complete;
     }
 
     /** Comments per page; the apps ask for the next ones as the list is scrolled. */
     private static final int COMMENT_PAGE = 20;
+
+    private NanoHTTPD.Response postDetailPage(String argument, int offset, Config config, boolean first)
+            throws Exception {
+        int separator = argument.indexOf('|');
+        String params = separator < 0 ? argument : argument.substring(0, separator);
+        if (!params.matches("[A-Za-z0-9_/%+=-]{1,8192}")) {
+            throw new IOException("Invalid community post");
+        }
+        String upstream = separator < 0 ? "" : java.net.URLDecoder.decode(
+                argument.substring(separator + 1), "UTF-8");
+        if (upstream.length() > 16384) throw new IOException("Invalid post comments continuation");
+        ChannelEndpoint.Post post = first ? ChannelEndpoint.postDetail(params, config) : null;
+        ChannelEndpoint.ChannelInfo channel = null;
+        if (first && post.authorId.matches("UC[A-Za-z0-9_-]{22}")) {
+            final boolean anonymous = !YouTubeAuth.signedIn();
+            final String channelId = post.authorId;
+            Future<ChannelEndpoint.ChannelInfo> pending = LOADERS.submit(new Callable<ChannelEndpoint.ChannelInfo>() {
+                public ChannelEndpoint.ChannelInfo call() throws Exception {
+                    try {
+                        YouTubeAuth.setAnonymous(anonymous);
+                        return ChannelEndpoint.fetchChannelInfo(channelId, config);
+                    } finally {
+                        YouTubeAuth.setAnonymous(false);
+                    }
+                }
+            });
+            channel = await(pending, null);
+        }
+        InnertubeEndpoint.NotificationPostComments comments;
+        boolean failed = false;
+        try {
+            comments = InnertubeEndpoint.postComments(params, upstream, config);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw e;
+        } catch (Exception e) {
+            if (!first) throw e;
+            Log.w(TAG, "Could not load post comments", e);
+            comments = new InnertubeEndpoint.NotificationPostComments();
+            failed = true;
+        }
+        resolveCommentNames(comments.comments, config);
+        if (post != null && post.comments.isEmpty() && !comments.count.isEmpty()) post.comments = comments.count;
+        String[] target = NotificationCommentPage.postContext(params);
+        for (InnertubeEndpoint.Comment comment : comments.comments) comment.postId = target[1];
+        String next = "";
+        if (!comments.continuation.isEmpty() && !comments.comments.isEmpty()
+                && offset + comments.comments.size() < MAX_OFFSET) {
+            next = continuationToken(POST_COMMENTS_TOKEN, offset + comments.comments.size(),
+                    params + "|" + java.net.URLEncoder.encode(comments.continuation, "UTF-8"));
+        }
+        return protobuf(YoutubeiResponses.postDetailPage(post, channel, params, comments.comments,
+                comments.createParams, System.currentTimeMillis(), next, first, failed, comments.count, comments.sorts,
+                first && separator >= 0));
+    }
+
+    private NanoHTTPD.Response notificationCommentsPage(String argument, int offset, Config config,
+                                                         boolean first) throws Exception {
+        return notificationCommentsPage(argument, offset, config, first, null);
+    }
+
+    private NanoHTTPD.Response notificationCommentsPage(String argument, int offset, Config config,
+                                                         boolean first,
+                                                         InnertubeEndpoint.HighlightedComment highlighted)
+            throws Exception {
+        int separator = argument.indexOf('|');
+        String pageId = separator < 0 ? argument : argument.substring(0, separator);
+        NotificationCommentPage target = NotificationCommentPage.parse(pageId);
+        List<InnertubeEndpoint.Comment> page = new ArrayList<InnertubeEndpoint.Comment>();
+        String next = "";
+        if (!target.videoId.isEmpty()) {
+            if (separator >= 0) throw new IOException("Invalid video comments continuation");
+            List<InnertubeEndpoint.Comment> loaded = InnertubeEndpoint.comments(target.videoId,
+                    offset + COMMENT_PAGE, config, false, YoutubeiResponses.isClient143853());
+            int start = Math.min(offset, loaded.size());
+            int end = Math.min(loaded.size(), offset + COMMENT_PAGE);
+            for (int i = start; i < end; i++) {
+                if (!target.commentId.equals(loaded.get(i).id)) page.add(loaded.get(i));
+            }
+            boolean more = InnertubeEndpoint.hasMoreComments(target.videoId, end, false);
+            next = nextToken(NOTIFICATION_COMMENTS_TOKEN, offset, end - start, more, pageId);
+        } else {
+            String upstream = separator < 0 ? "" : java.net.URLDecoder.decode(
+                    argument.substring(separator + 1), "UTF-8");
+            if (upstream.length() > 16384) throw new IOException("Invalid post comments continuation");
+            InnertubeEndpoint.NotificationPostComments loaded =
+                    InnertubeEndpoint.notificationPostComments(target, upstream, config);
+            for (InnertubeEndpoint.Comment comment : loaded.comments) {
+                if (!target.commentId.equals(comment.id)) page.add(comment);
+            }
+            if (!loaded.continuation.isEmpty() && !loaded.comments.isEmpty()
+                    && offset + loaded.comments.size() < MAX_OFFSET) {
+                next = continuationToken(NOTIFICATION_COMMENTS_TOKEN, offset + loaded.comments.size(),
+                        pageId + "|" + java.net.URLEncoder.encode(loaded.continuation, "UTF-8"));
+            }
+        }
+        if (first) page.add(0, highlighted.comment);
+        resolveCommentNames(page, config);
+        if (!target.videoId.isEmpty()) InnertubeEndpoint.completeCommentCreatorAvatars(target.videoId, page);
+        InnertubeEndpoint.Comment selected = first ? page.remove(0) : null;
+        return protobuf(YoutubeiResponses.highlightedCommentPage(selected, first ? highlighted.title : "",
+                target.videoId, target.commentId.indexOf('.') >= 0, page,
+                System.currentTimeMillis(), next, first, false));
+    }
+
+    private NanoHTTPD.Response repliesPage(String browseId, int offset, Config config) throws Exception {
+        ReplyPage page = ReplyPage.parse(browseId);
+        if (page.replyToken.isEmpty()) {
+            if (offset != 0) throw new IOException("Empty replies page cannot be continued");
+            return protobuf(YoutubeiResponses.repliesPage(page,
+                    java.util.Collections.<InnertubeEndpoint.Comment>emptyList(),
+                    System.currentTimeMillis(), "", true));
+        }
+        List<InnertubeEndpoint.Comment> loaded = InnertubeEndpoint.replies(
+                page.commentId, page.replyToken, offset + COMMENT_PAGE, config, page.videoId.isEmpty());
+        List<InnertubeEndpoint.Comment> replies = new ArrayList<InnertubeEndpoint.Comment>();
+        for (int i = offset; i < loaded.size() && replies.size() < COMMENT_PAGE; i++) {
+            InnertubeEndpoint.Comment reply = loaded.get(i).copy();
+            reply.videoId = page.videoId;
+            reply.postId = page.postId;
+            replies.add(reply);
+        }
+        resolveCommentNames(replies, config);
+        InnertubeEndpoint.completeCommentCreatorAvatars(page.videoId, replies);
+        boolean more = InnertubeEndpoint.hasMoreReplies(page.commentId, offset + replies.size());
+        String next = nextToken(REPLIES_TOKEN, offset, replies.size(), more, browseId);
+        return protobuf(YoutubeiResponses.repliesPage(page, replies, System.currentTimeMillis(),
+                next, offset == 0));
+    }
 
     /** More related videos under a video, following YouTube's own continuations. */
     private NanoHTTPD.Response relatedContinuation(String token, Config config, Ctx context)
@@ -1587,7 +2450,8 @@ public class YoutubeiEndpoint implements Endpoint {
         }
         String videoId = parts[2];
         int offset = tokenOffset(parts);
-        String key = "related_" + videoId + "_" + offset;
+        String key = "related_" + videoId + "_" + offset
+                + (YoutubeiResponses.isClient143853() ? "_share14" : "");
         byte[] cached = cached(context, key, 15L * 60 * 1000);
         if (cached != null) return protobuf(cached);
         Log.i(TAG, "related videos of " + videoId + " from " + offset);
@@ -1635,12 +2499,13 @@ public class YoutubeiEndpoint implements Endpoint {
     private NanoHTTPD.Response player(BareAndroidRequestProto.Root request, NanoHTTPD.IHTTPSession session,
                                       Config config) throws Exception {
         String videoId = request.getBrowseId();
+        int version = clientMajorVersion(request, session);
         YoutubeiResponses.PlayerInfo info = new YoutubeiResponses.PlayerInfo();
         if (!InnertubeEndpoint.isValidVideoId(videoId)) {
             // The app shows this instead of starting the player, which beats an HTTP error.
             Log.i(TAG, "player request without a video id");
             info.error = "This video cannot be played through the proxy";
-            return protobuf(YoutubeiResponses.player(info));
+            return protobuf(YoutubeiResponses.player(info, version));
         }
         info.videoId = videoId;
         JSONObject player;
@@ -1649,7 +2514,7 @@ public class YoutubeiEndpoint implements Endpoint {
         } catch (Exception e) {
             Log.w(TAG, "No player response for " + videoId + ": " + e);
             info.error = "YouTube did not answer; try again";
-            return protobuf(YoutubeiResponses.player(info));
+            return protobuf(YoutubeiResponses.player(info, version));
         }
         JSONObject details = player.optJSONObject("videoDetails");
         if (details == null) {
@@ -1666,6 +2531,7 @@ public class YoutubeiEndpoint implements Endpoint {
             info.author = details.optString("author", "");
             info.description = details.optString("shortDescription", "");
             info.viewCount = details.optLong("viewCount", 0);
+            info.isLiveContent = details.optBoolean("isLiveContent", false);
         }
         // The subtitle tracks of the video, pointed back at this proxy: the apps fetch the link
         // of a track as it is, and this proxy turns YouTube's answer into what they can read.
@@ -1677,39 +2543,62 @@ public class YoutubeiEndpoint implements Endpoint {
                     CaptionsEndpoint.proxyUrl(base, videoId, track), track.languageName,
                     track.languageCode, track.vssId, track.translatable));
         }
+        // A stream that is live now has no file at all, only YouTube's HLS playlist, which the
+        // ANDROID client still hands out and whose segments play without a token. The apps have
+        // an HLS player of their own and use it when the answer carries the playlist.
+        JSONObject streaming = player.optJSONObject("streamingData");
+        String hls = streaming == null ? "" : streaming.optString("hlsManifestUrl", "");
+        if (details != null && details.optBoolean("isLive", false) && !hls.isEmpty()) {
+            info.hlsUrl = hls;
+            Log.i(TAG, videoId + " is live: HLS");
+            return protobuf(YoutubeiResponses.player(info, version));
+        }
         // These apps switch to the file with only sound the moment the screen goes off, so it
         // is made ready here, while the video is still being asked for.
         AudioWarmup.prepare(videoId, config, player);
-        // A progressive MP4 the phone can fetch: the WEB client's link first (googlevideo refuses the
-        // app client's link today), else the sources of the 5.x path (app client, instance file).
-        List<PlayerProtoEndpoint.Format> direct = new ArrayList<PlayerProtoEndpoint.Format>();
-        try {
-            direct = PlayerProtoEndpoint.playable(PlayerProtoEndpoint.fromPlayer(
-                    PlayerLookup.fetch(videoId, config, null)), "web");
-        } catch (Exception e) {
-            Log.w(TAG, "WEB lookup failed for " + videoId + ": " + e);
-        }
-        if (direct.isEmpty()) direct = PlayerProtoEndpoint.lookup(videoId, config);
-        String url = direct.isEmpty() ? null : direct.get(0).url;
+        JSONObject directFormat = PlayerLookup.findProgressive360pFormat(player);
+        String url = directFormat == null ? null : PlayerLookup.formatUrl(directFormat);
         // Which qualities the app offers and which one it starts with. 360p comes straight from
         // YouTube; everything above it is muxed by this proxy out of the streams of the Invidious
         // instance, so those exist only when an instance is set. The app plays the first format
         // in the list, so the playback format of the settings decides the order.
-        // YouTube's own 360p MP4, when the player answer has it, is the only format given: no
-        // Invidious instance and no muxing. The settings' playback format applies only without it.
-        String mode = url != null ? "360p" : config.getString("playback_mode", "360p");
-        InvidiousLookup.Streams streams = url != null ? null : InvidiousLookup.streams(videoId, config);
+        String mode = config.getString("playback_mode", "360p");
+        // In 360p mode YouTube's own file is all that is offered: no instance is asked then.
+        InvidiousLookup.Streams streams = "360p".equals(mode) && url != null
+                ? null : InvidiousLookup.streams(videoId, config);
         boolean withInstance = streams != null;
+        info.isEquirectangular = PlayerLookup.isEquirectangularPlayer(player)
+                || (withInstance && streams.isEquirectangular());
         String proxy = MEDIA_BASE + "/video/" + videoId;
-        YoutubeiResponses.StreamFormat small = url != null
-                ? YoutubeiResponses.progressive360p(url)
+        YoutubeiResponses.StreamFormat small = url != null ? YoutubeiResponses.progressive360p(url)
                 : withInstance && !streams.progressive.isEmpty()
                         ? YoutubeiResponses.progressive360p(streams.progressive) : null;
+        if (small != null) {
+            small = YoutubeiResponses.withDimensions(small, InvidiousLookup.dimensions(
+                    directFormat != null ? directFormat : streams.progressiveFormat));
+        }
+        // YouTube no longer hands out the single 360p file for many videos (Dec 2026) and the
+        // tweak has no script engine to sign the browser's one: 360p is then muxed out of
+        // YouTube's own streams (VideoRedirectEndpoint does that for ?q=360), no instance needed.
+        boolean smallIsMuxed = false;
+        if (small == null && withInstance && InvidiousLookup.YOUTUBE.equals(streams.instance)) {
+            InvidiousLookup.Pair pair360 = streams.pair(360);
+            if (pair360 != null) {
+                small = YoutubeiResponses.withDimensions(
+                        YoutubeiResponses.muxedQuality(360, proxy + "?q=360"),
+                        InvidiousLookup.dimensions(pair360.video));
+                smallIsMuxed = true;
+                if ("360p".equals(mode)) {
+                    VideoRedirectEndpoint.warm(videoId, config, 360,
+                            VideoRedirectEndpoint.newPlayer(session.getHeaders().get("user-agent")));
+                }
+            }
+        }
         // A muxed file has to read the header of every fragment before its first byte can go out
         // (about 17 fragments a minute, a few seconds each over the phone's link). Past
         // MUX_MAX_SECONDS that takes longer than the app waits: it freezes on the spinner and
         // then shows a black screen. Such videos are played from the direct 360p file only.
-        boolean tooLongToMux = info.lengthSeconds > MUX_MAX_SECONDS && small != null;
+        boolean tooLongToMux = info.lengthSeconds > MUX_MAX_SECONDS && small != null && !smallIsMuxed;
         if (tooLongToMux && !"360p".equals(mode)) {
             Log.i(TAG, videoId + ": " + info.lengthSeconds + "s, too long to mux, 360p only");
             info.formats.add(small);
@@ -1728,7 +2617,10 @@ public class YoutubeiEndpoint implements Endpoint {
                     info.formats.add(small);
                     has360 = true;
                 } else if (value <= 1080) {
-                    info.formats.add(YoutubeiResponses.muxedQuality(value, proxy + "?q=" + value));
+                    InvidiousLookup.Pair pair = streams.pair(value);
+                    info.formats.add(YoutubeiResponses.withDimensions(
+                            YoutubeiResponses.muxedQuality(value, proxy + "?q=" + value),
+                            pair == null ? null : InvidiousLookup.dimensions(pair.video)));
                 }
             }
             if (!has360 && small != null) info.formats.add(0, small);
@@ -1746,11 +2638,16 @@ public class YoutubeiEndpoint implements Endpoint {
             if (height > 720) {
                 // 720p first: a phone the app does not trust with 1080p drops that entry and
                 // plays 720p instead of failing; the others are given 1080p.
-                info.formats.add(YoutubeiResponses.muxedQuality(720, proxy + "?q=720"));
+                InvidiousLookup.Pair pair720 = withInstance ? streams.pair(720) : null;
+                info.formats.add(YoutubeiResponses.withDimensions(
+                        YoutubeiResponses.muxedQuality(720, proxy + "?q=720"),
+                        pair720 == null ? null : InvidiousLookup.dimensions(pair720.video)));
             }
-            info.formats.add(height == 720 && !"mux1080".equals(mode)
+            InvidiousLookup.Pair pair = withInstance ? streams.pair(height) : null;
+            info.formats.add(YoutubeiResponses.withDimensions(height == 720 && !"mux1080".equals(mode)
                     ? YoutubeiResponses.muxed720p(proxy)
-                    : YoutubeiResponses.muxedQuality(height, proxy + "?q=" + height));
+                    : YoutubeiResponses.muxedQuality(height, proxy + "?q=" + height),
+                    pair == null ? null : InvidiousLookup.dimensions(pair.video)));
             // The muxed file is built now, while the app is still opening the video, so the
             // request for it finds the work done or under way.
             if (withInstance && (mode.startsWith("mux"))) {
@@ -1790,7 +2687,42 @@ public class YoutubeiEndpoint implements Endpoint {
             info.formats.clear();
             Log.w(TAG, "No 360p stream for " + videoId + ": " + info.error);
         }
-        return protobuf(YoutubeiResponses.player(info));
+        boolean watchLookupFailed = populateStoryboard(info, player, videoId, config, version, playable);
+        populateInfoCards(info, player, videoId, config, version, playable, watchLookupFailed);
+        return protobuf(YoutubeiResponses.player(info, version));
+    }
+
+    private static void populateInfoCards(YoutubeiResponses.PlayerInfo info, JSONObject player,
+                                          String videoId, Config config, int version,
+                                          boolean playable, boolean watchLookupFailed) {
+        if ((version != 14 && version != 15) || !playable) return;
+        info.infoCards = InfoCards.fromPlayer(player);
+        if (info.infoCards == null && !watchLookupFailed) {
+            try {
+                info.infoCards = InfoCards.fromPlayer(PlayerLookup.fetchInfoCardPlayer(videoId, config));
+            } catch (Exception e) {
+                Log.w(TAG, "Info card lookup failed for " + videoId + ": " + e);
+            }
+        }
+        if (info.infoCards == null) Log.i(TAG, "No compatible video info cards for " + videoId);
+    }
+
+    private static boolean populateStoryboard(YoutubeiResponses.PlayerInfo info, JSONObject player,
+                                           String videoId, Config config, int version, boolean playable) {
+        if (version != 14 || !playable || info.isLiveContent || info.lengthSeconds <= 0
+                || info.lengthSeconds > Integer.MAX_VALUE / 1000) return false;
+        info.storyboardSpec = PlayerLookup.storyboardSpec(player);
+        if (!YoutubeiResponses.validStoryboardSpec(info.storyboardSpec)) {
+            try {
+                info.storyboardSpec = PlayerLookup.fetchStoryboardSpec(videoId, config);
+            } catch (Exception e) {
+                Log.w(TAG, "No seek previews for " + videoId + ": " + e);
+                return true;
+            }
+        }
+        if (!YoutubeiResponses.validStoryboardSpec(info.storyboardSpec))
+            Log.i(TAG, "No compatible seek previews for " + videoId);
+        return false;
     }
 
     /**
@@ -1867,11 +2799,34 @@ public class YoutubeiEndpoint implements Endpoint {
             // What is searched for is what the home feed is built out of later on.
             TasteProfile.get(context).rememberSearch(query);
         }
-        String key = "search_" + query + "_" + offset + (continuation ? "_more" : "");
+        if (YoutubeiResponses.isClient143853()) AccountActions.refreshSubscriptions(config);
+        String key = "search_" + query + "_" + offset + (continuation ? "_more" : "")
+                + (YoutubeiResponses.isClient143853() ? "_channel14v4" : "")
+                + (YoutubeiResponses.isClient143853() && YouTubeAuth.signedIn()
+                    ? "_s" + AccountActions.subscriptionsVersion() : "");
         byte[] cached = cached(context, key, 30L * 60 * 1000);
         if (cached != null) return protobuf(cached);
         InnertubeEndpoint.SearchPage page = InnertubeEndpoint.searchPage(query, offset + 1, PAGE_SIZE,
                 config, context);
+        boolean countsLoaded = true;
+        if (YoutubeiResponses.isClient143853()) {
+            for (InnertubeEndpoint.SearchChannel channel : page.channels) {
+                if (channel.videos.isEmpty()) {
+                    try {
+                        channel.videos = ChannelEndpoint.fetchProfileInfo(channel.id, config).uploads;
+                    } catch (Exception e) {
+                        Log.w(TAG, "Could not load video count for " + channel.id, e);
+                        countsLoaded = false;
+                    }
+                }
+                try {
+                    channel.latest.addAll(ChannelEndpoint.loadUploads(channel.id, 6, config).videos);
+                } catch (Exception e) {
+                    Log.w(TAG, "Could not load latest videos for " + channel.id, e);
+                    countsLoaded = false;
+                }
+            }
+        }
         List<InnertubeEndpoint.Video> videos = InnertubeEndpoint.completeFeedVideos(page.videos);
         // Entries that were skipped still count, so the next page starts after them.
         String next = videos.isEmpty() ? ""
@@ -1879,7 +2834,7 @@ public class YoutubeiEndpoint implements Endpoint {
         long now = System.currentTimeMillis();
         byte[] answer = continuation ? YoutubeiResponses.searchContinuation(videos, now, next)
                 : YoutubeiResponses.search(videos, page.channels, page.playlists, now, next);
-        if (!videos.isEmpty()) store(context, key, answer);
+        if (!videos.isEmpty() && countsLoaded) store(context, key, answer);
         return protobuf(answer);
     }
 
@@ -1931,16 +2886,86 @@ public class YoutubeiEndpoint implements Endpoint {
         return "";
     }
 
-    /** JSON, as the reference server answered; the apps only need a visitor id from it. */
-    private static NanoHTTPD.Response config(NanoHTTPD.IHTTPSession session) throws Exception {
+    private static final String MINIPLAYER_COLD_HASH = "bWluaXBsYXllcjE0djU";
+    private static final String PREVIEW_HOT_HASH = "cHJldmlldzE0djE";
+    private static final String PREMIUM_HOT_HASH = "cHJldmlldzE0cHJlbWl1bTE";
+
+    private static byte[] previewHotConfig(int version, boolean premium) {
+        if (version != 14) return new byte[0];
+        // The native inline-muted controller delays its playback transition in milliseconds.
+        ProtoWriter inlineSettings = new ProtoWriter();
+        inlineSettings.writeInt32(118, 2000);
+        ProtoWriter hotConfig = new ProtoWriter();
+        hotConfig.writeBytes(132499096, inlineSettings.toByteArray());
+        if (premium) {
+            // Select the client's theme-aware Premium wordmark instead of its YouTube Red fallback.
+            ProtoWriter branding = new ProtoWriter();
+            branding.writeString(3, "YouTube Premium");
+            hotConfig.writeBytes(167174573, branding.toByteArray());
+        }
+        return hotConfig.toByteArray();
+    }
+
+    private static byte[] miniPlayerColdConfig(int version) {
+        if (version != 14) return new byte[0];
+        // The 14.38 client's watch config selects the native floaty bar over the floating box.
+        ProtoWriter watchSettings = new ProtoWriter();
+        // Select the Flexy controller and watch layout, which use decoded video aspect ratios.
+        watchSettings.writeBool(39, true);
+        watchSettings.writeBool(43, true);
+        watchSettings.writeBool(111, true);
+        // Select the client's explicit-action Up next overlay instead of its older layout.
+        watchSettings.writeBool(343, true);
+        ProtoWriter coldConfig = new ProtoWriter();
+        coldConfig.writeBytes(131749530, watchSettings.toByteArray());
+        // The native post image loader rounds full-width post thumbnails on supported Android versions.
+        ProtoWriter postImages = new ProtoWriter();
+        postImages.writeBool(1, false);
+        coldConfig.writeBytes(129681807, postImages.toByteArray());
+        return coldConfig.toByteArray();
+    }
+
+    private static byte[] guideWithMiniPlayerConfig(byte[] guide, int version, boolean premium) {
+        if (version != 14) return guide;
+        // The 14.38 guide response carries ResponseContext (1), GlobalConfigGroup (16),
+        // and the raw cold- and hot-config protobufs (6 and 7).
+        ProtoWriter group = new ProtoWriter();
+        group.writeString(4, premium ? PREMIUM_HOT_HASH : PREVIEW_HOT_HASH);
+        group.writeString(5, MINIPLAYER_COLD_HASH);
+        group.writeBytes(6, miniPlayerColdConfig(version));
+        group.writeBytes(7, previewHotConfig(version, premium));
+        ProtoWriter responseContext = new ProtoWriter();
+        responseContext.writeBytes(16, group.toByteArray());
+        ProtoWriter response = new ProtoWriter();
+        response.writeBytes(1, responseContext.toByteArray());
+        response.writeRawBytes(guide);
+        return response.toByteArray();
+    }
+
+    /** JSON configuration and visitor id, as expected by the app. */
+    private static NanoHTTPD.Response config(NanoHTTPD.IHTTPSession session, byte[] body,
+                                              Config config) throws Exception {
         String visitor = session.getHeaders().get("x-goog-visitor-id");
         if (visitor == null || visitor.isEmpty()) visitor = "local";
+        BareAndroidRequestProto.Root request = new BareAndroidRequestProto.Root();
+        try {
+            request = BareAndroidRequestProto.Root.parseFrom(body);
+        } catch (IOException e) {
+            Log.i(TAG, "Config request without a readable context: " + e);
+        }
+        int version = clientMajorVersion(request, session);
+        boolean premium = YoutubeiResponses.isClient143853() && config.getBool("home_music_originals", true);
+        byte[] coldConfig = miniPlayerColdConfig(version);
+        byte[] hotConfig = previewHotConfig(version, premium);
         JSONObject answer = new JSONObject().put("responseContext", new JSONObject()
                 .put("globalConfigGroup", new JSONObject()
-                        .put("coldConfigData", "")
-                        .put("hotConfigData", "")
-                        .put("coldHashData", "b25iYm1pbmRlY2hhbm5lbA==")
-                        .put("hotHashData", "b25iYm1pbmRlY2hhbm5lbA=="))
+                        .put("coldConfigData", Base64.encodeToString(coldConfig,
+                                Base64.URL_SAFE | Base64.NO_WRAP))
+                        .put("hotConfigData", Base64.encodeToString(hotConfig,
+                                Base64.URL_SAFE | Base64.NO_WRAP))
+                        .put("coldHashData", version == 14 ? MINIPLAYER_COLD_HASH : "b25iYm1pbmRlY2hhbm5lbA==")
+                        .put("hotHashData", version == 14
+                                ? (premium ? PREMIUM_HOT_HASH : PREVIEW_HOT_HASH) : "b25iYm1pbmRlY2hhbm5lbA=="))
                 .put("visitorData", visitor));
         return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.OK, "application/json",
                 answer.toString());
@@ -1968,10 +2993,27 @@ public class YoutubeiEndpoint implements Endpoint {
             String header = session.getHeaders().get("x-youtube-client-version");
             if (header != null) version = header;
         }
+        if (version.trim().isEmpty()) {
+            String agent = session.getHeaders().get("user-agent");
+            if (agent != null) {
+                java.util.regex.Matcher client = java.util.regex.Pattern.compile(
+                        "(?i)\\bcom\\.google\\.android\\.youtube/(\\d+(?:\\.\\d+)*)\\b")
+                        .matcher(agent);
+                if (client.find()) version = client.group(1);
+            }
+        }
         java.util.regex.Matcher major = MAJOR_VERSION.matcher(version.trim());
         int number = major.find() ? Integer.parseInt(major.group(1)) : 6;
-        YoutubeiResponses.setClientVersion(number);
+        YoutubeiResponses.setClientVersion(number, version.trim());
         return number;
+    }
+
+    private static String feedCardCacheSuffix() {
+        return YoutubeiResponses.useModernFeedLayout()
+                ? "_fullbleed3_" + (YouTubeAuth.signedIn() ? "signed_" : "guest_")
+                        + (YoutubeiResponses.isClient143853() ? "share14_inline1_" : "")
+                        + Integer.toHexString(YoutubeiResponses.tr("Share").hashCode())
+                : "";
     }
 
     private static final java.util.regex.Pattern MAJOR_VERSION = java.util.regex.Pattern.compile("^(\\d+)");
@@ -2116,11 +3158,14 @@ public class YoutubeiEndpoint implements Endpoint {
                 if (bar < 0) continue;
                 int version = Integer.parseInt(v.substring(0, bar));
                 String gl = v.substring(bar + 1);
+                // The same topic bar as a live request, so the rebuilt answer lands on its cache key.
+                YoutubeiResponses.HomeExtras topics = YoutubeiResponses.isClient143853()
+                        ? homeTopicExtras("", config) : new YoutubeiResponses.HomeExtras();
                 if (signedIn) {
-                    byte[] a = serveHomeSignedIn(context, config, version, gl, now, false);
-                    if (a == null) serveHomeSignedOut(context, config, version, gl, now, false);
+                    byte[] a = serveHomeSignedIn(context, config, version, gl, now, false, topics);
+                    if (a == null) serveHomeSignedOut(context, config, version, gl, now, false, topics);
                 } else {
-                    serveHomeSignedOut(context, config, version, gl, now, false);
+                    serveHomeSignedOut(context, config, version, gl, now, false, topics);
                 }
                 done++;
             } catch (Exception e) {

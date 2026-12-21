@@ -2,7 +2,8 @@
 
 Revives the old YouTube Android apps (roughly 2.x–5.x) that use the GData v2 API. The app is not modified: PLE
 intercepts the hosts it talks to and this tweak answers with Atom feeds built from today's YouTube (InnerTube),
-with Invidious instances as a stream fallback. The endpoint code is a port of the viitube proxy
+playing from YouTube's own streams (Invidious instances only as a fallback). The 2015-2019 apps (10.x-14.x,
+including the 14.38.53 interface) get the protobuf InnerTube API answered the same way. The endpoint code is a port of the viitube proxy
 (`~/Downloads/viitube-proxy`, MIT, same author); `NanoHTTPD`, `Log`, `Base64`, `HttpClient`, `Config` and
 `DiskCache` are small shims over the PLE SDK (router, engine upstream client, settings, logger).
 
@@ -25,17 +26,28 @@ edits). Feeds carry the channel's display name (in `media:credit` and `yt:userna
 names back to ids (memory + disk cache, `+`-for-space and unencoded UTF-8 paths handled, exact-title channel search as
 a last resort). Playback: `/video/ID` (and
 `/get_video`, `/getraw?id=` from feeds cached by the truehosting server) answer `302` to a googlevideo.com progressive
-MP4 (itag 18) from InnerTube `player`; `select`/`mux1080` modes mux higher qualities from separate streams like the
-proxy.
+MP4 (itag 18) from InnerTube `player` when YouTube still hands one out. Since December 2026 it often does not; 360p is
+then muxed by the tweak out of the separate H.264 and AAC streams of YouTube's `IOS_PRODUCER` client, whose links play
+to the end without a PO token or the player script. `select`/`mux1080` mux 720p/1080p from the same streams. An
+Invidious instance is asked only when YouTube refuses a video's links.
+
+`/proxy/icon/*` on `gdata.youtube.com` serves the pictures the 2017-2019 answers point at (Trending category icons,
+the Library "+", Subscriptions icons, the signed-out profile picture); they are drawn in pure Java or embedded, since a
+tweak ships one DEX and has no `android.graphics`.
 
 ## Settings
 
 | Key | Meaning |
 |---|---|
 | `hl`, `gl` | language and region for InnerTube (default `en` / `PL`) |
-| `playback_mode` | `360p` (progressive, default), `select`, `mux1080` |
+| `playback_mode` | `360p` (default), `select`, `mux1080` |
+| `youtube_streams` | play from YouTube's own streams (default on); off = Invidious first |
+| `audio_quality` | `high` (default), `normal` (~128 kbps), `low` (~48 kbps) |
+| `show_captions`, `show_comments` | subtitles in the player, comments under videos (default on) |
+| `home_music_originals` | 14.38.53: Music/Originals buttons and Premium branding (default on) |
+| `new_account_menu`, `second_create_menu` | 14.38.53: newer account menu / create menu (default off) |
 | `youtube_api_key` | optional YouTube Data API v3 key (secret) |
-| `invidious_instance` | optional Invidious instance tried first for streams |
+| `invidious_instance` | optional Invidious instance, used only when YouTube refuses a video |
 
 ## Device registration
 
@@ -76,9 +88,10 @@ account). YouTube 2.x has no Play services library and is not affected. Verified
 - Signing in, subscriptions, ratings and favourites are not supported (account endpoints answer "not supported" or
   empty feeds).
 - No disk cache unless the engine process has a writable `java.io.tmpdir`; answers are then cached in memory only.
-- Stream URLs from InnerTube without a PO token may stop after about a minute for adaptive formats; the default
-  progressive 360p file is not affected in testing (full-file ranges answered 206).
-- DEX: 967 method references.
+- Adaptive links of most InnerTube clients stop after about a minute without a PO token; the tweak uses
+  `IOS_PRODUCER`'s, checked to reach their last byte before use. There is no JavaScript engine (the viitube app's
+  GeckoView solver), so the browser clients' signed links are never used.
+- `LivePlaybackTest` checks playback against the real YouTube: `YT_LIVE=1 ./gradlew :tweaks:youtube-gdata:test`.
 
 ## Build
 

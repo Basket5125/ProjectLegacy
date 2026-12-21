@@ -75,9 +75,23 @@ final class YouTubeAuth {
         String before = sessionHash;
         parse(raw);
         if (!before.equals(sessionHash)) {
-            // The lists read with the old session (subscriptions, playlists, feeds) were its own.
+            // The lists read with the old session (subscriptions, playlists, feeds) were its own, and so were the
+            // comments, notifications and community posts remembered for it.
             InnertubeEndpoint.forgetAccountLists();
+            CommentActions.clear();
+            NotificationActions.clear();
+            InnertubeEndpoint.clearCommentMemory();
+            ChannelEndpoint.clearCommunity();
+            KeyValueStore store = Host.storage;
+            if (store != null) {
+                store.remove("hidden_notifications_list");
+                store.remove("read_channel_dots_list");
+            }
         }
+    }
+
+    static boolean isAnonymousRequest() {
+        return Boolean.TRUE.equals(ANONYMOUS.get());
     }
 
     private static void parse(String cookies) {
@@ -308,6 +322,53 @@ final class YouTubeAuth {
 
     static String ownChannel() {
         return ownChannel;
+    }
+
+    /**
+     * A set of strings kept in the preferences as one line, one entry per line: the preferences'
+     * own string sets only exist from Android 3.0, and this app runs on 2.3.
+     */
+    private static java.util.Set<String> stringSet(String key) {
+        java.util.Set<String> set = new java.util.HashSet<String>();
+        KeyValueStore store = Host.storage;
+        String value = store == null ? null : store.get(key);
+        if (value == null) value = "";
+        for (String part : value.split("\n")) if (!part.isEmpty()) set.add(part);
+        return set;
+    }
+
+    private static boolean putStringSet(String key, java.util.Set<String> set) {
+        StringBuilder value = new StringBuilder();
+        for (String part : set) value.append(part).append('\n');
+        KeyValueStore store = Host.storage;
+        if (store == null) return false;
+        store.put(key, value.toString());
+        return true;
+    }
+
+    static synchronized boolean notificationHidden(String key) {
+        return Host.storage != null && stringSet("hidden_notifications_list").contains(key);
+    }
+
+    static synchronized void hideNotification(String key) throws java.io.IOException {
+        if (!signedIn() || Host.storage == null) throw new java.io.IOException("Notification session unavailable");
+        java.util.Set<String> hidden = new java.util.HashSet<String>(
+                stringSet("hidden_notifications_list"));
+        hidden.add(key);
+        if (!putStringSet("hidden_notifications_list", hidden))
+            throw new java.io.IOException("Could not save hidden notification");
+    }
+
+    static synchronized boolean channelDotRead(String channelId) {
+        return Host.storage != null && stringSet("read_channel_dots_list").contains(channelId);
+    }
+
+    static synchronized void markChannelDotRead(String channelId) throws java.io.IOException {
+        if (!signedIn() || Host.storage == null) throw new java.io.IOException("Channel session unavailable");
+        java.util.Set<String> read = new java.util.HashSet<String>(
+                stringSet("read_channel_dots_list"));
+        if (read.add(channelId) && !putStringSet("read_channel_dots_list", read))
+            throw new java.io.IOException("Could not save channel dot state");
     }
 
     static synchronized void saveOwnChannel(String channelId) {

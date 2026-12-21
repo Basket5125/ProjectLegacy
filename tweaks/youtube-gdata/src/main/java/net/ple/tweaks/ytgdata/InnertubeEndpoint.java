@@ -428,7 +428,20 @@ public class InnertubeEndpoint implements Endpoint {
         String name = "";
         String handle = "";
         String subscribers = "";
+        String videos = "";
         String avatar = "";
+        final List<Video> latest = new ArrayList<Video>();
+
+        SearchChannel copy() {
+            SearchChannel copy = new SearchChannel();
+            copy.id = id;
+            copy.name = name;
+            copy.handle = handle;
+            copy.subscribers = subscribers;
+            copy.videos = videos;
+            copy.avatar = avatar;
+            return copy;
+        }
     }
 
     private static final class LoadedSearch {
@@ -473,6 +486,11 @@ public class InnertubeEndpoint implements Endpoint {
         long total;
     }
 
+    static List<Video> recentlyUploaded(int limit, Config config) throws Exception {
+        JSONObject response = post("search", context(config).put("query", "").put("params", "CAI="), config);
+        return collectVideos(response, limit);
+    }
+
     /**
      * Results {@code startIndex} (1-based) to {@code startIndex + limit - 1} of a search. Pages
      * already loaded are reused and the following page is prefetched in the background.
@@ -515,7 +533,7 @@ public class InnertubeEndpoint implements Endpoint {
         // The cards YouTube puts between the first results; later pages are videos only.
         if (startIndex <= 1) {
             synchronized (loaded) {
-                page.channels = new ArrayList<SearchChannel>(loaded.channels);
+                for (SearchChannel channel : loaded.channels) page.channels.add(channel.copy());
                 page.playlists = new ArrayList<SearchPlaylist>(loaded.playlists);
             }
         }
@@ -669,6 +687,8 @@ public class InnertubeEndpoint implements Endpoint {
                 if (channel.handle.isEmpty()) channel.handle = value;
             } else if (value.toLowerCase(Locale.US).contains("subscriber")) {
                 if (channel.subscribers.isEmpty()) channel.subscribers = value;
+            } else if (value.toLowerCase(Locale.US).contains("video")) {
+                if (channel.videos.isEmpty()) channel.videos = value;
             }
         }
         channel.avatar = absoluteUrl(thumbnail(renderer));
@@ -834,7 +854,46 @@ public class InnertubeEndpoint implements Endpoint {
         String dateText = "";
         /** The signed-in account's rating of the video: LIKE, DISLIKE or INDIFFERENT ("" signed out). */
         String likeStatus = "";
+        boolean metadataReady;
         final List<Video> related = new ArrayList<Video>();
+    }
+
+    private static final java.util.Map<String, String[]> COMMENT_CREATORS =
+            new java.util.LinkedHashMap<String, String[]>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, String[]> eldest) {
+                    return size() > MemoryBudget.entries(32);
+                }
+            };
+
+    static void completeCommentCreatorAvatars(String videoId, List<Comment> comments) {
+        String[] creator;
+        synchronized (COMMENT_CREATORS) {
+            creator = COMMENT_CREATORS.get(videoId);
+        }
+        if (creator == null) return;
+        for (Comment comment : comments) {
+            if (comment.creatorHearted && comment.creatorThumbnail.isEmpty()) {
+                comment.creatorThumbnail = creator[0];
+            }
+            if (!creator[1].isEmpty() && !creator[1].startsWith("@")) {
+                comment.pinnedText = replacePinnedHandle(comment.pinnedText, creator[1]);
+            }
+        }
+    }
+
+    static String pinnedHandle(String text) {
+        java.util.regex.Matcher match = java.util.regex.Pattern.compile(
+                "@[\\p{L}\\p{M}\\p{N}](?:[\\p{L}\\p{M}\\p{N}_.-]*[\\p{L}\\p{M}\\p{N}])?")
+                .matcher(text);
+        return match.find() ? match.group() : "";
+    }
+
+    static String replacePinnedHandle(String text, String name) {
+        String handle = pinnedHandle(text);
+        if (handle.isEmpty() || name == null || name.isEmpty() || name.startsWith("@")) return text;
+        int start = text.indexOf(handle);
+        return text.substring(0, start) + name + text.substring(start + handle.length());
     }
 
     /**
@@ -887,6 +946,7 @@ public class InnertubeEndpoint implements Endpoint {
         // Applied here, on the request thread; a lookup that is too slow keeps filling the cache.
         try {
             metadata.get(4, TimeUnit.SECONDS).run();
+            page.metadataReady = true;
         } catch (Exception e) {
             Log.w("InnertubeEndpoint", "Watch metadata unavailable for " + videoId + ": " + e);
         }
@@ -899,6 +959,10 @@ public class InnertubeEndpoint implements Endpoint {
         }
         if (page.video.thumbnail.isEmpty()) {
             page.video.thumbnail = "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg";
+        }
+        String creatorName = page.video.channel.equals(page.video.channelId) ? "" : page.video.channel;
+        synchronized (COMMENT_CREATORS) {
+            COMMENT_CREATORS.put(videoId, new String[]{page.ownerAvatar, creatorName});
         }
         return page;
     }
@@ -1022,6 +1086,8 @@ public class InnertubeEndpoint implements Endpoint {
     /** One comment as the feeds and the protobuf answers need it. */
     static final class Comment {
         String id = "";
+        String videoId = "";
+        String postId = "";
         String author = "";
         String authorId = "";
         String avatar = "";
@@ -1032,6 +1098,8 @@ public class InnertubeEndpoint implements Endpoint {
         String likeCount = "";
         /** The number of replies as YouTube wrote it, empty when none. */
         String replyCount = "";
+        /** The continuation for this comment's replies, as returned by YouTube. */
+        String replyToken = "";
         /** youtube.com's performCommentActionEndpoint tokens of the comment's toolbar. */
         String likeAction = "";
         String unlikeAction = "";
@@ -1041,6 +1109,41 @@ public class InnertubeEndpoint implements Endpoint {
         String voteStatus = "";
         /** The like count with the account's like in it ("likeCountLiked"). */
         String likeCountLiked = "";
+        /** "Pinned by Creator" when the creator pinned the comment, else empty. */
+        String pinnedText = "";
+        boolean creatorHearted;
+        boolean authorIsCreator;
+        boolean authorVerified;
+        String creatorThumbnail = "";
+        String heartTooltip = "";
+
+        Comment copy() {
+            Comment result = new Comment();
+            result.id = id;
+            result.videoId = videoId;
+            result.postId = postId;
+            result.author = author;
+            result.authorId = authorId;
+            result.avatar = avatar;
+            result.text = text;
+            result.published = published;
+            result.likeCount = likeCount;
+            result.replyCount = replyCount;
+            result.replyToken = replyToken;
+            result.likeAction = likeAction;
+            result.unlikeAction = unlikeAction;
+            result.dislikeAction = dislikeAction;
+            result.undislikeAction = undislikeAction;
+            result.voteStatus = voteStatus;
+            result.likeCountLiked = likeCountLiked;
+            result.pinnedText = pinnedText;
+            result.creatorHearted = creatorHearted;
+            result.authorIsCreator = authorIsCreator;
+            result.authorVerified = authorVerified;
+            result.creatorThumbnail = creatorThumbnail;
+            result.heartTooltip = heartTooltip;
+            return result;
+        }
     }
 
     /**
@@ -1058,9 +1161,14 @@ public class InnertubeEndpoint implements Endpoint {
                 JSONObject mutation = mutations.optJSONObject(i);
                 JSONObject payload = mutation == null ? null : mutation.optJSONObject("payload");
                 if (payload == null) continue;
-                entities.put(mutation.optString("entityKey", ""), payload);
+                String key = mutation.optString("entityKey", "");
+                if (!key.isEmpty()) entities.put(key, payload);
+                JSONObject statePayload = payload.optJSONObject("engagementToolbarStateEntityPayload");
+                if (statePayload != null) {
+                    String payloadKey = statePayload.optString("key", "");
+                    if (!payloadKey.isEmpty()) entities.put(payloadKey, payload);
+                }
             }
-            if (entities.isEmpty()) return;
             List<JSONObject> views = new ArrayList<JSONObject>();
             collectObjects(response, "commentViewModel", views, 500);
             java.util.Map<String, JSONObject> byId = new java.util.HashMap<String, JSONObject>();
@@ -1070,10 +1178,22 @@ public class InnertubeEndpoint implements Endpoint {
                 String id = model.optString("commentId", "");
                 if (!id.isEmpty()) byId.put(id, model);
             }
+            List<JSONObject> commentThreads = new ArrayList<JSONObject>();
+            collectObjects(response, "commentThreadRenderer", commentThreads, 500);
+            java.util.Map<String, JSONObject> repliesById = new java.util.HashMap<String, JSONObject>();
+            for (JSONObject commentThread : commentThreads) {
+                JSONObject view = commentThread.optJSONObject("commentViewModel");
+                JSONObject model = view == null ? null : view.optJSONObject("commentViewModel");
+                if (model == null) model = view;
+                String id = model == null ? "" : model.optString("commentId", "");
+                JSONObject replies = commentThread.optJSONObject("replies");
+                JSONObject replyRenderer = replies == null ? null : replies.optJSONObject("commentRepliesRenderer");
+                if (!id.isEmpty() && replyRenderer != null) repliesById.put(id, replyRenderer);
+            }
             for (JSONObject thread : threads) {
                 JSONObject model = byId.get(thread.optString("commentId", ""));
-                if (model == null) continue;
-                JSONObject surface = entities.get(model.optString("toolbarSurfaceKey", ""));
+                String surfaceKey = model == null ? "" : model.optString("toolbarSurfaceKey", "");
+                JSONObject surface = entities.get(surfaceKey);
                 surface = surface == null ? null : surface.optJSONObject("engagementToolbarSurfaceEntityPayload");
                 if (surface != null) {
                     thread.put("likeAction", commandAction(surface, "likeCommand"));
@@ -1081,16 +1201,47 @@ public class InnertubeEndpoint implements Endpoint {
                     thread.put("dislikeAction", commandAction(surface, "dislikeCommand"));
                     thread.put("undislikeAction", commandAction(surface, "undislikeCommand"));
                 }
-                JSONObject state = entities.get(model.optString("toolbarStateKey", ""));
+                if (model != null && model.opt("pinnedText") instanceof String) {
+                    thread.put("pinnedText", model.optString("pinnedText", ""));
+                }
+                if (thread.optString("replyCount", "").isEmpty()) {
+                    JSONObject replies = repliesById.get(thread.optString("commentId", ""));
+                    if (replies != null) {
+                        String count = commentCountLabel(runs(replies.optJSONObject("moreText")));
+                        JSONObject viewReplies = replies.optJSONObject("viewReplies");
+                        JSONObject button = viewReplies == null ? null : viewReplies.optJSONObject("buttonRenderer");
+                        if (count.isEmpty() && button != null) {
+                            count = commentCountLabel(runs(button.optJSONObject("text")));
+                        }
+                        if (!count.isEmpty()) thread.put("replyCount", count);
+                    }
+                }
+                String stateKey = model == null ? "" : model.optString("toolbarStateKey", "");
+                JSONObject state = entities.get(stateKey);
                 state = state == null ? null : state.optJSONObject("engagementToolbarStateEntityPayload");
+                if (state == null) {
+                    state = entities.get(thread.optString("toolbarStateKey", ""));
+                    state = state == null ? null : state.optJSONObject("engagementToolbarStateEntityPayload");
+                }
                 if (state != null) {
                     String like = state.optString("likeState", "");
                     thread.put("voteStatus", like.endsWith("_LIKED") ? "LIKE"
                             : like.endsWith("_DISLIKED") ? "DISLIKE" : "INDIFFERENT");
+                    String heart = state.optString("heartState", "");
+                    if (!heart.isEmpty()) {
+                        thread.put("creatorHearted", heart.endsWith("_HEARTED") && !heart.endsWith("UNHEARTED"));
+                    }
+                }
+                // Signed-in responses can omit heartState; the toolbar's creator avatar then marks a heart.
+                if (!thread.has("creatorHearted")
+                        && (!thread.optString("creatorThumbnailUrl", "").isEmpty()
+                        || !thread.optString("heartActiveTooltip", "").isEmpty()
+                        || thread.optString("heartState", "").endsWith("_HEARTED"))) {
+                    thread.put("creatorHearted", true);
                 }
             }
         } catch (JSONException e) {
-            // The comments stay without their toolbar.
+            Log.w("InnertubeEndpoint", "Could not attach comment toolbar state", e);
         }
     }
 
@@ -1099,6 +1250,34 @@ public class InnertubeEndpoint implements Endpoint {
         JSONObject inner = command == null ? null : command.optJSONObject("innertubeCommand");
         JSONObject endpoint = inner == null ? null : inner.optJSONObject("performCommentActionEndpoint");
         return endpoint == null ? "" : endpoint.optString("action", "");
+    }
+
+    private static JSONObject findLabel(JSONObject badge) {
+        JSONObject inner = badge.optJSONObject("pinnedCommentBadgeRenderer");
+        JSONObject label = inner == null ? null : inner.optJSONObject("label");
+        return label;
+    }
+
+    private static boolean verifiedAuthorBadge(Object node) {
+        if (node instanceof JSONArray) {
+            JSONArray badges = (JSONArray) node;
+            for (int i = 0; i < badges.length(); i++) {
+                if (verifiedAuthorBadge(badges.opt(i))) return true;
+            }
+        } else if (node instanceof JSONObject) {
+            JSONObject badge = (JSONObject) node;
+            String style = badge.optString("style", "");
+            String icon = badge.optString("iconType", "");
+            if ("BADGE_STYLE_TYPE_VERIFIED".equals(style)
+                    || "BADGE_STYLE_TYPE_VERIFIED_ARTIST".equals(style)
+                    || "VERIFIED".equals(icon) || "OFFICIAL_ARTIST_BADGE".equals(icon)
+                    || "CHECK_CIRCLE_THICK".equals(icon)) return true;
+            java.util.Iterator<String> keys = badge.keys();
+            while (keys.hasNext()) {
+                if (verifiedAuthorBadge(badge.opt(keys.next()))) return true;
+            }
+        }
+        return false;
     }
 
     /** The fields of one thread, whichever of the three shapes YouTube used for it. */
@@ -1133,6 +1312,7 @@ public class InnertubeEndpoint implements Endpoint {
             JSONObject browseEndpoint = authorEndpoint == null ? null : authorEndpoint.optJSONObject("browseEndpoint");
             String authorId = browseEndpoint == null ? "" : browseEndpoint.optString("browseId", "");
             if (authorId.isEmpty() && authorData != null) authorId = authorData.optString("channelId", "");
+            if (authorId.isEmpty() && authorData != null) authorId = findFirst(authorData, "browseId");
             String publishedAt = renderer.optString("publishedAt", "");
             if (publishedAt.isEmpty()) publishedAt = runs(publishedText);
             publishedAt = toAtomDate(publishedAt);
@@ -1154,12 +1334,41 @@ public class InnertubeEndpoint implements Endpoint {
         // Like and reply counts: from the normalized entity fields, or the classic renderer's own.
         comment.likeCount = renderer.optString("likeCount", "");
         if (comment.likeCount.isEmpty()) comment.likeCount = runs(renderer.optJSONObject("voteCount"));
+        if (comment.likeCount.isEmpty()) {
+            comment.likeCount = commentCountLabel(renderer.optString("likeCountA11y", ""));
+        }
         comment.likeAction = renderer.optString("likeAction", "");
         comment.unlikeAction = renderer.optString("unlikeAction", "");
         comment.dislikeAction = renderer.optString("dislikeAction", "");
         comment.undislikeAction = renderer.optString("undislikeAction", "");
         comment.voteStatus = renderer.optString("voteStatus", "");
         comment.likeCountLiked = renderer.optString("likeCountLiked", "");
+        comment.creatorHearted = renderer.optBoolean("creatorHearted", false);
+        comment.authorIsCreator = renderer.optBoolean("authorIsChannelOwner", false)
+                || (authorData != null && authorData.optBoolean("isCreator", false));
+        comment.authorVerified = renderer.optBoolean("authorIsVerified", false)
+                || (authorData != null && (authorData.optBoolean("isVerified", false)
+                    || authorData.optBoolean("isVerifiedArtist", false)
+                    || verifiedAuthorBadge(authorData.opt("badges"))))
+                || verifiedAuthorBadge(renderer.opt("authorCommentBadge"))
+                || verifiedAuthorBadge(renderer.opt("authorBadges"));
+        comment.creatorThumbnail = absoluteUrl(renderer.optString("creatorThumbnailUrl", ""));
+        comment.heartTooltip = renderer.optString("heartActiveTooltip", "");
+        JSONObject buttons = renderer.optJSONObject("actionButtons");
+        JSONObject actionRenderer = buttons == null ? null : buttons.optJSONObject("commentActionButtonsRenderer");
+        JSONObject heart = actionRenderer == null ? null : actionRenderer.optJSONObject("creatorHeart");
+        JSONObject heartRenderer = heart == null ? null : heart.optJSONObject("creatorHeartRenderer");
+        if (heartRenderer != null) {
+            comment.creatorHearted = heartRenderer.optBoolean("isHearted", false);
+            comment.creatorThumbnail = absoluteUrl(thumbnailUrl(heartRenderer.optJSONObject("creatorThumbnail")));
+            comment.heartTooltip = heartRenderer.optString("heartedTooltip", "");
+        }
+        comment.pinnedText = renderer.optString("pinnedText", "");
+        if (comment.pinnedText.isEmpty()) {
+            JSONObject badge = renderer.optJSONObject("pinnedCommentBadge");
+            comment.pinnedText = badge == null ? findFirst(renderer, "pinnedText")
+                    : runs(findLabel(badge));
+        }
         comment.replyCount = renderer.optString("replyCount", "");
         if (comment.replyCount.isEmpty()) {
             JSONObject replies = thread.optJSONObject("replies");
@@ -1179,13 +1388,65 @@ public class InnertubeEndpoint implements Endpoint {
         String continuation = "";
         boolean started;
         long loadedAt;
+        volatile boolean disabled;
         /** youtube.com's short comment count ("2.4M"), from the first page's header. */
         volatile String count = "";
+        volatile String createParams = "";
     }
 
     /** The short comment count of a video ("9 tys."), "" when its comments are not read yet. */
     static String commentsCount(String videoId) {
         return commentsEntry(videoId, false).count;
+    }
+
+    static boolean commentsDisabled(String videoId, boolean newest) {
+        return commentsEntry(videoId, newest).disabled;
+    }
+
+    static String createCommentParams(String videoId) {
+        return YouTubeAuth.signedIn() ? commentsEntry(videoId, false).createParams : "";
+    }
+
+    static void invalidateComments(String videoId) {
+        synchronized (COMMENTS) {
+            COMMENTS.remove(videoId);
+            COMMENTS.remove(videoId + "_n");
+            COMMENTS.remove(videoId + "_a");
+            COMMENTS.remove(videoId + "_n_a");
+        }
+        synchronized (REPLIES) {
+            REPLIES.clear();
+        }
+    }
+
+    static void clearCommentMemory() {
+        synchronized (COMMENTS) {
+            COMMENTS.clear();
+        }
+        synchronized (REPLIES) {
+            REPLIES.clear();
+        }
+        synchronized (REPLY_TOKENS) {
+            REPLY_TOKENS.clear();
+        }
+    }
+
+    private static String commentCountLabel(String text) {
+        java.util.regex.Matcher number = java.util.regex.Pattern
+                .compile("[0-9][0-9,.]*(?:\\s*[KMB])?", java.util.regex.Pattern.CASE_INSENSITIVE)
+                .matcher(text);
+        return number.find() ? number.group().trim() : "";
+    }
+
+    private static boolean disabledCommentsResponse(JSONObject response) {
+        List<JSONObject> messages = new ArrayList<JSONObject>();
+        collectObjects(response, "messageRenderer", messages, 50);
+        for (JSONObject message : messages) {
+            String text = runs(message.optJSONObject("text")).trim().toLowerCase(Locale.US);
+            if (text.startsWith("comments are turned off")
+                    || text.startsWith("comments are disabled for this video")) return true;
+        }
+        return false;
     }
 
     private static final long COMMENTS_MAX_AGE_MS = 15L * 60 * 1000;
@@ -1226,7 +1487,15 @@ public class InnertubeEndpoint implements Endpoint {
     /** With {@code newest} the comments come newest first, as youtube.com's "Newest" sorts them. */
     static List<Comment> comments(String videoId, int limit, Config config, boolean newest)
             throws Exception {
+        return comments(videoId, limit, config, newest, false);
+    }
+
+    static List<Comment> comments(String videoId, int limit, Config config, boolean newest,
+                                  boolean anonymousHearts)
+            throws Exception {
+        boolean signedIn = anonymousHearts && YouTubeAuth.signedIn();
         LoadedComments loaded = commentsEntry(videoId, newest);
+        List<Comment> out = new ArrayList<Comment>();
         synchronized (loaded) {
             JSONObject requestContext = commentRequestContext(config, videoId).getJSONObject("context");
             for (int request = 0; request < COMMENT_REQUESTS && loaded.comments.size() < limit; request++) {
@@ -1235,22 +1504,66 @@ public class InnertubeEndpoint implements Endpoint {
                         : initialCommentsContinuation(videoId, newest);
                 JSONObject response = post("next", new JSONObject()
                         .put("context", requestContext).put("continuation", token), config);
+                if (!loaded.started) loaded.disabled = disabledCommentsResponse(response);
                 loaded.started = true;
                 loaded.loadedAt = System.currentTimeMillis();
                 int before = loaded.comments.size();
                 if (loaded.count.isEmpty()) {
                     List<JSONObject> headers = new ArrayList<JSONObject>(1);
                     collectObjects(response, "commentsHeaderRenderer", headers, 1);
-                    if (!headers.isEmpty()) loaded.count = runs(headers.get(0).optJSONObject("commentsCount"));
+                    if (!headers.isEmpty()) {
+                        JSONObject header = headers.get(0);
+                        if (YouTubeAuth.signedIn()) {
+                            loaded.createParams = findFirst(header.optJSONObject("createRenderer"),
+                                    "createCommentParams");
+                        }
+                        String count = commentCountLabel(runs(header.optJSONObject("countText")));
+                        if (count.isEmpty()) {
+                            count = commentCountLabel(runs(header.optJSONObject("commentsCount")));
+                        }
+                        loaded.count = count;
+                    }
                 }
                 addComments(response, loaded, limit + COMMENT_PAGE);
+                if (!loaded.comments.isEmpty()) loaded.disabled = false;
                 String next = findCommentsContinuation(response);
                 // A page that brings nothing new, or points at itself, is the end of the list.
                 loaded.continuation = next.equals(token) || loaded.comments.size() == before ? "" : next;
             }
-            List<Comment> out = new ArrayList<Comment>();
-            for (int i = 0; i < loaded.comments.size() && i < limit; i++) out.add(loaded.comments.get(i));
-            return out;
+            for (int i = 0; i < loaded.comments.size() && i < limit; i++) {
+                Comment comment = loaded.comments.get(i).copy();
+                comment.videoId = videoId;
+                out.add(comment);
+            }
+        }
+        if (signedIn && !out.isEmpty()) {
+            try {
+                YouTubeAuth.setAnonymous(true);
+                mergeCreatorHearts(out, comments(videoId, limit, config, newest));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw e;
+            } catch (Exception e) {
+                Log.w("InnertubeEndpoint", "Could not load anonymous creator hearts", e);
+            } finally {
+                YouTubeAuth.setAnonymous(false);
+            }
+        }
+        completeCommentCreatorAvatars(videoId, out);
+        return out;
+    }
+
+    private static void mergeCreatorHearts(List<Comment> signed, List<Comment> anonymous) {
+        java.util.Map<String, Comment> hearts = new java.util.HashMap<String, Comment>();
+        for (Comment comment : anonymous) {
+            if (comment.creatorHearted && !comment.id.isEmpty()) hearts.put(comment.id, comment);
+        }
+        for (Comment comment : signed) {
+            Comment heart = hearts.get(comment.id);
+            if (heart == null) continue;
+            comment.creatorHearted = true;
+            if (comment.creatorThumbnail.isEmpty()) comment.creatorThumbnail = heart.creatorThumbnail;
+            if (comment.heartTooltip.isEmpty()) comment.heartTooltip = heart.heartTooltip;
         }
     }
 
@@ -1301,13 +1614,13 @@ public class InnertubeEndpoint implements Endpoint {
             String token = replyContinuation(renderer);
             if (!token.isEmpty()) {
                 synchronized (REPLY_TOKENS) {
-                    REPLY_TOKENS.put(id, token);
+                    REPLY_TOKENS.put(replyCacheKey(id), token);
                 }
             }
         }
     }
 
-    /** The token of a continuationItemRenderer under {@code node}: its endpoint, or its "Show more" button. */
+    /** The replies continuation, either in a continuation item or the view-replies button. */
     private static String replyContinuation(Object node) {
         List<JSONObject> items = new ArrayList<JSONObject>();
         collectObjects(node, "continuationItemRenderer", items, 4);
@@ -1323,37 +1636,65 @@ public class InnertubeEndpoint implements Endpoint {
             String token = command == null ? "" : command.optString("token", "");
             if (!token.isEmpty()) return token;
         }
+        List<JSONObject> buttons = new ArrayList<JSONObject>();
+        collectObjects(node, "viewReplies", buttons, 4);
+        for (JSONObject button : buttons) {
+            List<JSONObject> commands = new ArrayList<JSONObject>();
+            collectObjects(button, "continuationCommand", commands, 4);
+            for (JSONObject command : commands) {
+                String token = command.optString("token", "");
+                if (!token.isEmpty()) return token;
+            }
+        }
         return "";
     }
 
     /** Whether the comment has replies this tweak can read (its comments page was read first). */
     static boolean hasReplies(String commentId) {
         synchronized (REPLY_TOKENS) {
-            return REPLY_TOKENS.containsKey(commentId);
+            return REPLY_TOKENS.containsKey(replyCacheKey(commentId));
         }
+    }
+
+    private static String replyCacheKey(String commentId) {
+        return commentId + (YouTubeAuth.signedIn() ? "_a" : "_anonymous");
     }
 
     /** Up to {@code limit} replies of a comment, oldest first, as youtube.com lists them. */
     static List<Comment> replies(String commentId, int limit, Config config) throws Exception {
+        return replies(commentId, "", limit, config);
+    }
+
+    static List<Comment> replies(String commentId, String replyToken, int limit, Config config)
+            throws Exception {
+        return replies(commentId, replyToken, limit, config, false);
+    }
+
+    static List<Comment> replies(String commentId, String replyToken, int limit, Config config, boolean postReplies)
+            throws Exception {
         String first;
         synchronized (REPLY_TOKENS) {
-            first = REPLY_TOKENS.get(commentId);
+            first = REPLY_TOKENS.get(replyCacheKey(commentId));
+            if ((first == null || first.isEmpty()) && !replyToken.isEmpty()) {
+                first = replyToken;
+                REPLY_TOKENS.put(replyCacheKey(commentId), first);
+            }
         }
         List<Comment> out = new ArrayList<Comment>();
         if (first == null) return out;
         LoadedReplies loaded;
         synchronized (REPLIES) {
-            loaded = REPLIES.get(commentId);
+            loaded = REPLIES.get(replyCacheKey(commentId));
             if (loaded == null || System.currentTimeMillis() - loaded.loadedAt > COMMENTS_MAX_AGE_MS) {
                 loaded = new LoadedReplies();
-                REPLIES.put(commentId, loaded);
+                REPLIES.put(replyCacheKey(commentId), loaded);
             }
         }
         synchronized (loaded) {
             for (int request = 0; request < COMMENT_REQUESTS && loaded.replies.size() < limit; request++) {
                 if (loaded.started && loaded.continuation.isEmpty()) break;
                 String token = loaded.started ? loaded.continuation : first;
-                JSONObject response = post("next", new JSONObject()
+                JSONObject response = post(postReplies ? "browse" : "next", new JSONObject()
                         .put("context", context(config).getJSONObject("context")).put("continuation", token), config);
                 loaded.started = true;
                 loaded.loadedAt = System.currentTimeMillis();
@@ -1381,7 +1722,7 @@ public class InnertubeEndpoint implements Endpoint {
     static boolean hasMoreReplies(String commentId, int shown) {
         LoadedReplies loaded;
         synchronized (REPLIES) {
-            loaded = REPLIES.get(commentId);
+            loaded = REPLIES.get(replyCacheKey(commentId));
         }
         if (loaded == null) return hasReplies(commentId);
         synchronized (loaded) {
@@ -1401,6 +1742,10 @@ public class InnertubeEndpoint implements Endpoint {
         for (JSONObject thread : threads) {
             Comment comment = parseComment(thread);
             if (comment.text.isEmpty() && comment.author.isEmpty()) continue;
+            synchronized (REPLY_TOKENS) {
+                String token = REPLY_TOKENS.get(replyCacheKey(comment.id));
+                if (token != null) comment.replyToken = token;
+            }
             boolean known = false;
             for (Comment seen : loaded.comments) {
                 if (!comment.id.isEmpty() && comment.id.equals(seen.id)) {
@@ -1556,9 +1901,12 @@ public class InnertubeEndpoint implements Endpoint {
         headers.put("Accept", "*/*");
         // A signed-in session (see YouTubeAuth) goes with the web clients, the ones a browser
         // signs in with; the app clients (ANDROID, IOS...) would need an OAuth token instead.
-        if (YouTubeAuth.signedIn() && ("WEB".equals(clientName) || "MWEB".equals(clientName))) {
-            // The origin must match the host the request goes to (www.youtube.com), or the
-            // server answers 400 "Origin doesn't match Host for XD3".
+        // Not the player of a stream to play: a signed-in answer's links want a PO token
+        // (403 without one), the anonymous one's 360p file plays as it is.
+        if (YouTubeAuth.signedIn() && ("WEB".equals(clientName) || "MWEB".equals(clientName))
+                && !"player".equals(endpoint)) {
+            // The origin has to be the host the request goes to (www.youtube.com) for both;
+            // m.youtube.com was refused with "Origin doesn't match Host for XD3".
             YouTubeAuth.sign(headers, "https://www.youtube.com");
         }
         if (extraHeaders != null) headers.putAll(extraHeaders);
@@ -1618,6 +1966,10 @@ public class InnertubeEndpoint implements Endpoint {
             synchronized (ACCOUNT_FEEDS) {
                 ACCOUNT_FEEDS.put(browseId, new Object[]{videos, System.currentTimeMillis(), Math.max(limit, 50)});
             }
+            synchronized (FEED_CONTINUATIONS) {
+                FEED_CONTINUATIONS.put(browseId, new Object[]{lastContinuation(response),
+                        System.currentTimeMillis()});
+            }
             return copies(videos, limit);
         } catch (Exception e) {
             Log.w("YouTubeAuth", "feed " + browseId + " failed: " + e);
@@ -1625,47 +1977,326 @@ public class InnertubeEndpoint implements Endpoint {
         }
     }
 
-    /**
-     * The signed-in account's notification inbox (the bell of youtube.com), as videos: each
-     * notificationRenderer gives its video, message as the title and the time it was sent.
-     */
-    static List<Video> notifications(Config config) {
-        List<Video> videos = new ArrayList<Video>();
-        if (!YouTubeAuth.signedIn()) return videos;
-        try {
-            JSONObject response = post("notification/get_notification_menu", context(config)
-                    .put("notificationsMenuRequestType", "NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX"), config);
-            collectNotifications(response, videos);
-        } catch (Exception e) {
-            Log.w("YouTubeAuth", "notifications failed: " + e);
-        }
-        return videos;
+    /** One page of an account feed and YouTube's token for the page after it ("" at the end). */
+    static final class FeedPage {
+        final List<Video> videos = new ArrayList<Video>();
+        String next = "";
     }
 
-    private static void collectNotifications(Object node, List<Video> out) {
+    /**
+     * The page of an account feed that YouTube's continuation token points at, so a feed can be
+     * scrolled past its first page (the home feed of youtube.com goes on for hundreds of videos).
+     */
+    static FeedPage accountFeedPage(String continuation, Config config) {
+        FeedPage page = new FeedPage();
+        if (!YouTubeAuth.signedIn() || continuation == null || continuation.isEmpty()) return page;
+        try {
+            JSONObject response = post("browse", context(config).put("continuation", continuation), config);
+            page.videos.addAll(collectVideos(response, 100));
+            page.next = lastContinuation(response);
+        } catch (Exception e) {
+            Log.w("YouTubeAuth", "feed page failed: " + e);
+        }
+        return page;
+    }
+
+    /** YouTube's token for the next page of the account feed, read along with its first page. */
+    static String accountFeedContinuation(String browseId, Config config) {
+        if (!YouTubeAuth.signedIn()) return "";
+        synchronized (FEED_CONTINUATIONS) {
+            Object[] kept = FEED_CONTINUATIONS.get(browseId);
+            if (kept != null && System.currentTimeMillis() - (Long) kept[1] < ACCOUNT_FEED_TTL) {
+                return (String) kept[0];
+            }
+        }
+        return "";
+    }
+
+    private static final java.util.Map<String, Object[]> FEED_CONTINUATIONS =
+            new java.util.HashMap<String, Object[]>();
+
+    /** The token of the last "load more" item in an answer, wherever it is nested. */
+    static String lastContinuation(Object node) {
+        String found = "";
+        if (node instanceof JSONObject) {
+            JSONObject object = (JSONObject) node;
+            JSONObject renderer = object.optJSONObject("continuationItemRenderer");
+            if (renderer != null) {
+                JSONObject endpoint = renderer.optJSONObject("continuationEndpoint");
+                JSONObject command = endpoint == null ? null : endpoint.optJSONObject("continuationCommand");
+                String token = command == null ? "" : command.optString("token", "");
+                if (!token.isEmpty()) return token;
+            }
+            java.util.Iterator<String> keys = object.keys();
+            while (keys.hasNext()) {
+                String token = lastContinuation(object.opt(keys.next()));
+                if (!token.isEmpty()) found = token;
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray array = (JSONArray) node;
+            for (int i = 0; i < array.length(); i++) {
+                String token = lastContinuation(array.opt(i));
+                if (!token.isEmpty()) found = token;
+            }
+        }
+        return found;
+    }
+
+    static final class Notification {
+        String id = "", message = "", time = "", avatar = "", thumbnail = "";
+        String videoId = "", browseId = "", postParams = "", commentId = "";
+        String key = "";
+        boolean unread;
+    }
+
+    static List<Notification> notifications(Config config) throws Exception {
+        List<Notification> notifications = new ArrayList<Notification>();
+        if (!YouTubeAuth.signedIn()) return notifications;
+        JSONObject response = post("notification/get_notification_menu", context(config)
+                .put("notificationsMenuRequestType", "NOTIFICATIONS_MENU_REQUEST_TYPE_INBOX"), config);
+        collectNotifications(response, notifications, new java.util.HashSet<String>());
+        return notifications;
+    }
+
+    private static void collectNotifications(Object node, List<Notification> out, java.util.Set<String> seen) {
+        if (out.size() >= 40) return;
         if (node instanceof JSONArray) {
             JSONArray array = (JSONArray) node;
-            for (int i = 0; i < array.length(); i++) collectNotifications(array.opt(i), out);
+            for (int i = 0; i < array.length() && out.size() < 40; i++)
+                collectNotifications(array.opt(i), out, seen);
             return;
         }
         if (!(node instanceof JSONObject)) return;
         JSONObject object = (JSONObject) node;
         JSONObject renderer = object.optJSONObject("notificationRenderer");
         if (renderer != null) {
-            JSONObject watch = renderer.optJSONObject("navigationEndpoint");
-            watch = watch == null ? null : watch.optJSONObject("watchEndpoint");
-            String id = watch == null ? "" : watch.optString("videoId", "");
-            if (!id.isEmpty()) {
-                Video video = new Video();
-                video.id = id;
-                video.title = text(renderer.optJSONObject("shortMessage"));
-                video.published = text(renderer.optJSONObject("sentTimeText"));
-                out.add(video);
+            Notification item = new Notification();
+            item.id = renderer.optString("notificationId", "");
+            item.unread = !renderer.optBoolean("read", false);
+            item.message = text(renderer.optJSONObject("shortMessage"));
+            item.time = text(renderer.optJSONObject("sentTimeText"));
+            item.avatar = thumbnailUrl(renderer.optJSONObject("thumbnail"));
+            item.thumbnail = thumbnailUrl(renderer.optJSONObject("videoThumbnail"));
+            JSONObject endpoint = renderer.optJSONObject("navigationEndpoint");
+            if (endpoint != null) {
+                JSONObject wrapped = endpoint.optJSONObject("innertubeCommand");
+                if (wrapped == null) wrapped = endpoint.optJSONObject("command");
+                if (wrapped == null) wrapped = endpoint.optJSONObject("performOnceCommand");
+                if (wrapped != null) endpoint = wrapped;
+                JSONObject inbox = endpoint.optJSONObject("getCommentsFromInboxCommand");
+                JSONObject watch = endpoint.optJSONObject("watchEndpoint");
+                if (watch == null) watch = endpoint.optJSONObject("reelWatchEndpoint");
+                if (watch != null) {
+                    item.videoId = watch.optString("videoId", "");
+                    item.commentId = watch.optString("linkedCommentId", "");
+                }
+                if (inbox != null) {
+                    item.videoId = inbox.optString("videoId", item.videoId);
+                    item.commentId = inbox.optString("linkedCommentId", item.commentId);
+                    if (!isValidVideoId(item.videoId)) {
+                        item.postParams = NotificationCommentPage.postParams(
+                                inbox.optString("externalChannelId", ""), inbox.optString("postId", ""));
+                    }
+                }
+                JSONObject browse = endpoint.optJSONObject("browseEndpoint");
+                if (browse != null) item.browseId = browse.optString("browseId", "");
+                if ("FEpost_detail".equals(item.browseId))
+                    item.postParams = browse.optString("params", "");
+                JSONObject metadata = endpoint.optJSONObject("commandMetadata");
+                JSONObject web = metadata == null ? null : metadata.optJSONObject("webCommandMetadata");
+                String url = web == null ? "" : web.optString("url", "");
+                java.util.regex.Matcher comment = java.util.regex.Pattern
+                        .compile("[?&]lc=([A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)?)(?=[&#]|$)").matcher(url);
+                if (item.commentId.isEmpty() && comment.find()) item.commentId = comment.group(1);
+                if (!isValidVideoId(item.videoId)) {
+                    java.util.regex.Matcher match = java.util.regex.Pattern
+                            .compile("(?:[?&]v=|/shorts/)([A-Za-z0-9_-]{11})").matcher(url);
+                    item.videoId = match.find() ? match.group(1) : "";
+                }
+                if (item.browseId.isEmpty()) {
+                    java.util.regex.Matcher match = java.util.regex.Pattern
+                            .compile("/channel/(UC[A-Za-z0-9_-]{22})").matcher(url);
+                    if (match.find()) item.browseId = match.group(1);
+                }
             }
+            if (!item.browseId.matches("(UC[A-Za-z0-9_-]{22}|VL[A-Za-z0-9_-]+)")) item.browseId = "";
+            String key = item.id.isEmpty() ? item.message + "|" + item.time : item.id;
+            item.key = key;
+            if (!item.message.isEmpty() && seen.add(key)) out.add(item);
             return;
         }
         java.util.Iterator<String> keys = object.keys();
-        while (keys.hasNext()) collectNotifications(object.opt(keys.next()), out);
+        while (keys.hasNext() && out.size() < 40) collectNotifications(object.opt(keys.next()), out, seen);
+    }
+
+    static final class HighlightedComment {
+        Comment comment;
+        String title = "";
+    }
+
+    static final class NotificationPostComments {
+        final List<Comment> comments = new ArrayList<Comment>();
+        String continuation = "";
+        String createParams = "";
+        String count = "";
+        final List<String[]> sorts = new ArrayList<String[]>();
+    }
+
+    static NotificationPostComments notificationPostComments(NotificationCommentPage page, String continuation,
+                                                               Config config) throws Exception {
+        if (!page.valid() || page.postParams.isEmpty()) throw new IOException("Invalid post comment page");
+        return postComments(page.postParams, continuation, config);
+    }
+
+    static NotificationPostComments postComments(String postParams, String continuation, Config config)
+            throws Exception {
+        boolean newest = "vtp-post-newest".equals(continuation);
+        String token = continuation.isEmpty() || newest || "vtp-post-top".equals(continuation)
+                ? postCommentsContinuation(postParams, "", newest) : continuation;
+        JSONObject response = post("browse", context(config).put("continuation", token), config);
+        LoadedComments loaded = new LoadedComments();
+        addComments(response, loaded, 200);
+        NotificationPostComments result = new NotificationPostComments();
+        result.comments.addAll(loaded.comments);
+        JSONObject header = firstObject(response, "commentsHeaderRenderer");
+        if (header != null) {
+            result.count = commentCountLabel(runs(header.optJSONObject("countText")));
+            if (result.count.isEmpty()) result.count = commentCountLabel(runs(header.optJSONObject("commentsCount")));
+            List<JSONObject> choices = new ArrayList<JSONObject>();
+            collectObjects(header, "sortFilterSubMenuRenderer", choices, 1);
+            JSONArray items = choices.isEmpty() ? null : choices.get(0).optJSONArray("subMenuItems");
+            for (int i = 0; items != null && i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item == null) continue;
+                String sortToken = findFirst(item.optJSONObject("serviceEndpoint"), "token");
+                if (!sortToken.isEmpty()) result.sorts.add(new String[]{item.optString("title", ""), sortToken,
+                        item.optBoolean("selected", false) ? "1" : "0"});
+            }
+        }
+        if (header != null && YouTubeAuth.signedIn()) {
+            result.createParams = findFirst(header.optJSONObject("createRenderer"), "createCommentParams");
+        }
+        if (result.sorts.isEmpty()) {
+            result.sorts.add(new String[]{"Top comments", "vtp-post-top", newest ? "0" : "1"});
+            result.sorts.add(new String[]{"Newest first", "vtp-post-newest", newest ? "1" : "0"});
+        }
+        String next = findCommentsContinuation(response);
+        if (!next.equals(token)) result.continuation = next;
+        return result;
+    }
+
+    static HighlightedComment notificationComment(NotificationCommentPage page, Config config)
+            throws Exception {
+        if (!page.valid()) throw new IOException("Invalid notification comment");
+        HighlightedComment result = new HighlightedComment();
+        JSONObject response;
+        if (!page.videoId.isEmpty()) {
+            JSONObject requestContext = commentRequestContext(config, page.videoId).getJSONObject("context");
+            JSONObject watch = null;
+            try {
+                watch = post("next", new JSONObject().put("context", requestContext)
+                        .put("videoId", page.videoId).put("params", linkedVideoParams(page.commentId)), config);
+            } catch (IOException e) {
+                Log.w("InnertubeEndpoint", "Could not load linked comment watch page", e);
+            }
+            String continuation = "";
+            if (watch != null) {
+                JSONObject primary = firstObject(watch, "videoPrimaryInfoRenderer");
+                if (primary != null) result.title = text(primary.optJSONObject("title"));
+                result.comment = findHighlightedComment(watch, page.commentId, page.videoId);
+                continuation = findCommentsContinuation(watch);
+            }
+            if (result.title.isEmpty()) {
+                try {
+                    JSONObject details = PlayerLookup.fetchUploadMetadata(page.videoId, config, null)
+                            .optJSONObject("videoDetails");
+                    if (details != null) result.title = details.optString("title", "");
+                } catch (Exception e) {
+                    Log.w("InnertubeEndpoint", "Could not load comment video title", e);
+                }
+            }
+            if (result.comment == null && !continuation.isEmpty()) {
+                response = post("next", new JSONObject().put("context", requestContext)
+                        .put("continuation", continuation), config);
+                result.comment = findHighlightedComment(response, page.commentId, page.videoId);
+            }
+            if (result.comment == null) {
+                response = post("next", new JSONObject().put("context", requestContext)
+                        .put("continuation", initialCommentsContinuation(page.videoId, false, page.commentId)), config);
+                result.comment = findHighlightedComment(response, page.commentId, page.videoId);
+            }
+        } else {
+            response = post("browse", context(config).put("browseId", "FEpost_detail")
+                    .put("params", page.postParams), config);
+            JSONObject post = firstObject(response, "backstagePostRenderer");
+            if (post != null) result.title = text(post.optJSONObject("contentText"));
+            result.comment = findHighlightedComment(response, page.commentId, "");
+        }
+        if (result.comment == null && !page.postParams.isEmpty()) {
+            String continuation = highlightedPostContinuation(page.postParams, page.commentId);
+            response = post("browse", context(config).put("continuation", continuation), config);
+            result.comment = findHighlightedComment(response, page.commentId, "");
+        }
+        if (result.comment == null) throw new IOException("Highlighted comment was not returned by YouTube");
+        return result;
+    }
+
+    private static String linkedVideoParams(String commentId) {
+        net.ple.tweaks.ytgdata.proto.ProtoWriter options = new net.ple.tweaks.ytgdata.proto.ProtoWriter();
+        options.writeInt32(24, 0);
+        net.ple.tweaks.ytgdata.proto.ProtoWriter params = new net.ple.tweaks.ytgdata.proto.ProtoWriter();
+        params.writeString(15, commentId);
+        params.writeBytes(36, options.toByteArray());
+        return Base64.encodeToString(params.toByteArray(), Base64.URL_SAFE | Base64.NO_WRAP);
+    }
+
+    private static Comment findHighlightedComment(JSONObject response, String commentId, String videoId)
+            throws JSONException {
+        LoadedComments loaded = new LoadedComments();
+        addComments(response, loaded, 200);
+        for (Comment comment : loaded.comments) {
+            if (commentId.equals(comment.id)) {
+                comment.videoId = videoId;
+                return comment;
+            }
+        }
+        List<JSONObject> renderers = new ArrayList<JSONObject>();
+        collectObjects(response, "commentRenderer", renderers, 200);
+        collectObjects(response, "commentViewModel", renderers, 200);
+        attachToolbars(response, renderers);
+        for (JSONObject renderer : renderers) {
+            Comment comment = parseComment(renderer);
+            if (commentId.equals(comment.id) && (!comment.text.isEmpty() || !comment.author.isEmpty())) {
+                comment.videoId = videoId;
+                return comment;
+            }
+        }
+        return null;
+    }
+
+    private static String highlightedPostContinuation(String params, String commentId) throws IOException {
+        return postCommentsContinuation(params, commentId, false);
+    }
+
+    private static String postCommentsContinuation(String params, String commentId, boolean newest) throws IOException {
+        String[] target = NotificationCommentPage.postContext(params);
+        String channel = target[0], post = target[1];
+        ByteArrayOutputStream options = new ByteArrayOutputStream();
+        writeProtoVarintField(options, 6, newest ? 1 : 0);
+        writeProtoVarintField(options, 15, 2);
+        if (!commentId.isEmpty()) writeProtoString(options, 16, commentId);
+        writeProtoVarintField(options, 25, 0);
+        writeProtoString(options, 29, post);
+        writeProtoString(options, 30, channel);
+        ByteArrayOutputStream section = new ByteArrayOutputStream();
+        writeProtoMessage(section, 4, options.toByteArray());
+        writeProtoVarintField(section, 7, 0);
+        writeProtoString(section, 8, "comments-section");
+        ByteArrayOutputStream postParams = new ByteArrayOutputStream();
+        writeProtoString(postParams, 2, "posts");
+        writeProtoMessage(postParams, 53, section.toByteArray());
+        return browseContinuation("FEcomment_post_detail_page_web_top_level",
+                Base64.encodeToString(postParams.toByteArray(), Base64.URL_SAFE | Base64.NO_WRAP));
     }
 
     private static final long ACCOUNT_FEED_TTL = 2L * 60 * 1000;
@@ -1762,7 +2393,8 @@ public class InnertubeEndpoint implements Endpoint {
                     avatar = thumbs.optJSONObject(thumbs.length() - 1).optString("url", "");
                     if (avatar.startsWith("//")) avatar = "https:" + avatar;
                 }
-                out.add(new String[]{id, name, avatar});
+                out.add(new String[]{id, name, avatar,
+                        entry.optBoolean("hasNewContent", false) ? "1" : "0"});
             }
         }
         java.util.Iterator<String> keys = object.keys();
@@ -1870,6 +2502,11 @@ public class InnertubeEndpoint implements Endpoint {
     }
 
     private static String initialCommentsContinuation(String videoId, boolean newest) throws IOException {
+        return initialCommentsContinuation(videoId, newest, "");
+    }
+
+    private static String initialCommentsContinuation(String videoId, boolean newest, String commentId)
+            throws IOException {
         ByteArrayOutputStream commentsRequest = new ByteArrayOutputStream();
 
         ByteArrayOutputStream videoMessage = new ByteArrayOutputStream();
@@ -1882,6 +2519,7 @@ public class InnertubeEndpoint implements Endpoint {
         // Field 6 is the order: 0 top comments, 1 newest first.
         if (newest) writeProtoVarintField(commentsData, 6, 1);
         writeProtoVarintField(commentsData, 15, 2);
+        if (!commentId.isEmpty()) writeProtoString(commentsData, 16, commentId);
 
         ByteArrayOutputStream commentsSection = new ByteArrayOutputStream();
         writeProtoMessage(commentsSection, 4, commentsData.toByteArray());
@@ -2316,6 +2954,10 @@ public class InnertubeEndpoint implements Endpoint {
     }
 
     static Video parseVideo(JSONObject renderer) {
+        return parseVideo(renderer, true);
+    }
+
+    static Video parseVideo(JSONObject renderer, boolean defaultViewCount) {
         Video video = new Video();
         JSONObject lockup = renderer.optJSONObject("lockupViewModel");
         if (lockup == null && "LOCKUP_CONTENT_TYPE_VIDEO".equals(renderer.optString("contentType", ""))) {
@@ -2348,7 +2990,7 @@ public class InnertubeEndpoint implements Endpoint {
                 else if (video.published.isEmpty() && normalized.endsWith(" ago")) video.published = part;
             }
         }
-        if (video.views.isEmpty()) video.views = "0";
+        if (video.views.isEmpty() && defaultViewCount) video.views = "0";
         video.channelAvatar = channelAvatar(renderer);
         video.thumbnail = thumbnail(renderer);
         video.description = video.description.replace("\n", " ");
@@ -2558,6 +3200,10 @@ public class InnertubeEndpoint implements Endpoint {
                                     content == null ? "" : content.optString("content", "")))
                             .put("publishedAt", properties.optString("publishedTime", ""))
                             .put("author", author == null ? new JSONObject() : author)
+                            .put("toolbarStateKey", properties.optString("toolbarStateKey", ""))
+                            .put("creatorThumbnailUrl", toolbar == null ? "" : toolbar.optString("creatorThumbnailUrl", ""))
+                            .put("heartState", toolbar == null ? "" : toolbar.optString("heartState", ""))
+                            .put("heartActiveTooltip", toolbar == null ? "" : toolbar.optString("heartActiveTooltip", ""))
                             .put("likeCountA11y", toolbar == null ? "" : toolbar.optString("likeCountA11y", ""))
                             .put("likeCount", toolbar == null ? "" : toolbar.optString("likeCountNotliked", ""))
                             .put("likeCountLiked", toolbar == null ? "" : toolbar.optString("likeCountLiked", ""))
@@ -2878,6 +3524,7 @@ public class InnertubeEndpoint implements Endpoint {
             boolean commentSection = (parentKey != null && parentKey.toLowerCase(Locale.US).contains("comment"))
                     || object.has("commentSectionRenderer")
                     || object.has("commentThreadRenderer")
+                    || object.optString("sectionIdentifier", "").toLowerCase(Locale.US).contains("comment")
                     || panel.contains("comment");
             if (commentSection) {
                 String token = object.optString("continuation", "");

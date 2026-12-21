@@ -139,6 +139,9 @@ final class InvidiousLookup {
      */
     /** Drops the streams kept for a video, after its links stopped working. */
     static void forget(String videoId) {
+        synchronized (OWN) {
+            OWN.remove(videoId);
+        }
         synchronized (STREAMS) {
             STREAMS.remove(videoId);
         }
@@ -150,13 +153,19 @@ final class InvidiousLookup {
      */
     static void mediaRefused(String videoId) {
         Streams streams = null;
+        synchronized (OWN) {
+            Object[] cached = OWN.remove(videoId);
+            if (cached != null && cached[0] != null) streams = (Streams) cached[0];
+        }
         synchronized (STREAMS) {
             Object[] cached = STREAMS.remove(videoId);
-            if (cached != null) streams = (Streams) cached[0];
+            if (streams == null && cached != null) streams = (Streams) cached[0];
         }
         if (streams == null || streams.instance.isEmpty()) return;
+        // YouTube refusing one video's links says nothing about the next video's.
+        String key = YOUTUBE.equals(streams.instance) ? YOUTUBE + ":" + videoId : streams.instance;
         synchronized (REFUSED) {
-            REFUSED.put(streams.instance, Long.valueOf(System.currentTimeMillis()));
+            REFUSED.put(key, Long.valueOf(System.currentTimeMillis()));
         }
         if (streams.instance.equals(lastGood)) lastGood = "";
         Log.w(TAG, streams.instance + " refused the media of " + videoId + "; asked last for now");
@@ -166,7 +175,8 @@ final class InvidiousLookup {
     private static final Map<String, Long> REFUSED = new java.util.HashMap<String, Long>();
 
     static String progressiveUrl(String videoId, Config config) {
-        Streams streams = streams(videoId, config);
+        // YouTube's own streams have no single file; that one comes from an instance.
+        Streams streams = instanceStreams(videoId, config);
         return streams == null || streams.progressive.isEmpty() ? null : streams.progressive;
     }
 
@@ -184,6 +194,7 @@ final class InvidiousLookup {
         String instance = "";
         /** One file with sound (itag 22 or 18), as the old apps like it. */
         String progressive = "";
+        JSONObject progressiveFormat;
         /** The original audio track, not a dub, for muxing and for background playback. */
         JSONObject audio;
         String audioUrl = "";
@@ -192,6 +203,14 @@ final class InvidiousLookup {
         /** Subtitle tracks the instance lists: {label, language_code, url (absolute, WebVTT)}. */
         JSONArray captions;
         private JSONArray adaptive;
+
+        /** Said by YouTube's own answer (its formats carry no projection the instance way). */
+        boolean equirectangular;
+
+        boolean isEquirectangular() {
+            return equirectangular || PlayerLookup.isEquirectangular(progressiveFormat)
+                    || PlayerLookup.hasEquirectangularFormats(adaptive);
+        }
 
         /** The best video not above {@code maxHeight}, with the audio next to it. */
         Pair pair(int maxHeight) {
@@ -249,7 +268,118 @@ final class InvidiousLookup {
      * are served by the instance itself: those do not stop after a minute the way YouTube's own
      * adaptive links do without a PO token, which is what makes 720p work here at all.
      */
+    /** Marks streams that come from YouTube itself (see fromYouTube), not from an instance. */
+    static final String YOUTUBE = "youtube";
+
+    private static final Map<String, Object[]> OWN = new java.util.HashMap<String, Object[]>();
+
+    /**
+     * What can be played for a video: YouTube's own streams first (the IOS_PRODUCER client
+     * hands out H.264 up to 1080p whose links play to the end without a token), an Invidious
+     * instance only when YouTube has none or its links were just refused.
+     */
     static Streams streams(String videoId, Config config) {
+        if (!InnertubeEndpoint.isValidVideoId(videoId)) return null;
+        boolean refused;
+        synchronized (REFUSED) {
+            Long at = REFUSED.get(YOUTUBE + ":" + videoId);
+            refused = at != null && System.currentTimeMillis() - at.longValue() < REFUSED_MS;
+        }
+        if (!refused && config.getBool("youtube_streams", true)) {
+            Streams own = fromYouTube(videoId, config);
+            if (own != null) return own;
+        }
+        return instanceStreams(videoId, config);
+    }
+
+    private static Streams fromYouTube(String videoId, Config config) {
+        synchronized (OWN) {
+            Object[] cached = OWN.get(videoId);
+            if (cached != null && System.currentTimeMillis() - (Long) cached[1] < OWN_MAX_AGE_MS) {
+                return (Streams) cached[0];
+            }
+        }
+        Streams streams = null;
+        try {
+            JSONObject player = PlayerLookup.fetchProducerPlayer(videoId, config);
+            JSONObject data = player.optJSONObject("streamingData");
+            JSONArray formats = data == null ? null : data.optJSONArray("adaptiveFormats");
+            if (formats != null) {
+                JSONArray adaptive = new JSONArray();
+                for (int i = 0; i < formats.length(); i++) {
+                    JSONObject format = formats.optJSONObject(i);
+                    if (format == null || format.optString("url", "").isEmpty()) continue;
+                    adaptive.put(fromPlayerFormat(format));
+                }
+                streams = parse(new JSONObject().put("adaptiveFormats", adaptive), config);
+            }
+            if (streams != null) {
+                streams.instance = YOUTUBE;
+                streams.equirectangular = PlayerLookup.isEquirectangularPlayer(player);
+                // Without a token YouTube may stop a link after its first minute: the ends of
+                // the best pair are tried before the streams are used.
+                Pair best = streams.pair(1080);
+                if (best == null || !endReachable(best.videoUrl, best.video)
+                        || !endReachable(best.audioUrl, best.audio)) {
+                    Log.i(TAG, "YouTube's own streams of " + videoId + " stop early");
+                    streams = null;
+                }
+            }
+        } catch (Exception e) {
+            Log.i(TAG, "No streams of " + videoId + " from YouTube: " + e);
+            streams = null;
+        }
+        if (streams != null) Log.i(TAG, "streams of " + videoId + " from YouTube");
+        synchronized (OWN) {
+            OWN.put(videoId, new Object[]{streams, Long.valueOf(System.currentTimeMillis())});
+            if (OWN.size() > 64) OWN.clear();
+        }
+        return streams;
+    }
+
+    /** YouTube's links are good for hours; an answer is kept for a while. */
+    private static final long OWN_MAX_AGE_MS = 60L * 60 * 1000;
+
+    private static boolean endReachable(String url, JSONObject format) {
+        long length = format.optLong("contentLength", 0);
+        if (length <= 0) {
+            try {
+                length = Long.parseLong(format.optString("contentLength", "0"));
+            } catch (NumberFormatException e) {
+                return false;
+            }
+        }
+        if (length <= 1024) return false;
+        try {
+            HttpClient.getRange(url, length - 1024, length - 1, "Mozilla/5.0");
+            return true;
+        } catch (java.io.IOException e) {
+            return false;
+        }
+    }
+
+    /** A format of a YouTube player answer, written the way an instance writes it. */
+    private static JSONObject fromPlayerFormat(JSONObject format) throws org.json.JSONException {
+        JSONObject out = new JSONObject()
+                .put("itag", String.valueOf(format.optInt("itag")))
+                .put("type", format.optString("mimeType", ""))
+                .put("url", format.optString("url", ""))
+                .put("clen", format.optString("contentLength", ""))
+                .put("bitrate", String.valueOf(format.optInt("bitrate", 0)));
+        JSONObject init = format.optJSONObject("initRange");
+        JSONObject index = format.optJSONObject("indexRange");
+        if (init != null) out.put("init", init.optString("start") + "-" + init.optString("end"));
+        if (index != null) out.put("index", index.optString("start") + "-" + index.optString("end"));
+        if (format.has("qualityLabel")) out.put("qualityLabel", format.optString("qualityLabel"));
+        if (format.has("width")) out.put("width", format.optInt("width"));
+        if (format.has("height")) out.put("height", format.optInt("height"));
+        if (format.has("fps")) out.put("fps", String.valueOf(format.optInt("fps")));
+        if (format.has("projectionType")) out.put("projectionType", format.optString("projectionType"));
+        return out;
+    }
+
+    /** The answer of an Invidious instance (the old behaviour; see streams). */
+    static Streams instanceStreams(String videoId, Config config) {
         if (!InnertubeEndpoint.isValidVideoId(videoId)) return null;
         synchronized (STREAMS) {
             Object[] cached = STREAMS.get(videoId);
@@ -382,18 +512,37 @@ final class InvidiousLookup {
         JSONObject answer = new JSONObject(HttpClient.getUrl(
                 instance + "/api/v1/videos/" + videoId + "?local=true", userAgent,
                 CONNECT_TIMEOUT_MS, READ_TIMEOUT_MS));
-        Streams streams = new Streams();
-        JSONArray adaptive = answer.optJSONArray("adaptiveFormats");
         // Some instances return the stream links relative to their own host (e.g. "/latest_version"
         // or "/videoplayback..."); make every link absolute so it can be opened and muxed.
         absolutize(answer.optJSONArray("formatStreams"), instance);
-        absolutize(adaptive, instance);
-        String progressive = bestFormat(answer.optJSONArray("formatStreams"));
-        if (progressive != null) streams.progressive = progressive;
+        absolutize(answer.optJSONArray("adaptiveFormats"), instance);
+        absolutize(answer.optJSONArray("captions"), instance);
+        Streams streams = parse(answer, config);
+        if (streams == null) return null;
+        // Some instances answer the API but refuse their own media links (401/403): open the first byte of the
+        // link that will be played, and treat a refusal as a miss so the race moves on to another instance.
+        String check = !streams.progressive.isEmpty() ? streams.progressive : streams.audioUrl;
+        if (!check.isEmpty()) {
+            int status = HttpClient.probe(check, userAgent);
+            if (status != 200 && status != 206) {
+                Log.i(TAG, instance + " refuses its media links (HTTP " + status + ")");
+                return null;
+            }
+        }
+        return streams;
+    }
+
+    /** Streams out of an answer in the instances' format, or null when nothing plays. */
+    private static Streams parse(JSONObject answer, Config config) throws org.json.JSONException {
+        Streams streams = new Streams();
+        JSONArray adaptive = answer.optJSONArray("adaptiveFormats");
+        JSONObject progressive = bestFormat(answer.optJSONArray("formatStreams"));
+        if (progressive != null) {
+            streams.progressiveFormat = progressive;
+            streams.progressive = progressive.optString("url", "");
+        }
         streams.adaptive = adaptive;
-        JSONArray captions = answer.optJSONArray("captions");
-        absolutize(captions, instance);
-        streams.captions = captions;
+        streams.captions = answer.optJSONArray("captions");
         JSONObject audio = pickAudio(adaptive, config.getString("audio_quality", "high"));
         if (audio != null) {
             streams.audio = toPlayerFormat(audio);
@@ -422,16 +571,6 @@ final class InvidiousLookup {
         if (streams.progressive.isEmpty() && streams.audioUrl.isEmpty() && streams.heights.isEmpty()) {
             return null;
         }
-        // Some instances answer the API but refuse their own media links (401/403): open the first byte of the
-        // link that will be played, and treat a refusal as a miss so the race moves on to another instance.
-        String check = !streams.progressive.isEmpty() ? streams.progressive : streams.audioUrl;
-        if (!check.isEmpty()) {
-            int status = HttpClient.probe(check, userAgent);
-            if (status != 200 && status != 206) {
-                Log.i(TAG, instance + " refuses its media links (HTTP " + status + ")");
-                return null;
-            }
-        }
         return streams;
     }
 
@@ -453,10 +592,33 @@ final class InvidiousLookup {
         }
     }
 
+    /**
+     * An instance's absolute media link, pointed back at the address the instance was reached at.
+     * With local=true the instance serves the media itself, but some name themselves wrongly in
+     * the links: their internal port ("host:3000"), a LAN address ("192.168.x.x"), or another
+     * domain of theirs. The phone cannot reach those, while the address the answer came from
+     * serves the same path (checked on the whole list, Dec 2026). Links to YouTube's own servers
+     * are left alone.
+     *
+     * <p>A link that differs only by https on the same host keeps https on Android 7.1 and later.
+     * Older Android does not trust Let's Encrypt's newer roots, which most instances use, so the
+     * phone's player and this proxy's downloads would fail on the certificate; they get the
+     * plain http address the instance was listed with.
+     */
+    private static String ownOrigin(String instance, String url) {
+        int schemeEnd = url.indexOf("://") + 3;
+        int pathStart = url.indexOf('/', schemeEnd);
+        if (pathStart < 0) return url;
+        String origin = url.substring(0, pathStart);
+        String host = url.substring(schemeEnd, pathStart);
+        if (origin.equals(instance) || host.endsWith(".googlevideo.com")) return url;
+        return instance + url.substring(pathStart);
+    }
+
     /** A link made absolute against the instance host; an already absolute one is left as is. */
     private static String absolute(String instance, String url) {
         if (url == null || url.isEmpty()) return url;
-        if (url.startsWith("http://") || url.startsWith("https://")) return url;
+        if (url.startsWith("http://") || url.startsWith("https://")) return ownOrigin(instance, url);
         if (url.startsWith("//")) {
             int scheme = instance.indexOf("://");
             return (scheme < 0 ? "http:" : instance.substring(0, scheme) + ":") + url;
@@ -465,7 +627,7 @@ final class InvidiousLookup {
     }
 
     /** The single file with sound, best first: 720p, 360p, then whatever the instance has. */
-    private static String bestFormat(JSONArray formats) {
+    private static JSONObject bestFormat(JSONArray formats) {
         if (formats == null) return null;
         for (int itag : WANTED_ITAGS) {
             for (int i = 0; i < formats.length(); i++) {
@@ -475,14 +637,14 @@ final class InvidiousLookup {
                 if (String.valueOf(itag).equals(format.optString("itag", "").trim())
                         || itag == format.optInt("itag", -1)) {
                     String url = format.optString("url", "");
-                    if (!url.isEmpty()) return url;
+                    if (!url.isEmpty()) return format;
                 }
             }
         }
         for (int i = 0; i < formats.length(); i++) {
             JSONObject format = formats.optJSONObject(i);
             String url = format == null ? "" : format.optString("url", "");
-            if (!url.isEmpty()) return url;
+            if (!url.isEmpty()) return format;
         }
         return null;
     }
@@ -574,11 +736,25 @@ final class InvidiousLookup {
     }
 
     private static int heightOf(JSONObject format) {
-        String size = format.optString("size", "");
-        int cross = size.indexOf('x');
-        if (cross > 0) return parseInt(size.substring(cross + 1), 0);
         String label = format.optString("qualityLabel", format.optString("resolution", ""));
-        return parseInt(label.replaceAll("[^0-9].*$", ""), 0);
+        int quality = parseInt(label.replaceAll("[^0-9].*$", ""), 0);
+        if (quality > 0) return quality;
+        int[] dimensions = dimensions(format);
+        return dimensions == null ? 0 : Math.min(dimensions[0], dimensions[1]);
+    }
+
+    static int[] dimensions(JSONObject format) {
+        if (format == null) return null;
+        int width = format.optInt("width", 0);
+        int height = format.optInt("height", 0);
+        if (width <= 0 || height <= 0) {
+            String size = format.optString("size", "");
+            int cross = size.indexOf('x');
+            if (cross <= 0) return null;
+            width = parseInt(size.substring(0, cross), 0);
+            height = parseInt(size.substring(cross + 1), 0);
+        }
+        return width > 0 && height > 0 ? new int[]{width, height} : null;
     }
 
     /**
@@ -595,10 +771,11 @@ final class InvidiousLookup {
                 .put("indexRange", range(format.optString("index", "")));
         int height = heightOf(format);
         if (height > 0) {
-            String size = format.optString("size", "");
-            int cross = size.indexOf('x');
-            out.put("height", height);
-            out.put("width", cross > 0 ? parseInt(size.substring(0, cross), 0) : height * 16 / 9);
+            int[] dimensions = dimensions(format);
+            if (dimensions != null) {
+                out.put("width", dimensions[0]);
+                out.put("height", dimensions[1]);
+            }
             out.put("qualityLabel", format.optString("qualityLabel", height + "p"));
             out.put("fps", parseInt(format.optString("fps", ""), 30));
         }

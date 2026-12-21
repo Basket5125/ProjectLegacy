@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "id": "net.ple.youtube-gdata",
   "name": "YouTube (GData) Revival",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "author": {
     "name": "PLE"
   },
-  "description": "Brings back the old YouTube apps: 2.x-5.x, which use the GData v2 API (gdata.youtube.com, or the gdatav2.truehosting.net server some re-hosted builds point to): popular feeds, search, channels, playlists, related videos, comments, captions and playback, from today's YouTube (InnerTube) with Invidious instances as a stream fallback, like the viitube proxy it is ported from. The 2015-2017 apps (10.x-12.x) get the protobuf InnerTube API (youtubei.googleapis.com/youtubei/v1: home, trending, search, channels, playlists, watch pages and playback) answered the same way.",
+  "description": "Brings back the old YouTube apps: 2.x-5.x, which use the GData v2 API (gdata.youtube.com, or the gdatav2.truehosting.net server some re-hosted builds point to): popular feeds, search, channels, playlists, related videos, comments, captions and playback, from today's YouTube (InnerTube), played from YouTube's own streams (Invidious instances only as a fallback), like the viitube proxy it is ported from. The 2015-2019 apps (10.x-14.x, including the 14.38.53 interface) get the protobuf InnerTube API (youtubei.googleapis.com/youtubei/v1: home, trending, search, channels, playlists, watch pages and playback) answered the same way.",
   "sdkVersion": 1,
   "android": {
     "minSdk": 9
@@ -218,11 +218,63 @@
       "description": "360p = progressive MP4 (plays everywhere); select / mux1080 = higher quality muxed by the tweak (slower on old phones)"
     },
     {
+      "key": "youtube_streams",
+      "type": "bool",
+      "label": "Play from YouTube's own streams",
+      "default": true,
+      "description": "720p/1080p and background audio come from YouTube itself (no Invidious instance needed); an instance is used only when YouTube refuses a video"
+    },
+    {
+      "key": "audio_quality",
+      "type": "enum",
+      "label": "Audio quality",
+      "values": [
+        "high",
+        "normal",
+        "low"
+      ],
+      "default": "high",
+      "description": "high = best available; normal = ~128 kbps; low = ~48 kbps (saves data)"
+    },
+    {
       "key": "ryd_enabled",
       "type": "bool",
       "label": "Dislike counts (Return YouTube Dislike)",
       "default": true,
       "description": "Shows dislike counts from returnyoutubedislikeapi.com (the video ID is sent there)"
+    },
+    {
+      "key": "show_captions",
+      "type": "bool",
+      "label": "Subtitles",
+      "default": true,
+      "description": "Offers the video's subtitle tracks in the player"
+    },
+    {
+      "key": "show_comments",
+      "type": "bool",
+      "label": "Comments",
+      "default": true,
+      "description": "Shows comments under videos (12.x and newer)"
+    },
+    {
+      "key": "home_music_originals",
+      "type": "bool",
+      "label": "YouTube Premium look (14.38.53)",
+      "default": true,
+      "description": "Adds the Music app and Originals buttons to the home page and Premium branding"
+    },
+    {
+      "key": "new_account_menu",
+      "type": "bool",
+      "label": "New account menu (14.38.53)",
+      "default": false
+    },
+    {
+      "key": "second_create_menu",
+      "type": "bool",
+      "label": "Second version of the create menu (14.38.53)",
+      "default": false
     },
     {
       "key": "youtube_api_key",

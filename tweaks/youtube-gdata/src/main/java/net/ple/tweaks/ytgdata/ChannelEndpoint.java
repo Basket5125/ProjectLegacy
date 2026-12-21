@@ -142,6 +142,12 @@ public class ChannelEndpoint implements Endpoint {
         synchronized (PROFILE_INFO) {
             PROFILE_INFO.clear();
         }
+        synchronized (COMMENT_NAMES) {
+            COMMENT_NAMES.clear();
+        }
+        synchronized (COMMENT_HANDLE_IDS) {
+            COMMENT_HANDLE_IDS.clear();
+        }
     }
 
     static final class Uploads {
@@ -401,6 +407,7 @@ public class ChannelEndpoint implements Endpoint {
         InnertubeEndpoint.Video spotlight;
         /** The Home tab's shelves, in their order. */
         final List<HomeShelf> shelves = new ArrayList<HomeShelf>();
+        boolean homeLoaded;
     }
 
     /** One shelf of a channel's Home tab: videos, playlists or channels under a title. */
@@ -408,7 +415,7 @@ public class ChannelEndpoint implements Endpoint {
         String title = "";
         final List<InnertubeEndpoint.Video> videos = new ArrayList<InnertubeEndpoint.Video>();
         final List<PlaylistSummary> playlists = new ArrayList<PlaylistSummary>();
-        /** {channel id, name, avatar, subscribers}. */
+        /** {channel id, name, avatar, subscribers, videos}. */
         final List<String[]> channels = new ArrayList<String[]>();
 
         boolean isEmpty() {
@@ -431,9 +438,16 @@ public class ChannelEndpoint implements Endpoint {
                 break;
             }
         }
-        if (home == null) return;
+        if (home == null) {
+            Log.w("ChannelEndpoint", "Home tab unavailable for " + info.id);
+            return;
+        }
         JSONObject sectionList = home.optJSONObject("sectionListRenderer");
-        JSONArray sections = sectionList == null ? null : sectionList.optJSONArray("contents");
+        if (sectionList == null) {
+            Log.w("ChannelEndpoint", "Home sections unavailable for " + info.id);
+            return;
+        }
+        JSONArray sections = sectionList.optJSONArray("contents");
         for (int i = 0; sections != null && i < sections.length(); i++) {
             JSONObject itemSection = sections.optJSONObject(i) == null
                     ? null : sections.optJSONObject(i).optJSONObject("itemSectionRenderer");
@@ -453,6 +467,7 @@ public class ChannelEndpoint implements Endpoint {
                     video.channelId = info.id;
                     if (video.id.matches("[A-Za-z0-9_-]{11}")) info.spotlight = video;
                 }
+                info.homeLoaded = true;
                 JSONObject shelf = item.optJSONObject("shelfRenderer");
                 if (shelf != null) {
                     HomeShelf home1 = readShelf(shelf, info);
@@ -480,7 +495,8 @@ public class ChannelEndpoint implements Endpoint {
                         .optString("url", ""));
             }
             String subscribers = text(channel.optJSONObject("subscriberCountText"));
-            result.channels.add(new String[]{id, text(channel.optJSONObject("title")), avatar, subscribers});
+            String videos = text(channel.optJSONObject("videoCountText"));
+            result.channels.add(new String[]{id, text(channel.optJSONObject("title")), avatar, subscribers, videos});
         }
         if (!result.channels.isEmpty()) return result;
         collectPlaylists(content, result.playlists);
@@ -508,7 +524,7 @@ public class ChannelEndpoint implements Endpoint {
         }
         ChannelInfo info = readChannelInfo(fetchBrowse(channelId, "channel", config), channelId);
         loadAbout(info, config);
-        synchronized (CHANNEL_INFO) {
+        if (info.homeLoaded) synchronized (CHANNEL_INFO) {
             CHANNEL_INFO.put(channelId, new Object[]{info, System.currentTimeMillis()});
         }
         return info;
@@ -545,6 +561,59 @@ public class ChannelEndpoint implements Endpoint {
             PROFILE_SLOTS.release();
         }
     }
+
+    /** A lightweight, cached public channel name for comments that only contain a handle. */
+    static String commentAuthorName(String channelId, Config config) throws Exception {
+        synchronized (COMMENT_NAMES) {
+            String name = COMMENT_NAMES.get(channelId);
+            if (name != null) return name;
+        }
+        PROFILE_SLOTS.acquire();
+        try {
+            ChannelInfo info = readChannelInfo(fetchBrowse(channelId, "channel", config), channelId, false);
+            if (!info.name.isEmpty() && !info.name.startsWith("@")) {
+                synchronized (COMMENT_NAMES) {
+                    COMMENT_NAMES.put(channelId, info.name);
+                }
+            }
+            return info.name;
+        } finally {
+            PROFILE_SLOTS.release();
+        }
+    }
+
+    static String commentAuthorNameForHandle(String handle, Config config) throws Exception {
+        String id;
+        synchronized (COMMENT_HANDLE_IDS) {
+            Object[] cached = COMMENT_HANDLE_IDS.get(handle);
+            id = cached != null && System.currentTimeMillis() - (Long) cached[1] < 60L * 60 * 1000
+                    ? (String) cached[0] : null;
+        }
+        if (id == null) {
+            id = resolveChannelId(handle, config);
+            if (!isChannelId(id)) return "";
+            synchronized (COMMENT_HANDLE_IDS) {
+                COMMENT_HANDLE_IDS.put(handle, new Object[]{id, System.currentTimeMillis()});
+            }
+        }
+        return commentAuthorName(id, config);
+    }
+
+    private static final java.util.Map<String, Object[]> COMMENT_HANDLE_IDS =
+            new java.util.LinkedHashMap<String, Object[]>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, Object[]> eldest) {
+                    return size() > MemoryBudget.entries(256);
+                }
+            };
+
+    private static final java.util.Map<String, String> COMMENT_NAMES =
+            new java.util.LinkedHashMap<String, String>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, String> eldest) {
+                    return size() > MemoryBudget.entries(256);
+                }
+            };
 
     private static final java.util.concurrent.Semaphore PROFILE_SLOTS =
             new java.util.concurrent.Semaphore(MemoryBudget.SMALL_HEAP ? 2 : 4);
@@ -891,6 +960,12 @@ public class ChannelEndpoint implements Endpoint {
         String image = "";
         /** The same picture at full size, opened when it is tapped. */
         String imageFull = "";
+        int imageWidth = 480;
+        int imageHeight = 480;
+        int imageFullWidth = 1440;
+        int imageFullHeight = 1440;
+        InnertubeEndpoint.Video video;
+        DummyPoll poll;
         /** youtube.com's performCommentActionEndpoint tokens of the like and dislike toggles. */
         String likeAction = "";
         String unlikeAction = "";
@@ -963,20 +1038,43 @@ public class ChannelEndpoint implements Endpoint {
         return communityPage(channelId, limit, config).posts;
     }
 
+    static Post postDetail(String params, Config config) throws Exception {
+        if (params == null || !params.matches("[A-Za-z0-9_/%+=-]{1,8192}")) {
+            throw new java.io.IOException("Invalid post parameters");
+        }
+        JSONObject response = InnertubeEndpoint.request("browse",
+                InnertubeEndpoint.context(config).put("browseId", "FEpost_detail").put("params", params), config);
+        JSONObject renderer = findObject(response, "backstagePostRenderer");
+        if (renderer == null) throw new java.io.IOException("Community post not found");
+        Post post = parsePost(renderer);
+        String[] target = NotificationCommentPage.postContext(params);
+        if (post.authorId.isEmpty()) post.authorId = target[0];
+        if (post.id.isEmpty()) post.id = target[1];
+        return post;
+    }
+
+    static void clearCommunity() {
+        synchronized (COMMUNITY) {
+            COMMUNITY.clear();
+            COMMUNITY_AGE.clear();
+        }
+    }
+
     /**
      * At least {@code limit} posts of a channel, following YouTube's continuations. What has
      * been read is kept, so the next page of the endless list is one request.
      */
     static Posts communityPage(String channelId, int limit, Config config) throws Exception {
         Posts loaded;
+        String cacheKey = channelId + (YouTubeAuth.signedIn() ? "_signed" : "_anonymous");
         synchronized (COMMUNITY) {
-            Long age = COMMUNITY_AGE.get(channelId);
-            loaded = COMMUNITY.get(channelId);
+            Long age = COMMUNITY_AGE.get(cacheKey);
+            loaded = COMMUNITY.get(cacheKey);
             if (loaded == null || age == null
                     || System.currentTimeMillis() - age.longValue() > POSTS_MAX_AGE_MS) {
                 loaded = new Posts();
-                COMMUNITY.put(channelId, loaded);
-                COMMUNITY_AGE.put(channelId, Long.valueOf(System.currentTimeMillis()));
+                COMMUNITY.put(cacheKey, loaded);
+                COMMUNITY_AGE.put(cacheKey, Long.valueOf(System.currentTimeMillis()));
             }
         }
         synchronized (loaded) {
@@ -995,7 +1093,8 @@ public class ChannelEndpoint implements Endpoint {
                         limit + POSTS_PER_PAGE);
                 for (JSONObject renderer : threads) {
                     Post post = parsePost(renderer);
-                    if (post.text.isEmpty() && post.image.isEmpty()) continue;
+                    if (post.authorId.isEmpty()) post.authorId = channelId;
+                    if (post.text.isEmpty() && post.image.isEmpty() && post.poll == null) continue;
                     if (containsPost(loaded.posts, post.id)) continue;
                     loaded.posts.add(post);
                 }
@@ -1040,14 +1139,42 @@ public class ChannelEndpoint implements Endpoint {
         JSONObject replyButton = reply == null ? null : reply.optJSONObject("buttonRenderer");
         post.comments = replyButton == null ? "" : textOf(replyButton.optJSONObject("text"));
         JSONObject attachment = renderer.optJSONObject("backstageAttachment");
+        post.video = postVideo(attachment);
+        JSONObject poll = attachment == null ? null : attachment.optJSONObject("pollRenderer");
+        if (poll == null && attachment != null) poll = attachment.optJSONObject("backstagePollRenderer");
+        if (poll != null) post.poll = parseDemoPoll(poll);
         JSONObject image = attachment == null ? null : attachment.optJSONObject("backstageImageRenderer");
         if (image != null) {
             // Not the largest copy: the apps draw a post at the width of the screen, and the
             // biggest one of these is a few thousand pixels wide for nothing.
-            post.image = InnertubeEndpoint.absoluteUrl(
-                    thumbnailAbout(image.optJSONObject("image"), 480));
-            post.imageFull = InnertubeEndpoint.absoluteUrl(
-                    thumbnailAbout(image.optJSONObject("image"), 1440));
+            JSONObject preview = thumbnailAbout(image.optJSONObject("image"), 480);
+            JSONObject full = thumbnailAbout(image.optJSONObject("image"), 1440);
+            if (preview != null) {
+                post.image = InnertubeEndpoint.absoluteUrl(preview.optString("url", ""));
+                int width = preview.optInt("width", 0), height = preview.optInt("height", 0);
+                if (width > 0 && height > 0) {
+                    post.imageWidth = width;
+                    post.imageHeight = height;
+                }
+            }
+            if (full != null) {
+                post.imageFull = InnertubeEndpoint.absoluteUrl(full.optString("url", ""));
+                int width = full.optInt("width", 0), height = full.optInt("height", 0);
+                if (width > 0 && height > 0) {
+                    post.imageFullWidth = width;
+                    post.imageFullHeight = height;
+                }
+            }
+            if (preview != null && full != null) {
+                if (preview.optInt("width", 0) <= 0 || preview.optInt("height", 0) <= 0) {
+                    post.imageWidth = post.imageFullWidth;
+                    post.imageHeight = post.imageFullHeight;
+                }
+                if (full.optInt("width", 0) <= 0 || full.optInt("height", 0) <= 0) {
+                    post.imageFullWidth = post.imageWidth;
+                    post.imageFullHeight = post.imageHeight;
+                }
+            }
         }
         JSONObject buttons = findObject(renderer.optJSONObject("actionButtons"), "commentActionButtonsRenderer");
         String[] like = toggleActions(buttons, "likeButton");
@@ -1064,6 +1191,53 @@ public class ChannelEndpoint implements Endpoint {
             if (run != null) post.runs.add(new String[]{run.optString("text", ""), runLink(run)});
         }
         return post;
+    }
+
+    private static InnertubeEndpoint.Video postVideo(JSONObject attachment) {
+        if (attachment == null) return null;
+        JSONObject video = attachment.optJSONObject("videoRenderer");
+        if (video == null) video = attachment.optJSONObject("compactVideoRenderer");
+        if (video == null) return null;
+        InnertubeEndpoint.Video parsed = InnertubeEndpoint.parseVideo(video, false);
+        return InnertubeEndpoint.isValidVideoId(parsed.id) ? parsed : null;
+    }
+
+    private static DummyPoll parseDemoPoll(JSONObject poll) {
+        DummyPoll parsed = new DummyPoll();
+        parsed.totalVotes = textOf(poll.optJSONObject("totalVotes"));
+        JSONArray choices = poll.optJSONArray("choices");
+        for (int i = 0; choices != null && i < choices.length(); i++) {
+            JSONObject item = choices.optJSONObject(i);
+            if (item == null || textOf(item.optJSONObject("text")).isEmpty()) {
+                Log.w("ChannelEndpoint", "Cannot display a poll without text choices");
+                return null;
+            }
+            DummyPoll.Choice choice = new DummyPoll.Choice();
+            choice.text = textOf(item.optJSONObject("text"));
+            double current = pollRatio(item, "voteRatio", "votePercentage", Double.NaN);
+            choice.selected = pollRatio(item, "voteRatioIfSelected", "votePercentageIfSelected", current);
+            choice.notSelected = pollRatio(item, "voteRatioIfNotSelected", "votePercentageIfNotSelected", current);
+            parsed.choices.add(choice);
+        }
+        if (parsed.choices.size() < 2) {
+            Log.w("ChannelEndpoint", "Cannot display a poll with fewer than two choices");
+            return null;
+        }
+        return parsed;
+    }
+
+    private static double pollRatio(JSONObject item, String ratioName, String percentageName,
+                                    double fallback) {
+        double ratio = item.optDouble(ratioName, Double.NaN);
+        if (!Double.isNaN(ratio)) return ratio;
+        String percentage = textOf(item.optJSONObject(percentageName)).trim();
+        if (!percentage.endsWith("%")) return fallback;
+        try {
+            return Double.parseDouble(percentage.substring(0, percentage.length() - 1)
+                    .trim().replace(',', '.')) / 100;
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
     }
 
     /** "runs" or "simpleText", whichever the answer used. */
@@ -1086,14 +1260,14 @@ public class ChannelEndpoint implements Endpoint {
     }
 
     /** The copy of a picture closest to {@code wanted} pixels wide. */
-    private static String thumbnailAbout(JSONObject holder, int wanted) {
+    private static JSONObject thumbnailAbout(JSONObject holder, int wanted) {
         JSONArray thumbs = holder == null ? null : holder.optJSONArray("thumbnails");
-        if (thumbs == null || thumbs.length() == 0) return "";
+        if (thumbs == null || thumbs.length() == 0) return null;
         JSONObject best = null;
         int bestDistance = Integer.MAX_VALUE;
         for (int i = 0; i < thumbs.length(); i++) {
             JSONObject thumb = thumbs.optJSONObject(i);
-            if (thumb == null) continue;
+            if (thumb == null || thumb.optString("url", "").isEmpty()) continue;
             int width = thumb.optInt("width", 0);
             int distance = width <= 0 ? wanted : Math.abs(width - wanted);
             if (distance < bestDistance) {
@@ -1101,7 +1275,7 @@ public class ChannelEndpoint implements Endpoint {
                 best = thumb;
             }
         }
-        return best == null ? "" : best.optString("url", "");
+        return best;
     }
 
 

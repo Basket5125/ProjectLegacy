@@ -39,4 +39,30 @@ final class Base64 {
         }
         return sb.toString();
     }
+
+    /** Decodes standard or URL-safe Base64, padded or not; whitespace is skipped. */
+    static byte[] decode(String in, int flags) {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(in.length() * 3 / 4);
+        int buffer = 0;
+        int bits = 0;
+        for (int i = 0; i < in.length(); i++) {
+            char c = in.charAt(i);
+            int v;
+            if (c >= 'A' && c <= 'Z') v = c - 'A';
+            else if (c >= 'a' && c <= 'z') v = c - 'a' + 26;
+            else if (c >= '0' && c <= '9') v = c - '0' + 52;
+            else if (c == '+' || c == '-') v = 62;
+            else if (c == '/' || c == '_') v = 63;
+            else if (c == '=') break;
+            else if (c == ' ' || c == '\n' || c == '\r' || c == '\t') continue;
+            else throw new IllegalArgumentException("bad base-64");
+            buffer = (buffer << 6) | v;
+            bits += 6;
+            if (bits >= 8) {
+                bits -= 8;
+                out.write((buffer >> bits) & 0xff);
+            }
+        }
+        return out.toByteArray();
+    }
 }

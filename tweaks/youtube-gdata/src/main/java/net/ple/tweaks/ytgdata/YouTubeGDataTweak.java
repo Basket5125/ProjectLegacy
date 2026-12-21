@@ -79,6 +79,8 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         {"/feeds/api/videos/*/ratings", new GDataAccountEndpoint("ratings")},
         {"/feeds/api/playlists/*/*", new GDataAccountEndpoint("playlist")},
         {"/feeds/api/users/*/icon", new StubEndpoint()},
+        // Pictures the 2017-2019 InnerTube answers point at (category icons, "+", profile).
+        {"/proxy/icon/*", new IconEndpoint()},
     };
 
     /** Paths on www.youtube.com the old apps call; the rest of that host is passed through. */
