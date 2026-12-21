@@ -281,6 +281,13 @@ public class VideoRedirectEndpoint implements Endpoint {
 
     private static final java.util.regex.Pattern ANDROID_VERSION = java.util.regex.Pattern.compile("Android (\\d+)");
 
+    /** The Android major version a user agent names, or Integer.MAX_VALUE when it names none. */
+    static int androidMajor(String agent) {
+        if (agent == null) return Integer.MAX_VALUE;
+        java.util.regex.Matcher android = ANDROID_VERSION.matcher(agent);
+        return android.find() ? Integer.parseInt(android.group(1)) : Integer.MAX_VALUE;
+    }
+
     @Override
     public NanoHTTPD.Response handle(NanoHTTPD.IHTTPSession session, String[] params,
                                       Config config, Ctx context) throws Exception {

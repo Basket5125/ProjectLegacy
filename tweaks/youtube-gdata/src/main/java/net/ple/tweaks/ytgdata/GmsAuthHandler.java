@@ -23,7 +23,7 @@ import net.ple.sdk.UpstreamResponse;
  *
  * <p>Every other request (other apps, other scopes of YouTube while signed out) is forwarded unchanged to Google and
  * its answer returned unchanged. The request bodies carry the account's master token: they are never logged, stored
- * or inspected beyond the {@code app} and {@code service} fields.
+ * or inspected beyond the {@code app}, {@code service} and {@code Email} (kept as the phone's account name) fields.
  */
 final class GmsAuthHandler implements Handler {
 
@@ -41,6 +41,7 @@ final class GmsAuthHandler implements Handler {
         String form = new String(body, "UTF-8");
         String app = field(form, "app");
         String service = field(form, "service");
+        YouTubeAuth.notePhoneAccount(field(form, "Email"), YOUTUBE.equals(app));
         if (YOUTUBE.equals(app) && service != null && service.startsWith("oauth2:") && YouTubeAuth.signedIn()) {
             long expiry = System.currentTimeMillis() / 1000 + TOKEN_SECONDS;
             String scopes = service.substring("oauth2:".length());
@@ -87,7 +88,7 @@ final class GmsAuthHandler implements Handler {
         }
     }
 
-    /** One field of a form body, decoded; null when absent. Only "app" and "service" are ever read. */
+    /** One field of a form body, decoded; null when absent. Only "app", "service" and "Email" are ever read. */
     static String field(String form, String name) {
         for (String pair : form.split("&")) {
             int eq = pair.indexOf('=');

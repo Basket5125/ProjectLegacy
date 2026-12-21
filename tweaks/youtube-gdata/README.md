@@ -83,6 +83,21 @@ PLE disabled it. Without root, signing out in YouTube avoids the crash (the +1 c
 account). YouTube 2.x has no Play services library and is not affected. Verified on the Galaxy S4 (4.4.2, Play services
 23.30.13) with YouTube 4.4.11.
 
+## YouTube 14.38.53 on Android 4.4
+
+- **"There was a problem signing in".** 14.x looks up the account it lists (`accounts_list`) among the phone's
+  accounts. The tweak learns that account from the `Email` field of the Play services `/auth` requests it answers
+  (YouTube's own requests win over other apps) and keeps it as `gms_account`, so the list names a real account
+  instead of `me@youtube.local`.
+- **Library crash.** 14.38.53 calls `ImageView.setImageTintList` (API 21) on every account link row that shows an
+  image instead of an icon (`NoSuchMethodError` on Android 4.4). When the app's user agent names Android 4.x or
+  older, the tweak sends such rows ("New playlist") as compact rows instead.
+- **Feed ads.** Ads in the WEB home feed (`feedAdMetadataViewModel` lockups) are shown as normal cards: headline,
+  advertiser, its logo and "Sponsored".
+
+Verified on the Galaxy S4 (4.4.2) with the unmodified YouTube 14.38.53 (Google signature): sign-in, Home, Trending,
+Subscriptions, Inbox, Library and playback.
+
 ## Limits
 
 - Signing in, subscriptions, ratings and favourites are not supported (account endpoints answer "not supported" or

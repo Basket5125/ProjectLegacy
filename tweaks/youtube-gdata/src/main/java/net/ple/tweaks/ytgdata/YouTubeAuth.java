@@ -312,6 +312,34 @@ final class YouTubeAuth {
         return accountEmail;
     }
 
+    /** The Google account on this phone that YouTube asked Play services a token for, or "" when not seen yet. */
+    private static volatile String phoneAccount;
+
+    static String phoneAccount() {
+        String known = phoneAccount;
+        if (known == null) {
+            KeyValueStore store = Host.storage;
+            String stored = store == null ? null : store.get("gms_account");
+            known = stored == null ? "" : stored;
+            phoneAccount = known;
+        }
+        return known;
+    }
+
+    /**
+     * Kept from the app's token request (GmsAuthHandler): the newer apps look the account up on the
+     * phone by the email this tweak lists, and Play services refuses tokens for an account the phone
+     * does not have ("Long live credential not available"), so the list has to name this one.
+     */
+    static void notePhoneAccount(String email, boolean fromYouTube) {
+        if (email == null || email.indexOf('@') < 1 || email.equals(phoneAccount())) return;
+        // Another app's request only names the account until YouTube's own does.
+        if (!fromYouTube && !phoneAccount().isEmpty()) return;
+        phoneAccount = email;
+        KeyValueStore store = Host.storage;
+        if (store != null) store.put("gms_account", email);
+    }
+
     /** The account's email, for the synthetic account the apps list; a fallback when unknown. */
     static String accountEmail() {
         if (!accountEmail.isEmpty()) {

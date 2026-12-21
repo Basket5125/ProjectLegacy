@@ -2963,6 +2963,11 @@ public class InnertubeEndpoint implements Endpoint {
         if (lockup == null && "LOCKUP_CONTENT_TYPE_VIDEO".equals(renderer.optString("contentType", ""))) {
             lockup = renderer;
         }
+        // A feed ad's lockup carries no contentType, only its feedAdMetadataViewModel.
+        JSONObject lockupMetadata = renderer.optJSONObject("metadata");
+        if (lockup == null && lockupMetadata != null && lockupMetadata.has("feedAdMetadataViewModel")) {
+            lockup = renderer;
+        }
         if (lockup != null) return parseLockupVideo(lockup);
 
         video.id = renderer.optString("videoId", renderer.optString("contentId", ""));
@@ -3055,6 +3060,39 @@ public class InnertubeEndpoint implements Endpoint {
     private static final java.util.regex.Pattern COMPACT_COUNT =
             java.util.regex.Pattern.compile("[0-9][0-9.,]*\\s*[kmb]?");
 
+    /**
+     * A video ad of the feeds (adSlotRenderer, inFeedAdLayoutRenderer): its lockup has no
+     * lockupMetadataViewModel but a feedAdMetadataViewModel - the headline, the advertiser and its
+     * picture, and the "Sponsored" badge. Shown as the apps showed promoted videos: the headline as
+     * the title and "advertiser - Sponsored" under it, no view count.
+     */
+    private static void adMetadata(Video video, JSONObject ad) {
+        JSONObject headline = ad.optJSONObject("headline");
+        if (headline != null && video.title.isEmpty()) video.title = headline.optString("content", "");
+        JSONObject details = ad.optJSONObject("adDetailsLine");
+        JSONObject line = details == null ? null : details.optJSONObject("adDetailsLineViewModel");
+        JSONArray attributes = line == null ? null : line.optJSONArray("attributes");
+        JSONObject first = attributes == null ? null : attributes.optJSONObject(0);
+        JSONObject firstText = first == null ? null : first.optJSONObject("text");
+        String advertiser = firstText == null ? "" : firstText.optString("content", "");
+        JSONObject avatar = ad.optJSONObject("adAvatar");
+        JSONObject avatarModel = avatar == null ? null : avatar.optJSONObject("adAvatarViewModel");
+        if (advertiser.isEmpty() && avatarModel != null) {
+            advertiser = findFirst(avatarModel.optJSONObject("rendererContext"), "label");
+        }
+        if (!advertiser.isEmpty()) video.channel = advertiser;
+        JSONObject image = avatarModel == null ? null : avatarModel.optJSONObject("image");
+        JSONArray sources = image == null ? null : image.optJSONArray("sources");
+        JSONObject last = sources == null || sources.length() == 0 ? null : sources.optJSONObject(sources.length() - 1);
+        if (last != null && !last.optString("url", "").isEmpty()) video.channelAvatar = last.optString("url", "");
+        JSONObject badge = ad.optJSONObject("adBadge");
+        JSONObject badgeModel = badge == null ? null : badge.optJSONObject("adBadgeViewModel");
+        JSONObject label = badgeModel == null ? null : badgeModel.optJSONObject("label");
+        String sponsored = label == null ? "" : label.optString("content", "");
+        video.views = "0";
+        video.published = sponsored.isEmpty() ? "Sponsored" : sponsored;
+    }
+
     private static Video parseLockupVideo(JSONObject renderer) {
         Video video = new Video();
         video.id = renderer.optString("contentId", "");
@@ -3115,6 +3153,8 @@ public class InnertubeEndpoint implements Endpoint {
         }
         if (video.channelId.isEmpty()) video.channelId = findFirst(renderer, "browseId");
         video.channelAvatar = channelAvatar(renderer);
+        JSONObject ad = metadata == null ? null : metadata.optJSONObject("feedAdMetadataViewModel");
+        if (ad != null) adMetadata(video, ad);
         video.description = "";
         JSONObject contentImage = renderer.optJSONObject("contentImage");
         JSONObject thumbnailModel = contentImage == null

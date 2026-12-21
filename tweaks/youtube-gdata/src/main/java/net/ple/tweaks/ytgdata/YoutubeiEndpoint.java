@@ -346,6 +346,9 @@ public class YoutubeiEndpoint implements Endpoint {
         // settings wins; YouTube no longer tells the session's email.
         String device = config.getString("device_account", "").trim();
         if (!device.isEmpty()) return device;
+        // Else the account the app itself asked Play services a token for: it is on this phone.
+        String phone = YouTubeAuth.phoneAccount();
+        if (!phone.isEmpty()) return phone;
         YouTubeAuth.ensureAccount(config);
         return YouTubeAuth.accountEmail();
     }
@@ -3005,6 +3008,8 @@ public class YoutubeiEndpoint implements Endpoint {
         java.util.regex.Matcher major = MAJOR_VERSION.matcher(version.trim());
         int number = major.find() ? Integer.parseInt(major.group(1)) : 6;
         YoutubeiResponses.setClientVersion(number, version.trim());
+        YoutubeiResponses.setTintedIcons(VideoRedirectEndpoint.androidMajor(
+                session.getHeaders().get("user-agent")) >= 5);
         return number;
     }
 

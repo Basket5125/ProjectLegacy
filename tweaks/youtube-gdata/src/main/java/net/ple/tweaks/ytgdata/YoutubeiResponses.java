@@ -78,6 +78,21 @@ final class YoutubeiResponses {
         CLIENT_VERSION_FULL.set(version);
     }
 
+    /**
+     * Whether the phone has ImageView.setImageTintList (Android 5.0+). 14.38.53 calls it on every
+     * account link row that shows an image instead of an icon, so on Android 4.4 the app crashes
+     * as soon as such a row is laid out; older phones get a compact row with the image instead.
+     */
+    private static final ThreadLocal<Boolean> TINTED_ICONS = new ThreadLocal<Boolean>();
+
+    static void setTintedIcons(boolean supported) {
+        TINTED_ICONS.set(supported);
+    }
+
+    private static boolean tintedIcons() {
+        return !Boolean.FALSE.equals(TINTED_ICONS.get());
+    }
+
     static boolean isClient143853() {
         return "14.38.53".equals(CLIENT_VERSION_FULL.get());
     }
@@ -1363,11 +1378,21 @@ final class YoutubeiResponses {
         }
         net.ple.tweaks.ytgdata.proto.ProtoWriter create = new net.ple.tweaks.ytgdata.proto.ProtoWriter(); // acdz
         create.writeBytes(CREATE_PLAYLIST_ENDPOINT, new byte[0]);
-        section.addIcsContent(new VideoListProto.ItemSectionRenderer.IcsContents().addAccountLink(
-                new VideoListProto.AccountTabLink()
-                        .setImage(browseThumbnails(ADD_ICON_URL, 96, 96))
-                        .setRawTitle(coloredText(tr("New playlist"), 0xFF167AC6))
-                        .setRawNavigation(create.toByteArray())));
+        if (tintedIcons()) {
+            section.addIcsContent(new VideoListProto.ItemSectionRenderer.IcsContents().addAccountLink(
+                    new VideoListProto.AccountTabLink()
+                            .setImage(browseThumbnails(ADD_ICON_URL, 96, 96))
+                            .setRawTitle(coloredText(tr("New playlist"), 0xFF167AC6))
+                            .setRawNavigation(create.toByteArray())));
+        } else {
+            net.ple.tweaks.ytgdata.proto.ProtoWriter row = new net.ple.tweaks.ytgdata.proto.ProtoWriter();
+            row.writeBytes(1, coloredText(tr("New playlist"), 0xFF167AC6));
+            row.writeBytes(3, rawField(72426385, rawField(1,
+                    browseThumbnails(ADD_ICON_URL, 96, 96).toByteArray())));
+            row.writeBytes(4, create.toByteArray());
+            section.addIcsContent(new VideoListProto.ItemSectionRenderer.IcsContents()
+                    .setCompactList(row.toByteArray()));
+        }
         if (watchLater != null && !shortcuts)
             section.addIcsContent(libraryRow(watchLater, tr("Watch later"), ICON_WATCH_LATER));
         List<String[]> others = new java.util.ArrayList<String[]>();
