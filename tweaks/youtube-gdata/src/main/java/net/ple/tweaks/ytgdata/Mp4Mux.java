@@ -445,7 +445,29 @@ final class Mp4Mux {
             System.arraycopy(data, from, out, 0, out.length);
             return out;
         }
-        return HttpClient.getRange(url, start, end, USER_AGENT);
+        if (!isYouTubeLink(url)) return HttpClient.getRange(url, start, end, USER_AGENT);
+        YOUTUBE_REQUESTS.acquireUninterruptibly();
+        try {
+            return HttpClient.getRange(url, start, end, USER_AGENT);
+        } finally {
+            YOUTUBE_REQUESTS.release();
+        }
+    }
+
+    /**
+     * How many requests may go to YouTube's own links at a time. With sixteen or more at once
+     * googlevideo answers HTTP 401 after about a hundred of them, and from then on every link of
+     * that player answer is refused (the video and its audio alike); with eight it answers all.
+     * The fragment headers, parts and runs of both tracks share this limit.
+     */
+    private static final java.util.concurrent.Semaphore YOUTUBE_REQUESTS =
+            new java.util.concurrent.Semaphore(6);
+
+    private static boolean isYouTubeLink(String url) {
+        int host = url.indexOf("://");
+        int end = host < 0 ? -1 : url.indexOf('/', host + 3);
+        String name = host < 0 ? "" : url.substring(host + 3, end < 0 ? url.length() : end);
+        return name.endsWith(".googlevideo.com") || name.endsWith(".youtube.com");
     }
 
     static Plan prepareAudioClassic(JSONObject audioFormat, String audioUrl) throws IOException {

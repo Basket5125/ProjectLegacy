@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.youtube-gdata",
   "name": "YouTube (GData) Revival",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "author": {
     "name": "PLE"
   },
@@ -23,7 +23,10 @@
         "http",
         "https"
       ],
-      "mode": "handle"
+      "mode": "handle",
+      "apps": [
+        "@mediaserver"
+      ]
     },
     {
       "host": "gdatav2.truehosting.net",

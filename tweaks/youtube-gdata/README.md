@@ -92,6 +92,10 @@ account). YouTube 2.x has no Play services library and is not affected. Verified
 - **Library crash.** 14.38.53 calls `ImageView.setImageTintList` (API 21) on every account link row that shows an
   image instead of an icon (`NoSuchMethodError` on Android 4.4). When the app's user agent names Android 4.x or
   older, the tweak sends such rows ("New playlist") as compact rows instead.
+- **Black video.** 14.x hands the muxed MP4 link to Android's MediaPlayer, which runs in the media server
+  (uid 1013): the `gdata.youtube.com` rule lists `@mediaserver` in `apps`, or that request goes to the real host
+  (404). YouTube's own links answer HTTP 401 to every request of a player answer once about a hundred range
+  requests arrive at sixteen or more at a time; `Mp4Mux` keeps at most six requests to googlevideo in flight.
 - **Feed ads.** Ads in the WEB home feed (`feedAdMetadataViewModel` lockups) are shown as normal cards: headline,
   advertiser, its logo and "Sponsored".
 
