@@ -85,4 +85,14 @@ class BundledChainTrustTest {
         final BundledChainTrust t = trust();
         assertThrows(CertificateException.class, () -> t.checkServerTrusted(leafOnly, "GENERIC"));
     }
+
+    /** raw.githubusercontent.com since late 2026: *.github.io -> LE YR2 -> ISRG Root YR (cross-signed by X1) (#5). */
+    @Test
+    void acceptsGithubLetsEncryptYrChainViaX1() throws Exception {
+        InputStream in = BundledChainTrustTest.class.getResourceAsStream("github-raw-chain.pem");
+        X509Certificate[] c = CertificateFactory.getInstance("X.509").generateCertificates(in)
+                .toArray(new X509Certificate[0]);
+        assertNull(trust().validate(c, new Date(1797811200000L))); // 2026-12-21
+        assertNotNull(trust().validate(c, new Date(1795000000000L)), "before the leaf's notBefore (clock behind)");
+    }
 }

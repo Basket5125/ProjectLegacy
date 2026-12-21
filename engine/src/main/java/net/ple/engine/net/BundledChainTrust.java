@@ -84,7 +84,13 @@ final class BundledChainTrust implements X509TrustManager {
         } catch (CertificateException platformError) {
             String why = validate(chain, new Date());
             if (why != null) {
-                throw platformError;
+                // Keep PLE's own reason: old platforms say only "Could not validate certificate: null" (#5).
+                String hint = why.startsWith("outside validity")
+                        ? " - check the phone's date and time (Settings > Date & time)" : "";
+                CertificateException e = new CertificateException(platformError.getMessage() + "; PLE check: " + why
+                        + hint);
+                e.initCause(platformError);
+                throw e;
             }
             if (!reported) {
                 reported = true;
