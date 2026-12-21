@@ -2073,7 +2073,9 @@ final class YoutubeiResponses {
         if (sort == 1) {
             java.util.Collections.sort(ordered, new java.util.Comparator<String[]>() {
                 @Override public int compare(String[] a, String[] b) {
-                    return Boolean.compare(channelHasNewContent(b), channelHasNewContent(a));
+                    // Boolean.compare is API 19.
+                    boolean newA = channelHasNewContent(a), newB = channelHasNewContent(b);
+                    return newA == newB ? 0 : (newB ? 1 : -1);
                 }
             });
         } else if (sort == 2) {
