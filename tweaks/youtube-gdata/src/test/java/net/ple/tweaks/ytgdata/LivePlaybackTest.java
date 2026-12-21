@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 class LivePlaybackTest {
 
     private static final String VIDEO = "jNQXAC9IVRw";
+    private static final String HD_VIDEO = "dQw4w9WgXcQ";
 
     @BeforeAll
     static void desktopUpstream() {
@@ -126,11 +127,25 @@ class LivePlaybackTest {
     /** The whole muxed 360p file of a short video, built from YouTube's streams only. */
     @Test
     void muxedThreeSixtyIsAnMp4() throws Exception {
+        assertMuxed(VIDEO, 360, 100000);
+    }
+
+    /** 720p from YouTube's own streams, as the proxy plays it (an HD video, a few minutes long). */
+    @Test
+    void muxedSevenTwentyIsAnMp4() throws Exception {
+        InvidiousLookup.Streams streams = InvidiousLookup.streams(HD_VIDEO, Config.get());
+        assertNotNull(streams, "no streams at all");
+        assertEquals(InvidiousLookup.YOUTUBE, streams.instance, "fell back to an Invidious instance");
+        assertTrue(streams.heights.contains(720), "no 720p in " + streams.heights);
+        assertMuxed(HD_VIDEO, 720, 5000000);
+    }
+
+    private static void assertMuxed(final String video, int height, int minBytes) throws Exception {
         final java.util.Map<String, String> headers = new java.util.HashMap<String, String>();
         headers.put("host", "gdata.youtube.com");
         headers.put("user-agent", "stagefright/1.2 (Linux;Android 4.4.2)");
         final java.util.Map<String, String> parms = new java.util.HashMap<String, String>();
-        parms.put("q", "360");
+        parms.put("q", String.valueOf(height));
         NanoHTTPD.IHTTPSession session = new NanoHTTPD.IHTTPSession() {
             public java.util.Map<String, String> getHeaders() {
                 return headers;
@@ -145,7 +160,7 @@ class LivePlaybackTest {
             }
 
             public String getUri() {
-                return "/video/" + VIDEO;
+                return "/video/" + video;
             }
 
             public InputStream getInputStream() {
@@ -153,11 +168,15 @@ class LivePlaybackTest {
             }
         };
         NanoHTTPD.Response response = new VideoRedirectEndpoint().handle(
-                session, new String[] {VIDEO}, Config.get(), Ctx.INSTANCE);
+                session, new String[] {video}, Config.get(), Ctx.INSTANCE);
         assertNotNull(response.data, "no body (status " + response.status + ")");
         byte[] file = response.data.readAllBytes();
-        assertTrue(file.length > 100000, "muxed file only " + file.length + " bytes");
+        assertTrue(file.length > minBytes, "muxed file only " + file.length + " bytes");
         assertEquals("ftyp", new String(file, 4, 4, "US-ASCII"));
+        String text = new String(file, 0, Math.min(file.length, 200000), "ISO-8859-1");
+        int tkhd = text.indexOf("tkhd");
+        assertTrue(tkhd > 0, "no track header");
+        System.out.println(video + " q=" + height + ": " + file.length + " bytes");
     }
 
     private static int rangeStatus(String url, String range) throws IOException {
