@@ -112,7 +112,11 @@ class ChannelRoutesTest {
 
         NanoHTTPD.Response users = new GDataAccountEndpoint("users").handle(
                 new FakeSession(NanoHTTPD.Method.GET, "/feeds/api/users"), new String[0], Config.get(), Ctx.INSTANCE);
-        assertEquals("Users", parse(body(users)).getElementsByTagNameNS(ATOM, "title").item(0).getTextContent());
+        Document usersDoc = parse(body(users));
+        assertEquals("Users", usersDoc.getElementsByTagNameNS(ATOM, "title").item(0).getTextContent());
+        // managedByMe must report exactly one channel even signed out, or YouTube 5.x opens its +Page chooser
+        // with fewer than two entries and crashes ("Must have at least two profiles", issue #4).
+        assertEquals("1", usersDoc.getElementsByTagNameNS(OS, "totalResults").item(0).getTextContent());
 
         // Subscribing (POST) needs the account: refused like the proxy without its token.
         NanoHTTPD.Response post = new GDataAccountEndpoint("feed").handle(

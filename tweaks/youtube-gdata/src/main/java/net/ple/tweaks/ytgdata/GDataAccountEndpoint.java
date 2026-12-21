@@ -72,7 +72,9 @@ final class GDataAccountEndpoint implements Endpoint {
         }
         if (!YouTubeAuth.signedIn()) {
             // Signed out in the app (or in the proxy): the account's feeds are empty.
-            if ("users".equals(mode)) return atom(emptyFeed("Users", baseUrl));
+            // Never an empty Users feed: YouTube 5.x reads totalResults != 1 as "several +Page channels" and opens
+            // its channel chooser, which needs two entries and crashes the app on launch (issue #4).
+            if ("users".equals(mode)) return atom(managedChannels(baseUrl, config));
             if ("GET".equals(method)) return atom(emptyFeed("", baseUrl));
             return status(NanoHTTPD.Response.Status.UNAUTHORIZED, "Token invalid");
         }
@@ -190,12 +192,20 @@ final class GDataAccountEndpoint implements Endpoint {
     }
 
     /** /feeds/api/users?managedByMe=true: the channels the account can act as (just its own). */
-    private static String managedChannels(String baseUrl, Config config) throws Exception {
+    static String managedChannels(String baseUrl, Config config) {
+        // totalResults must stay 1 (see the signed-out branch above), so a failed profile lookup only drops the entry.
+        String entry;
+        try {
+            entry = profile(baseUrl, config, false);
+        } catch (Exception e) {
+            Log.i(TAG, "managedByMe profile: " + e);
+            entry = "";
+        }
         return feedStart("Users", baseUrl + "/feeds/api/users", "userProfile")
                 .append("<openSearch:totalResults>1</openSearch:totalResults>")
                 .append("<openSearch:startIndex>1</openSearch:startIndex>")
                 .append("<openSearch:itemsPerPage>1</openSearch:itemsPerPage>")
-                .append(profile(baseUrl, config, false))
+                .append(entry)
                 .append("</feed>").toString();
     }
 
