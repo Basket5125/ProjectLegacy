@@ -2334,7 +2334,13 @@ public final class Engine {
                         return tweakHost.serveRaw(host, in, out);
                     }
                 })
-                .log(log);
+                .log(log)
+                // A connection holds its thread while idle (keep-alive, up to the idle timeout) and
+                // for the whole of a streamed answer. Apps such as YouTube 14.x keep several TLS
+                // connections open at once, the media server streams video over others and a chat
+                // tweak may hold one for good: with the default eight, a new connection waited in
+                // the queue until the app gave up its TLS handshake (verified on the Galaxy S4).
+                .workers(64, 64);
         InetAddress loopback = InetAddress.getByName("127.0.0.1");
         b.tlsEndpoint(new InetSocketAddress(loopback, TLS_PORT));
         b.httpEndpoint(new InetSocketAddress(loopback, HTTP_PORT));
