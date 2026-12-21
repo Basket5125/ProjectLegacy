@@ -25,7 +25,17 @@ static int (*real_gettimeofday)(struct timeval *, struct timezone *);
 static int (*real_clock_gettime)(clockid_t, struct timespec *);
 static int (*real_ioctl)(int, int, ...);
 
-__attribute__((constructor)) static void pleclock_init(void) {
+static volatile int g_ready;
+static volatile int g_busy; /* guards re-entry: stdio inside init may itself call ioctl() */
+
+/* Resolves the real libc functions and reads the offset. Called from the constructor and, because the Android 4.1
+ * linker does not run DT_INIT_ARRAY of LD_PRELOAD libraries (issue #6), lazily from every wrapper too: without it the
+ * pointers stayed NULL, gettimeofday() failed and ioctl() broke binder, so the app died before showing anything. */
+static void pleclock_init(void) {
+    if (g_ready || g_busy) {
+        return;
+    }
+    g_busy = 1;
     void *libc = dlopen("libc.so", RTLD_NOW);
     if (libc != NULL) {
         real_gettimeofday = (int (*)(struct timeval *, struct timezone *)) dlsym(libc, "gettimeofday");
@@ -40,9 +50,15 @@ __attribute__((constructor)) static void pleclock_init(void) {
         }
         fclose(f);
     }
+    g_ready = 1;
+}
+
+__attribute__((constructor)) static void pleclock_ctor(void) {
+    pleclock_init();
 }
 
 int gettimeofday(struct timeval *tv, struct timezone *tz) {
+    pleclock_init();
     if (real_gettimeofday == NULL) {
         return -1;
     }
@@ -54,6 +70,7 @@ int gettimeofday(struct timeval *tv, struct timezone *tz) {
 }
 
 int clock_gettime(clockid_t id, struct timespec *ts) {
+    pleclock_init();
     if (real_clock_gettime == NULL) {
         return -1;
     }
@@ -167,6 +184,7 @@ int ioctl(int fd, int request, ...) {
     va_start(ap, request);
     void *arg = va_arg(ap, void *);
     va_end(ap);
+    pleclock_init();
     if (real_ioctl == NULL) {
         return -1;
     }

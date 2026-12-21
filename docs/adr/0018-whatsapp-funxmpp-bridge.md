@@ -132,3 +132,14 @@ installed WhatsappLegacy APK.
 History import is now authoritative. Within the time span the server returned for a chat, rows it does not know are
 removed, and known rows take the server's time. A chat whose `_id` order differs from its time order is rewritten
 in time order, because WhatsApp 2.11 shows rows by `_id`.
+
+## Update 2026-12-21: Android 4.0 minimum, shim initialises lazily
+
+- `wrap.<package>` and `WrapperInit` exist only from Android 4.0 (API 14). On 2.3 Zygote ignores the property, the
+  app keeps the real date and loops on its "clock wrong" screen (reported on a Galaxy Mini 2, 2.3.6, issue #6).
+  The tweak's range is now `minSdk 14, maxSdk 19`.
+- The Android 4.1 linker does not run `DT_INIT_ARRAY` of `LD_PRELOAD` libraries. The shim resolved libc in its
+  constructor only, so on 4.1 every pointer stayed NULL: `ioctl()` returned -1, binder failed and WhatsApp died
+  before its first frame (black screen, Galaxy S3 mini 4.1.2, issue #6). `pleclock.c` now initialises lazily from
+  every wrapper (constructor kept for 4.4). Verified on the x86 4.1.2 emulator with an x86 build of the same source:
+  `date` shows the offset and a wrapped app starts normally.
