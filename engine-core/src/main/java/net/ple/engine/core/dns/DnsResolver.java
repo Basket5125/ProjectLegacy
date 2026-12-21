@@ -59,6 +59,11 @@ public final class DnsResolver implements Dns {
     }
 
     private final List<DnsTransport> transports;
+    /** Index of the transport that answered last; lookups start there for {@link #PREFERRED_MILLIS}. */
+    private volatile int preferred;
+    private volatile long preferredAt;
+    /** After this, lookups start from the first (preferred, e.g. DoH) transport again: the network may have changed. */
+    static final long PREFERRED_MILLIS = 10 * 60 * 1000L;
     private final EngineLog log;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
@@ -115,13 +120,23 @@ public final class DnsResolver implements Dns {
         }
 
         List<String> failures = new ArrayList<String>();
-        for (DnsTransport t : transports) {
+        // Start with the transport that answered last: on networks that block some resolvers (e.g. public DoH),
+        // later lookups skip the timeouts of the blocked ones instead of paying them every time.
+        int first = now - preferredAt < PREFERRED_MILLIS ? preferred : 0;
+        int n = transports.size();
+        for (int step = 0; step < n; step++) {
+            int idx = (first + step) % n;
+            DnsTransport t = transports.get(idx);
             try {
                 Answer a = resolveWith(t, host);
                 if (a == null) {
                     failures.add(t.describe() + ": unusable answer");
                     continue;
                 }
+                if (idx != preferred || idx != first) {
+                    preferredAt = now;
+                }
+                preferred = idx;
                 long ttl = a.addresses.isEmpty() ? NEGATIVE_TTL_MILLIS : clampTtl(a.ttlMillis);
                 put(host, new Entry(a.addresses, now + ttl));
                 if (a.addresses.isEmpty()) {

@@ -79,6 +79,8 @@ public final class UpstreamStack {
         List<DnsTransport> transports = new ArrayList<DnsTransport>();
         transports.add(new DohTransport(DohTransport.cloudflare(), bootstrap));
         transports.add(new DohTransport(DohTransport.google(), bootstrap));
+        // The network's own resolvers: for networks that block public DNS (issue #7).
+        transports.add(new NetworkDnsTransport(context));
         transports.add(new UdpTransport(new InetSocketAddress("1.1.1.1", 53)));
         transports.add(new UdpTransport(new InetSocketAddress("8.8.8.8", 53)));
         DnsResolver dns = new DnsResolver(transports, false, log, DnsResolver.systemClock());

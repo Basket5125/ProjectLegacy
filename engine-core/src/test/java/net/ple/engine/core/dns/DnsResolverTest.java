@@ -166,6 +166,23 @@ class DnsResolverTest {
     }
 
     @Test
+    void remembersTheWorkingTransportForAWhile() throws Exception {
+        FakeTransport blocked = new FakeTransport("blocked", q -> {
+            throw new IOException("timeout");
+        });
+        FakeTransport network = new FakeTransport("network", aRecord("1.2.3.4", 60));
+        DnsResolver r = resolver(false, blocked, network);
+        r.lookup("a.com");
+        assertEquals(1, blocked.calls.get());
+        r.lookup("b.com");
+        assertEquals(1, blocked.calls.get(), "a blocked transport must not cost a timeout on every lookup");
+        assertEquals(2, network.calls.get());
+        now.addAndGet(DnsResolver.PREFERRED_MILLIS + 1);
+        r.lookup("c.com");
+        assertEquals(2, blocked.calls.get(), "after a while the first transport is tried again");
+    }
+
+    @Test
     void allTransportsFailing() {
         FakeTransport io = new FakeTransport("io", q -> {
             throw new IOException("down");

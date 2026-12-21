@@ -24,7 +24,10 @@ public final class VpnController {
     private static final int HTTP_PORT = 18080;
     private static final long START_TIMEOUT_MS = 15000;
 
-    private static volatile VpnConfig config = buildConfig(Collections.<String, String>emptyMap());
+    private static volatile Map<String, String> hosts = Collections.emptyMap();
+    /** The network's DNS servers, captured before the VPN replaces them (issue #7). */
+    private static volatile List<InetSocketAddress> networkDns = Collections.emptyList();
+    private static volatile VpnConfig config = buildConfig(hosts, networkDns);
 
     private VpnController() {
     }
@@ -48,6 +51,8 @@ public final class VpnController {
         if (isRunning()) {
             return;
         }
+        networkDns = net.ple.engine.net.DnsServers.get(context);
+        config = buildConfig(hosts, networkDns);
         if (!PleVpnService.startAndWait(context, START_TIMEOUT_MS)) {
             String why = PleVpnService.lastError();
             throw new IllegalStateException(why != null ? why : "VPN did not come up within 15 s");
@@ -59,8 +64,9 @@ public final class VpnController {
     }
 
     /** @param hosts host (or {@code *.suffix}) to its {@code 127.80.a.b} address, as allocated by the engine */
-    public static void sync(Map<String, String> hosts) {
-        config = buildConfig(hosts);
+    public static void sync(Map<String, String> updated) {
+        hosts = Collections.unmodifiableMap(new LinkedHashMap<String, String>(updated));
+        config = buildConfig(hosts, networkDns);
         PleVpnService s = PleVpnService.running();
         if (s != null) {
             s.update(config);
@@ -85,7 +91,7 @@ public final class VpnController {
         return "10.112." + p[2] + "." + p[3];
     }
 
-    static VpnConfig buildConfig(Map<String, String> hosts) {
+    static VpnConfig buildConfig(Map<String, String> hosts, List<InetSocketAddress> network) {
         Map<String, InetAddress> exact = new LinkedHashMap<String, InetAddress>();
         Map<String, InetAddress> wild = new LinkedHashMap<String, InetAddress>();
         try {
@@ -97,7 +103,9 @@ public final class VpnController {
                     exact.put(e.getKey(), a);
                 }
             }
-            List<InetSocketAddress> dns = new ArrayList<InetSocketAddress>();
+            // Non-intercepted queries go where they went without PLE (the network's resolvers) first, then to the
+            // public resolvers.
+            List<InetSocketAddress> dns = new ArrayList<InetSocketAddress>(network);
             dns.add(new InetSocketAddress(InetAddress.getByName("1.1.1.1"), 53));
             dns.add(new InetSocketAddress(InetAddress.getByName("8.8.8.8"), 53));
             InetAddress loopback = InetAddress.getByName("127.0.0.1");
