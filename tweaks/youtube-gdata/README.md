@@ -3,7 +3,12 @@
 Revives the old YouTube Android apps (roughly 2.x–5.x) that use the GData v2 API. The app is not modified: PLE
 intercepts the hosts it talks to and this tweak answers with Atom feeds built from today's YouTube (InnerTube),
 playing from YouTube's own streams (Invidious instances only as a fallback). The 2015-2019 apps (10.x-14.x,
-including the 14.38.53 interface) get the protobuf InnerTube API answered the same way. The endpoint code is a port of the viitube proxy
+including the 14.38.53 interface) get the protobuf InnerTube API answered the same way. The 2015 builds
+5.10-5.18 (tested: the unmodified 5.18.5) already use that API too, on `www.googleapis.com`: home, guide drawer,
+subscriptions, channels and watch pages come from the same answers, with a few 5.x-only fields (the account's
+identity id in `accounts_list`, `videoDetails` in the player answer) and device registration at
+`www.googleapis.com/deviceregistration/v1/devices`; 360p is muxed from YouTube's own streams when it has no single
+file. The endpoint code is a port of the viitube proxy
 (`~/Downloads/viitube-proxy`, MIT, same author); `NanoHTTPD`, `Log`, `Base64`, `HttpClient`, `Config` and
 `DiskCache` are small shims over the PLE SDK (router, engine upstream client, settings, logger).
 

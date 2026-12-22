@@ -215,6 +215,10 @@ public class YoutubeiEndpoint implements Endpoint {
         account.writeBool(8, true);                          // m: hasChannel
         account.writeBool(10, false);                        // n: isDisabled
         account.writeBytes(12, endpoint);                    // f: NavigationEndpoint
+        // 5.x (gji) takes the identity id from field 11, not from the endpoint. Left empty, its
+        // sign-in handler fails a checkArgument while moving the offline folder, and the app crashes
+        // on every start. The 10.x+ items are left as they were.
+        if (YoutubeiResponses.isClient5()) account.writeString(11, datasync);
         if (YoutubeiResponses.isClient143853()) {
             String channel = ownChannel(config);
             if (!channel.isEmpty()) {

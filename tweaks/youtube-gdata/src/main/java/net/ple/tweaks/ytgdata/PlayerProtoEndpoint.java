@@ -55,21 +55,42 @@ public class PlayerProtoEndpoint implements Endpoint {
         if (!InnertubeEndpoint.isValidVideoId(videoId)) {
             body = encodeUnplayable("Invalid video id");
         } else {
-            List<Format> formats = lookup(videoId, config);
-            body = formats.isEmpty() ? encodeUnplayable("This video is unavailable") : encodePlayable(formats);
-            Log.i("PlayerProto", videoId + ": " + formats.size() + " progressive format(s)");
+            JSONObject player = null;
+            try {
+                player = PlayerLookup.fetchPlaybackPlayer(videoId, config, "360p");
+            } catch (Exception e) {
+                Log.w("PlayerProto", "InnerTube lookup failed for " + videoId + ": " + e);
+            }
+            List<Format> formats = lookup(videoId, config, player);
+            Details details = Details.of(videoId, player);
+            body = formats.isEmpty() ? encodeUnplayable("This video is unavailable", details)
+                    : encodePlayable(formats, details);
+            Log.i("PlayerProto", videoId + ": " + formats.size() + " format(s)");
         }
         return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.OK, "application/x-protobuf",
                 new ByteArrayInputStream(body), body.length);
     }
 
     /** Progressive MP4 from InnerTube (itag 18, and 22 when YouTube still has it), else Invidious's file. */
-    static List<Format> lookup(String videoId, Config config) {
-        List<Format> out = new ArrayList<Format>();
-        try {
-            out = playable(fromPlayer(PlayerLookup.fetchPlaybackPlayer(videoId, config, "360p")), "app");
-        } catch (Exception e) {
-            Log.w("PlayerProto", "InnerTube lookup failed for " + videoId + ": " + e);
+    static List<Format> lookup(String videoId, Config config, JSONObject player) {
+        List<Format> out = playable(fromPlayer(player), "app");
+        if (out.isEmpty()) {
+            // YouTube often has no single 360p file any more (Dec 2026): the tweak then muxes 360p out of
+            // YouTube's own video and audio streams, as it does for the 10.x-14.x apps.
+            try {
+                InvidiousLookup.Streams streams = InvidiousLookup.streams(videoId, config);
+                InvidiousLookup.Pair pair = streams != null && InvidiousLookup.YOUTUBE.equals(streams.instance)
+                        ? streams.pair(360) : null;
+                if (pair != null) {
+                    int[] size = InvidiousLookup.dimensions(pair.video);
+                    out.add(new Format(18, "http://" + YouTubeGDataTweak.GDATA + "/video/" + videoId + "?q=360",
+                            "video/mp4; codecs=\"avc1.42001E, mp4a.40.2\"",
+                            size == null ? 640 : size[0], size == null ? 360 : size[1], 0));
+                    VideoRedirectEndpoint.warm(videoId, config, 360, false);
+                }
+            } catch (Exception e) {
+                Log.w("PlayerProto", "Muxed 360p unavailable for " + videoId + ": " + e);
+            }
         }
         if (out.isEmpty()) {
             // The WEB client, signed with the user's session when there is one.
@@ -127,6 +148,64 @@ public class PlayerProtoEndpoint implements Endpoint {
             Format format = new Format(itag, url, mime, f.optInt("width", height * 16 / 9), height, length);
             if (itag == 18) out.add(0, format); else out.add(format);
         }
+        return out;
+    }
+
+    /**
+     * videoDetails (field 11), which 5.18 reads and 5.1.10 skips: 1 videoId, 15 title, 16 lengthSeconds,
+     * 19 channelId, 21 shortDescription, 32 viewCount, 33 author (the numbers of today's VideoDetails).
+     * Without a videoId 5.18 fails a checkArgument and crashes as soon as a video is opened.
+     */
+    static final class Details {
+        String videoId = "";
+        String title = "";
+        long lengthSeconds;
+        String channelId = "";
+        String description = "";
+        String viewCount = "";
+        String author = "";
+
+        static Details of(String videoId, JSONObject player) {
+            Details d = new Details();
+            d.videoId = videoId;
+            JSONObject v = player == null ? null : player.optJSONObject("videoDetails");
+            if (v != null) {
+                d.title = v.optString("title", "");
+                d.lengthSeconds = v.optLong("lengthSeconds", 0);
+                d.channelId = v.optString("channelId", "");
+                d.description = v.optString("shortDescription", "");
+                d.viewCount = v.optString("viewCount", "");
+                d.author = v.optString("author", "");
+            }
+            return d;
+        }
+
+        Proto encode() {
+            Proto p = new Proto().string(1, videoId);
+            if (!title.isEmpty()) p.string(15, title);
+            if (lengthSeconds > 0) p.varint(16, lengthSeconds);
+            if (!channelId.isEmpty()) p.string(19, channelId);
+            if (!description.isEmpty()) p.string(21, description);
+            if (!viewCount.isEmpty()) p.string(32, viewCount);
+            if (!author.isEmpty()) p.string(33, author);
+            return p;
+        }
+    }
+
+    static byte[] encodePlayable(List<Format> formats, Details details) {
+        byte[] base = encodePlayable(formats);
+        return details == null ? base : concat(base, new Proto().message(11, details.encode()).bytes());
+    }
+
+    static byte[] encodeUnplayable(String reason, Details details) {
+        byte[] base = encodeUnplayable(reason);
+        return details == null ? base : concat(base, new Proto().message(11, details.encode()).bytes());
+    }
+
+    private static byte[] concat(byte[] a, byte[] b) {
+        byte[] out = new byte[a.length + b.length];
+        System.arraycopy(a, 0, out, 0, a.length);
+        System.arraycopy(b, 0, out, a.length, b.length);
         return out;
     }
 

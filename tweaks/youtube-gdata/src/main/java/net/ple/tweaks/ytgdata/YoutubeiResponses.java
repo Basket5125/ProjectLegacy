@@ -106,6 +106,12 @@ final class YoutubeiResponses {
         return major != null && major >= 13;
     }
 
+    /** The 2015 apps numbered 5.x (5.10-5.18) that already talk InnerTube. */
+    static boolean isClient5() {
+        Integer major = CLIENT_VERSION.get();
+        return major != null && major == 5;
+    }
+
     /** The share intent endpoint (106983893) came with 11.x; 10.x leaves such an item dead. */
     private static boolean shareIntentKnown() {
         Integer major = CLIENT_VERSION.get();

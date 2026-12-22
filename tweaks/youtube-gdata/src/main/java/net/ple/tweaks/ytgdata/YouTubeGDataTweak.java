@@ -124,6 +124,8 @@ public final class YouTubeGDataTweak extends AbstractTweak {
             {"/youtubei/v1/navigation/resolve_url", new YoutubeiEndpoint("resolve_url")},
             {"/youtubei/v1/config", new YoutubeiEndpoint("config")},
             {"/youtubei/v1/account/accounts_list", new YoutubeiEndpoint("accounts_list")},
+            // 5.10-5.18 register the device here, not on youtubei.googleapis.com.
+            {"/deviceregistration/v1/devices", new YoutubeiEndpoint("deviceregistration")},
             {"/youtubei/v1/*", new YoutubeiEndpoint("unknown")},
             {"/youtubei/v1/*/*", new YoutubeiEndpoint("unknown")},
             // 10.x reads comments from the Google+ API.

@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.youtube-gdata",
   "name": "YouTube (GData) Revival",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "author": {
     "name": "PLE"
   },
@@ -68,6 +68,7 @@
       ],
       "paths": [
         "/youtubei/v1/",
+        "/deviceregistration/v1/",
         "/youtube/v3/",
         "/plus/v1whitelisted/streams/",
         "/plus/v1whitelisted/activities/"
