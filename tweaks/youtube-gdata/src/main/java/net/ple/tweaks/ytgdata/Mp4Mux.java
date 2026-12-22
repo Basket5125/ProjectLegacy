@@ -1174,6 +1174,106 @@ final class Mp4Mux {
     // --- MP4 box helpers -------------------------------------------------------------------
 
     /** Returns {offset, size} of the first box of a type among the boxes in [start, end). */
+    /**
+     * A quick check that a plan will show a picture and not only play its sound, which is what a
+     * broken mux looks like on the phone: the classic layout (the fragmented one gives a black
+     * picture on these players), a video track with an H.264 sample entry and its avcC, an audio
+     * track, sample tables whose first chunk is where the plan writes it, both tracks running to
+     * about the same end, and the first video bytes in the source being an H.264 NAL unit. Costs
+     * a walk over the header and one 16-byte range request.
+     */
+    static void verify(Plan plan) throws IOException {
+        if (!plan.classic) throw new IOException("fragmented MP4: old players show no picture");
+        byte[] init = plan.init;
+        int[] moov = findBox(init, 0, init.length, "moov");
+        if (moov == null) throw new IOException("no moov");
+        Piece firstVideo = null;
+        Piece firstAudio = null;
+        double videoEnd = 0;
+        double audioEnd = 0;
+        long end = 0;
+        for (Piece piece : plan.pieces) {
+            if (piece.track == 1) {
+                if (firstVideo == null || piece.outputOffset < firstVideo.outputOffset) firstVideo = piece;
+                videoEnd = Math.max(videoEnd, piece.start);
+            } else {
+                if (firstAudio == null || piece.outputOffset < firstAudio.outputOffset) firstAudio = piece;
+                audioEnd = Math.max(audioEnd, piece.start);
+            }
+            end = Math.max(end, piece.outputOffset + piece.size);
+        }
+        if (firstVideo == null) throw new IOException("no video samples");
+        if (firstAudio == null) throw new IOException("no audio samples");
+        if (end != plan.length) throw new IOException("chunks end at " + end + ", file at " + plan.length);
+        // The last chunk of each track starts within a chunk's length of the other's.
+        double slack = Math.max(15, plan.durationSeconds * 0.05);
+        if (Math.abs(videoEnd - audioEnd) > slack) {
+            throw new IOException(String.format(java.util.Locale.US,
+                    "video runs to %.0f s, audio to %.0f s", videoEnd, audioEnd));
+        }
+        boolean video = false;
+        boolean audio = false;
+        int p = moov[0] + 8;
+        int moovEnd = moov[0] + moov[1];
+        while (p + 8 <= moovEnd) {
+            int[] trak = findBox(init, p, moovEnd, "trak");
+            if (trak == null) break;
+            p = trak[0] + trak[1];
+            int[] mdia = child(init, trak, "mdia");
+            int[] hdlr = child(init, mdia, "hdlr");
+            int[] stbl = child(init, child(init, mdia, "minf"), "stbl");
+            if (hdlr == null || stbl == null) throw new IOException("track without hdlr or stbl");
+            String handler = type(init, hdlr[0] + 16);
+            int[] stsd = child(init, stbl, "stsd");
+            int[] stsz = child(init, stbl, "stsz");
+            int[] stco = child(init, stbl, "stco");
+            int[] co64 = child(init, stbl, "co64");
+            if (stsd == null || stsz == null || (stco == null && co64 == null)) {
+                throw new IOException(handler + " track without sample tables");
+            }
+            if (u32(init, stsz[0] + 16) == 0) throw new IOException(handler + " track has no samples");
+            long firstChunk = stco != null ? u32(init, stco[0] + 16) : u64(init, co64[0] + 16);
+            String entry = type(init, stsd[0] + 20);
+            if ("vide".equals(handler)) {
+                if (!"avc1".equals(entry) && !"avc3".equals(entry)) {
+                    throw new IOException("video sample entry " + entry + ", not H.264");
+                }
+                int entryStart = stsd[0] + 16;
+                int entryEnd = entryStart + (int) u32(init, entryStart);
+                if (entryEnd > stsd[0] + stsd[1] || findBox(init, entryStart + 86, entryEnd, "avcC") == null) {
+                    throw new IOException("H.264 sample entry without avcC");
+                }
+                if (firstChunk != firstVideo.outputOffset) {
+                    throw new IOException("video chunk table points at " + firstChunk + ", data is at "
+                            + firstVideo.outputOffset);
+                }
+                video = true;
+            } else if ("soun".equals(handler)) {
+                if (firstChunk != firstAudio.outputOffset) {
+                    throw new IOException("audio chunk table points at " + firstChunk + ", data is at "
+                            + firstAudio.outputOffset);
+                }
+                audio = true;
+            }
+        }
+        if (!video || !audio) throw new IOException("missing " + (video ? "audio" : "video") + " track");
+        // The first video bytes: a 4-byte NAL length within the chunk, then an H.264 NAL header
+        // (forbidden bit clear, a type a stream starts with). Anything else is not a picture.
+        byte[] head = read(firstVideo.url, firstVideo.offset, firstVideo.offset + 15);
+        if (head.length < 5) throw new IOException("first video chunk unreadable");
+        long nalLength = u32(head, 0);
+        int nalType = head[4] & 0x1f;
+        if (nalLength == 0 || nalLength > firstVideo.size - 4 || (head[4] & 0x80) != 0
+                || nalType == 0 || nalType > 12) {
+            throw new IOException("first video chunk is not H.264 (NAL length " + nalLength + ", type " + nalType
+                    + ")");
+        }
+    }
+
+    private static int[] child(byte[] data, int[] parent, String type) {
+        return parent == null ? null : findBox(data, parent[0] + 8, parent[0] + parent[1], type);
+    }
+
     private static int[] findBox(byte[] data, int start, int end, String wanted) {
         int p = start;
         while (p + 8 <= end) {

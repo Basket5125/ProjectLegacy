@@ -27,9 +27,21 @@ public class VideoRedirectEndpoint implements Endpoint {
      * phone while playing (see {@link Mp4Mux}). Players request the file several times with
      * Range headers, so the layout is kept per video.
      */
+    /** Plans that failed {@link Mp4Mux#verify}: the player's next range requests go straight to the fallback. */
+    private static final java.util.Map<String, Long> BAD_PLANS =
+            new java.util.LinkedHashMap<String, Long>(8, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, Long> eldest) {
+                    return size() > 32;
+                }
+            };
+
     static void clearMemory() {
         synchronized (PLANS) {
             PLANS.clear();
+        }
+        synchronized (BAD_PLANS) {
+            BAD_PLANS.clear();
         }
     }
 
@@ -129,6 +141,12 @@ public class VideoRedirectEndpoint implements Endpoint {
             plan = null;
         }
         if (plan != null && System.currentTimeMillis() - plan.createdAt <= PLAN_MAX_AGE_MS) return plan;
+        synchronized (BAD_PLANS) {
+            Long failed = BAD_PLANS.get(planKey);
+            if (failed != null && System.currentTimeMillis() - failed < PLAN_MAX_AGE_MS) {
+                throw new java.io.IOException("mux check failed earlier for this video");
+            }
+        }
         Object created = new Object();
         Object existing = PLAN_LOCKS.putIfAbsent(planKey, created);
         Object lock = existing != null ? existing : created;
@@ -182,8 +200,28 @@ public class VideoRedirectEndpoint implements Endpoint {
                     }
                 }
                 boolean fromDisk = plan != null;
+                if (plan != null) {
+                    try {
+                        Mp4Mux.verify(plan);
+                    } catch (java.io.IOException e) {
+                        Log.w("Mp4Mux", videoId + ": stored plan rejected, building it again: " + e.getMessage());
+                        plan = null;
+                        fromDisk = false;
+                    }
+                }
                 if (plan == null) {
                     plan = Mp4Mux.prepareBest(formats[0], formats[1], urls[0], urls[1], newPlayer);
+                    try {
+                        Mp4Mux.verify(plan);
+                    } catch (java.io.IOException e) {
+                        // Sound over a black picture is worse than 360p: the caller falls back.
+                        synchronized (BAD_PLANS) {
+                            BAD_PLANS.put(planKey, System.currentTimeMillis());
+                        }
+                        Log.w("Mp4Mux", videoId + ": muxed " + maxHeight + "p failed its check, not served: "
+                                + e.getMessage());
+                        throw new java.io.IOException("mux check failed: " + e.getMessage());
+                    }
                     try {
                         DiskCache.put(PLAN_AREA, diskKey, Mp4Mux.writePlan(plan), PLAN_DISK_BYTES);
                     } catch (java.io.IOException e) {

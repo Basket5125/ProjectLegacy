@@ -126,6 +126,15 @@ reading them and into Dalvik's garbage collector, which stops every thread while
 On the Galaxy S4 a channel page went from about 10 s to under 4 s; garbage-collection pauses dropped from about
 200 ms to about 50 ms.
 
+## Muxed playback check
+
+Every muxed MP4 (720p and other DASH pairs) is checked before it is served, with no decoding: classic layout (the
+fragmented one shows a black picture on the players these apps use), an H.264 video track with its `avcC` and an
+audio track, sample tables pointing at where the data really is, both tracks ending at about the same time, and the
+first video bytes in the source being an H.264 NAL unit (one 16-byte range request). A plan that fails is not served:
+the video plays as 360p with sound instead of sound over a black picture, and the same video is not muxed again for
+an hour.
+
 ## Limits
 
 - Signing in, subscriptions, ratings and favourites are not supported (account endpoints answer "not supported" or
