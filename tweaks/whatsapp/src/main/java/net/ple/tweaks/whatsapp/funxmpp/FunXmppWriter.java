@@ -114,7 +114,14 @@ public final class FunXmppWriter {
     private void writeAttributes(ByteArrayOutputStream o, Map<String, String> attrs) throws IOException {
         for (Map.Entry<String, String> e : attrs.entrySet()) {
             writeToken(o, e.getKey());
-            writeToken(o, bmpOnly(e.getValue()));
+            // An id always goes as a plain string: 2.11 matches a result to its request only when the id is not
+            // a dictionary token, and "5" and "6" are tokens. Results with those ids were dropped, so the ping
+            // watchdog cut the connection every 32 s and photo uploads never got their answer.
+            if ("id".equals(e.getKey()) && e.getValue() != null) {
+                writeBytes(o, utf8(e.getValue()));
+            } else {
+                writeToken(o, bmpOnly(e.getValue()));
+            }
         }
     }
 

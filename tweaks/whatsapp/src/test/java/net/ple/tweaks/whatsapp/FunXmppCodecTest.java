@@ -57,6 +57,21 @@ class FunXmppCodecTest {
     }
 
     @Test
+    void idIsNeverATokenEvenWhenTheDictionaryHasIt() throws Exception {
+        // "5" and "6" are dictionary words; 2.11 drops a result whose id comes as a token.
+        for (String id : new String[] {"5", "6"}) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            new FunXmppWriter(bos).writeNode(Node.of("iq").setAttr("id", id));
+            byte[] b = bos.toByteArray();
+            // header (3) + list start (2) + "iq" token (1) + "id" token (1), then the value.
+            assertEquals(0xFC, b[7] & 0xFF);
+            assertEquals(1, b[8]);
+            assertEquals(id.charAt(0), b[9]);
+            assertEquals(id, roundTrip(Node.of("iq").setAttr("id", id)).attr("id"));
+        }
+    }
+
+    @Test
     void jidAttributeRoundTrips() throws Exception {
         Node n = Node.of("presence").setAttr("from", "4915112345678@s.whatsapp.net");
         Node back = roundTrip(n);

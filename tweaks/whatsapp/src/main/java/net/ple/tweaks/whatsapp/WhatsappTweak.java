@@ -40,6 +40,12 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     private static final int HISTORY_PHOTOS = 60;
     private static final long SYNC_CHECK_MS = 60 * 1000L;
     private static final long SYNC_MIN_INTERVAL_MS = 10 * 60 * 1000L;
+    /**
+     * A history import stops the old app, so it waits until the app has been in the background this long. The
+     * camera and gallery the app opens for a photo are other apps on screen, and 2.11 reports "unavailable" while
+     * they are; the grace keeps the import from closing WhatsApp under the user then.
+     */
+    private static final long IN_USE_GRACE_MS = 3 * 60 * 1000L;
     private static final String START_SERVICE =
             "am startservice -n " + OldAppSetup.PACKAGE + "/.messaging.MessageService";
 
@@ -66,6 +72,10 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     /** Something the old app cannot receive live (sent from the main phone) is waiting for a history import. */
     private volatile boolean historyDirty;
     private volatile long lastImport;
+    /** The old app said it is in the foreground ("available") and has not said otherwise since. */
+    private volatile boolean appActive;
+    /** When the old app last left the foreground (ms), or 0. */
+    private volatile long appLeftAt;
     private Thread syncer;
     /** Texts sent from the old app whose delivery ticks are still to come. */
     private final List<Outgoing> outgoing = new ArrayList<Outgoing>();
@@ -242,7 +252,12 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
                         context().log().info("whatsapp: linked to the main phone");
                         linked = true;
                         // Once per enable: refreshes the old app's history (idempotent, see HistoryImport).
-                        importHistory(e, true);
+                        // Later, by the sync thread, if WhatsApp 2.11 is in use right now.
+                        if (oldAppInUse()) {
+                            markHistoryDirty();
+                        } else {
+                            importHistory(e, true);
+                        }
                     } else if (!paired) {
                         linked = false;
                         long now = System.currentTimeMillis();
@@ -376,12 +391,20 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             }
             EngineHelper e = engine;
             if (!enabled || e == null || !e.isReady()
-                    || System.currentTimeMillis() - lastImport < SYNC_MIN_INTERVAL_MS || oldAppInForeground()) {
+                    || System.currentTimeMillis() - lastImport < SYNC_MIN_INTERVAL_MS || oldAppInUse()) {
                 continue;
             }
             historyDirty = false;
             importHistory(e, false);
         }
+    }
+
+    /** True while WhatsApp 2.11 is on screen or left it less than {@link #IN_USE_GRACE_MS} ago. */
+    private boolean oldAppInUse() {
+        if (appActive || System.currentTimeMillis() - appLeftAt < IN_USE_GRACE_MS) {
+            return true;
+        }
+        return oldAppInForeground();
     }
 
     private boolean oldAppInForeground() {
@@ -915,6 +938,10 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     @Override
     public void presence(boolean available) {
         context().log().info("whatsapp: old app " + (available ? "in the foreground (online)" : "in the background"));
+        if (appActive && !available) {
+            appLeftAt = System.currentTimeMillis();
+        }
+        appActive = available;
         activity(available);
     }
 
@@ -1188,6 +1215,11 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         if (session == s) {
             session = null;
             activity(false);
+            if (appActive) {
+                // A dead stream says nothing more about the screen; the grace still covers a quick reconnect.
+                appActive = false;
+                appLeftAt = System.currentTimeMillis();
+            }
             // The app may have dropped the stream before storing what was just written (no notification, and
             // the message only shows up at the next history import). The old app ignores a repeated message id.
             boolean requeued = false;
@@ -1451,6 +1483,13 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             java.util.Map<String, String> names;
             synchronized (lidNames) {
                 names = new java.util.HashMap<String, String>(lidNames);
+            }
+            if (oldAppInUse()) {
+                // The user opened WhatsApp 2.11 while the history was being fetched: do not close it now.
+                ctx.log().info("whatsapp: history import postponed, WhatsApp is in use");
+                lastImport = 0;
+                markHistoryDirty();
+                return;
             }
             RootAccess root = ctx.root(FEATURE_REGISTRATION);
             int n = HistoryImport.run(root, ctx.dataDir(), all, subjects, groupInfo, names, lidJidsToPhones(),
