@@ -37,6 +37,8 @@ public final class Main {
         register(new KeygenCommand());
         register(new RepoCommand());
         register(new InstallCommand());
+        register(new ListCommand());
+        register(new LogsCommand());
     }
 
     private void register(Command c) {
@@ -44,10 +46,18 @@ public final class Main {
     }
 
     public static void main(String[] args) {
+        Integer updated = SelfUpdate.checkAtStart(args, System.err);
+        if (updated != null) {
+            System.exit(updated);
+        }
         System.exit(new Main(System.out, System.err).run(args));
     }
 
     int run(String[] args) {
+        if (args.length == 1 && (args[0].equals("--version") || args[0].equals("version"))) {
+            out.println("ple " + SelfUpdate.version());
+            return OK;
+        }
         if (args.length == 0 || args[0].equals("-h") || args[0].equals("--help") || args[0].equals("help")) {
             usage(args.length == 0 ? err : out);
             return args.length == 0 ? USAGE : OK;
@@ -76,7 +86,7 @@ public final class Main {
     }
 
     private void usage(PrintStream s) {
-        s.println("usage: ple <command> [options]");
+        s.println("ple " + SelfUpdate.version() + " - usage: ple <command> [options]");
         s.println();
         for (Command c : commands.values()) {
             s.printf("  %-8s %s%n", c.name(), c.summary());

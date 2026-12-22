@@ -12,6 +12,14 @@ export PATH="$PWD/tools/ple-cli/build/install/ple/bin:$PATH"
 export ANDROID_HOME="$HOME/Library/Android/sdk"     # or --android-home with ple build
 ```
 
+### Updates
+
+`ple` ships with every PLE release as `ple-cli-<version>.zip`. Started in a terminal, it checks GitHub for a newer
+release first ("Checking for updates..."); when there is one it asks `Download and install it now? [y/n]`, and on `y`
+downloads the zip, checks it against the release's `SHA256SUMS.txt`, replaces its own `bin/` and `lib/` and runs your
+command again with the new version. Scripts and pipes are never asked; `PLE_NO_UPDATE_CHECK=1` turns the check off.
+On Windows it only prints the download link.
+
 ## From zero to a signed package
 
 ```sh
@@ -42,6 +50,9 @@ ple install my-tweak --key ~/.ple/keys/my-key.key           # build, pack and in
 | `ple repo index <packages-dir> --key <secret.key> [--name <name>] [--description <text>] [--url-prefix <prefix/>] [--trust <key.pub>]...` | verifies every `.ple` in the directory (with `--trust`: requires a trusted signature) and writes a signed `index.json` + `index.json.sig` (and `icons/`) into the directory's parent, the repository base (spec §7) |
 | `ple repo verify <repo-dir\|base-url> --trust <key.pub>...` | checks the index signature, the index, and every package (size, SHA-256, full verification, index-mismatch); works on a local directory or over HTTP(S) |
 | `ple install <file.ple\|dir> [--serial <serial>] [--key <key.key>] [--android-home <sdk>] [--ui]` | like `adb install`: builds and packs a project directory first, pushes the package over adb and installs it through the PLE manager without the on-device wizard. The same checks apply as on the device (signature policy, compatibility); a tweak that intercepts all TLS traffic is refused and must be confirmed on the device (`--ui` opens the installer). Only the adb shell and root may use this path (Android 4.1+; older devices get the installer) |
+| `ple list [--serial <serial>]` | the tweaks installed on the device: name, id, version, state and the apps they change. Asks the PLE manager over adb (0.1.5+); with an older manager it reads the engine's state as root |
+| `ple logs [tweak-id] [--level verbose\|debug\|info\|warn\|error] [--serial <serial>] [--dump] [--no-color]` | the PLE log live from `adb logcat`, one aligned, coloured line per entry (time, level, tweak, message). A tweak id, or part of one (`ple logs youtube`), shows only that tweak; `--level warn` shows warnings and errors only; `--dump` prints what is buffered and exits |
+| `ple --version` | the version of `ple` |
 | `ple keygen <path/name> [--comment <text>]` | Ed25519 key pair: `<name>.key` (0600) and `<name>.pub`; does not overwrite existing files |
 
 `--strict` treats manifest warnings (e.g. `unknown-field`) as errors.

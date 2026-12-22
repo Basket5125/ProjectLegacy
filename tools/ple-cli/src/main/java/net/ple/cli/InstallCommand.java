@@ -120,7 +120,7 @@ final class InstallCommand implements Command {
     }
 
     /** {@code adb} from the SDK if one is configured, else from PATH. */
-    private static String adb(String explicitHome) {
+    static String adb(String explicitHome) {
         String home = explicitHome != null ? explicitHome : System.getenv("ANDROID_HOME");
         if (home == null) {
             home = System.getenv("ANDROID_SDK_ROOT");
@@ -139,13 +139,13 @@ final class InstallCommand implements Command {
         return i < 0 ? row.trim() : row.substring(i + "message=".length()).trim();
     }
 
-    private static List<String> cat(List<String> base, String... more) {
+    static List<String> cat(List<String> base, String... more) {
         List<String> l = new ArrayList<>(base);
         l.addAll(Arrays.asList(more));
         return l;
     }
 
-    private static String exec(List<String> cmd, PrintStream out, PrintStream err, boolean mustSucceed)
+    static String exec(List<String> cmd, PrintStream out, PrintStream err, boolean mustSucceed)
             throws CliException {
         try {
             Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();

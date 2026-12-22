@@ -20,7 +20,8 @@ import net.ple.engine.client.Model;
 
 /**
  * {@code ple install} from a computer, like {@code adb install}: the CLI pushes a package and runs
- * {@code adb shell content query --uri content://net.ple.manager.shell/install?path=...}.
+ * {@code adb shell content query --uri content://net.ple.manager.shell/install?path=...}. {@code ple list} queries
+ * {@code /list} the same way.
  *
  * <p>Only the adb shell (uid 2000) and root may call it; any app gets a SecurityException. The package goes through
  * the same checks as the on-device installer (signature policy, compatibility); a tweak that intercepts all TLS
@@ -42,6 +43,14 @@ public final class ShellInstallProvider extends ContentProvider {
         if (uid != SHELL_UID && uid != 0 && uid != Process.myUid()) {
             throw new SecurityException("only the adb shell may install tweaks this way");
         }
+        if ("/list".equals(uri.getPath())) {
+            long token = Binder.clearCallingIdentity();
+            try {
+                return list();
+            } finally {
+                Binder.restoreCallingIdentity(token);
+            }
+        }
         MatrixCursor out = new MatrixCursor(new String[] {"status", "message"});
         if (!"/install".equals(uri.getPath())) {
             out.addRow(new Object[] {"error", "unknown command " + uri.getPath()});
@@ -60,6 +69,56 @@ public final class ShellInstallProvider extends ContentProvider {
             Binder.restoreCallingIdentity(token);
         }
         return out;
+    }
+
+    /** {@code ple list}: one row per installed tweak, or a single status=error row. */
+    private Cursor list() {
+        EngineClient engine = Clients.engine(getContext());
+        final Object[] result = new Object[2];
+        try {
+            final CountDownLatch done = new CountDownLatch(1);
+            engine.listTweaks(ShellInstallProvider.<java.util.List<Model.TweakInfo>>collect(result, done));
+            if (!done.await(TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                result[1] = "the PLE engine did not answer";
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            result[1] = "interrupted";
+        } finally {
+            try {
+                engine.getClass().getMethod("close").invoke(engine);
+            } catch (Exception ignored) {
+                // Not every client holds a connection.
+            }
+        }
+        if (result[1] != null) {
+            MatrixCursor error = new MatrixCursor(new String[] {"status", "message"});
+            error.addRow(new Object[] {"error", result[1]});
+            return error;
+        }
+        MatrixCursor out = new MatrixCursor(new String[] {"status", "id", "name", "version", "state", "targets",
+            "error"});
+        @SuppressWarnings("unchecked")
+        java.util.List<Model.TweakInfo> tweaks = (java.util.List<Model.TweakInfo>) result[0];
+        if (tweaks != null) {
+            for (Model.TweakInfo t : tweaks) {
+                StringBuilder targets = new StringBuilder();
+                for (Model.Target target : t.targets) {
+                    if (targets.length() > 0) {
+                        targets.append(' ');
+                    }
+                    targets.append(target.packageName);
+                }
+                out.addRow(new Object[] {"ok", t.id, clean(t.name), t.version, t.state, targets.toString(),
+                    clean(t.error)});
+            }
+        }
+        return out;
+    }
+
+    /** {@code content query} prints rows as {@code key=value, key=value}: keep values on one line. */
+    private static String clean(String s) {
+        return s == null ? "" : s.replace('\n', ' ').replace(", ", "; ");
     }
 
     private String[] install(File source) {
