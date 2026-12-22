@@ -167,6 +167,7 @@ public final class Engine {
                     return;
                 }
                 recordFailure(tweakId, kind);
+                reportError(tweakId, error);
             }
         });
         // The capability list is built in ensureRestored(): CaTrustCapability keeps its bookkeeping in the state.
@@ -936,8 +937,46 @@ public final class Engine {
             @Override
             public void run() {
                 checkUpdatesIfDue(UpdateCheckReceiver.DUE_AFTER_MS);
+                flushErrorReports();
             }
         }, 3, 60, java.util.concurrent.TimeUnit.MINUTES);
+        timer.schedule(new Runnable() {
+            @Override
+            public void run() {
+                flushErrorReports(); // crashes queued before the last restart
+            }
+        }, 1, java.util.concurrent.TimeUnit.MINUTES);
+    }
+
+    /** Queues an anonymous error report (if the user did not turn them off) and sends the queue. */
+    private void reportError(String tweakId, Throwable error) {
+        try {
+            if (!net.ple.engine.crash.ErrorReports.enabled(context)) {
+                return;
+            }
+            Manifest m = tweaks.manifest(tweakId);
+            String target = m != null && !m.targets().isEmpty() ? m.targets().get(0).packageName() : null;
+            StringBuilder recent = new StringBuilder();
+            List<EngineLogImpl.Entry> entries = log.snapshot();
+            for (int i = Math.max(0, entries.size() - 200); i < entries.size(); i++) {
+                recent.append(entries.get(i)).append('\n');
+            }
+            net.ple.engine.crash.ErrorReports.tweakError(context, tweakId,
+                    m != null ? String.valueOf(m.version()) : null, target, error, recent.toString());
+            flushErrorReports();
+        } catch (Throwable ignored) {
+            // Reporting must never break the engine.
+        }
+    }
+
+    private void flushErrorReports() {
+        try {
+            if (net.ple.engine.crash.ErrorReports.enabled(context)) {
+                net.ple.engine.crash.ErrorReports.flush(context, upstream.client());
+            }
+        } catch (Throwable ignored) {
+            // retried at the next flush
+        }
     }
 
     private final Object updateCheckLock = new Object();
@@ -1854,6 +1893,7 @@ public final class Engine {
                 start(m);
             } catch (Exception e) {
                 log.error(r.id, "cannot reload; disabling", e);
+                reportError(r.id, e);
                 r.enabled = false;
             } finally {
                 restoring = false;

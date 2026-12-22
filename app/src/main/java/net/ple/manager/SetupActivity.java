@@ -204,6 +204,7 @@ public final class SetupActivity extends BaseActivity {
         content.addView(Ui.header(this, getString(R.string.setup_welcome_title)));
         content.addView(Ui.text(this, getString(R.string.setup_welcome_text)));
         content.addView(Ui.secondary(this, getString(R.string.setup_welcome_hint)));
+        content.addView(SettingsActivity.reportsRow(this));
     }
 
     private void detect() {

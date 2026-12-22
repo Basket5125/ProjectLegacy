@@ -31,8 +31,8 @@ import net.ple.root.CommandResult;
 import net.ple.root.RootShell;
 
 /**
- * Crash detection and bug-report ZIPs. Nothing is sent anywhere: the user gets a notification and decides whether
- * to share the file.
+ * Crash detection and bug-report ZIPs. The ZIPs are not sent anywhere: the user gets a notification and decides
+ * whether to share the file. Anonymous error reports are separate: see {@link ErrorReports}.
  *
  * <ul>
  *   <li>Java crashes of any PLE process are written to {@code files/crash/java-*.txt} by {@link #installJavaHandler}.
@@ -90,6 +90,7 @@ public final class CrashReports {
                     pw.flush();
                     File dir = dir(app);
                     writeFile(new File(dir, "java-" + System.currentTimeMillis() + ".txt"), sw.toString());
+                    ErrorReports.crash(app, processName(), thread, error);
                 } catch (Throwable ignored) {
                     // Never let the crash recorder hide the original crash.
                 }
@@ -476,6 +477,10 @@ public final class CrashReports {
                 }
             }
         }
+    }
+
+    static void writeFileQuietly(File f, String text) {
+        writeFile(f, text);
     }
 
     private static void writeFile(File f, String text) {

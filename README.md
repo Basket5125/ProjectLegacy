@@ -64,6 +64,12 @@ your phone, and its key never leaves it. PLE intercepts only the hosts of enable
 traffic of the app it revives, so install tweaks only from repositories you trust.
 More: [Safety](docs/wiki/using-ple/safety.md).
 
+**Error reports.** When a tweak or PLE fails, PLE sends an anonymous report: the error and its stack, recent PLE
+log lines with e-mails, phone numbers and tokens removed, the phone model, the Android version, the PLE, tweak and
+app versions, and a random install id. It sends no account names, contacts or messages. Reports are kept for 90 days.
+This is on by default. Turn it off on the first setup screen or in Settings ("Share anonymous error reports").
+Settings also has "Show what is sent".
+
 ## For developers
 
 - [Write your first tweak](docs/wiki/writing-tweaks/README.md): Windows, macOS and Linux, from zero.

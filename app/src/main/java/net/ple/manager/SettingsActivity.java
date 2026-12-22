@@ -14,6 +14,7 @@ import android.widget.TextView;
 import java.io.IOException;
 import java.io.InputStream;
 import net.ple.engine.client.Model;
+import net.ple.engine.crash.ErrorReports;
 
 /** Settings (prompt §8.6): developer mode (with a risk warning) and trusted package-signing keys. */
 public final class SettingsActivity extends BaseActivity {
@@ -107,6 +108,19 @@ public final class SettingsActivity extends BaseActivity {
         hideRow.addView(hide);
         content.addView(hideRow);
 
+        content.addView(reportsRow(this));
+        content.addView(Ui.secondaryButton(this, R.string.settings_reports_preview, new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                TextView text = Ui.secondary(SettingsActivity.this, ErrorReports.preview(SettingsActivity.this));
+                text.setTypeface(android.graphics.Typeface.MONOSPACE);
+                android.widget.ScrollView scroll = new android.widget.ScrollView(SettingsActivity.this);
+                scroll.addView(text);
+                new AlertDialog.Builder(SettingsActivity.this).setTitle(R.string.settings_reports_preview)
+                        .setView(scroll).setPositiveButton(R.string.ok, null).show();
+            }
+        }));
+
         content.addView(Ui.secondaryButton(this, R.string.settings_run_setup, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -149,6 +163,26 @@ public final class SettingsActivity extends BaseActivity {
      * The engine refuses to change the interception mode while tweaks are on (their hosts, redirect and certificate
      * belong to the current mode). Say so, list them, and offer to turn them off first instead of failing silently.
      */
+    /** "Share anonymous error reports" with its hint; also used by the setup wizard. */
+    static View reportsRow(final android.content.Context c) {
+        CheckBox box = Ui.toggle(c);
+        box.setChecked(ErrorReports.enabled(c));
+        box.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(CompoundButton b, boolean checked) {
+                ErrorReports.setEnabled(c, checked);
+            }
+        });
+        LinearLayout text = Ui.vertical(c);
+        text.addView(Ui.text(c, c.getString(R.string.settings_reports)));
+        text.addView(Ui.secondary(c, c.getString(R.string.settings_reports_hint)));
+        LinearLayout row = Ui.horizontal(c);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.addView(text, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(box);
+        return row;
+    }
+
     private void switchMode(final boolean preferVpn) {
         engine.listTweaks(result(new Ok<java.util.List<Model.TweakInfo>>() {
             @Override
