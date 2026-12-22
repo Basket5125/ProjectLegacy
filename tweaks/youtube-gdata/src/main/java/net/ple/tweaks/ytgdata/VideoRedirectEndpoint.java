@@ -228,6 +228,7 @@ public class VideoRedirectEndpoint implements Endpoint {
                         Log.i("Mp4Mux", "plan not kept: " + e);
                     }
                 }
+                plan.renewer = renewer(videoId, config, maxHeight, formats, urls);
                 Log.i("Mp4Mux", videoId + ": " + (plan.classic ? "classic" : "fragmented")
                         + " MP4, video itag " + formats[0].optInt("itag") + " + audio itag "
                         + formats[1].optInt("itag") + ", " + plan.pieces.size() + " chunks, "
@@ -241,6 +242,44 @@ public class VideoRedirectEndpoint implements Endpoint {
                 PLAN_LOCKS.remove(planKey);
             }
         }
+    }
+
+    /**
+     * New links for the two files of a plan when YouTube or the instance starts refusing the old
+     * ones mid-stream: the same format and length, so every byte offset of the plan still holds.
+     */
+    private static Mp4Mux.LinkRenewer renewer(final String videoId, final Config config, final int maxHeight,
+                                              final JSONObject[] formats, final String[] urls) {
+        final int videoItag = formats[0].optInt("itag");
+        final int audioItag = formats[1].optInt("itag");
+        final String videoLength = formats[0].optString("contentLength", "");
+        final String audioLength = formats[1].optString("contentLength", "");
+        return new Mp4Mux.LinkRenewer() {
+            @Override
+            public java.util.Map<String, String> renew(java.util.Set<String> oldUrls) throws Exception {
+                java.util.Map<String, String> fresh = new java.util.HashMap<String, String>();
+                PlayerLookup.forgetVideo(videoId);
+                for (JSONObject player : PlayerLookup.fetchPlaybackCandidatesForMux(videoId, config)) {
+                    JSONObject[] candidate = PlayerLookup.findMuxFormats(player, maxHeight);
+                    if (candidate == null || candidate[0].optInt("itag") != videoItag
+                            || candidate[1].optInt("itag") != audioItag
+                            || !videoLength.equals(candidate[0].optString("contentLength", ""))
+                            || !audioLength.equals(candidate[1].optString("contentLength", ""))) continue;
+                    fresh.put(urls[0], PlayerLookup.formatUrl(candidate[0]));
+                    fresh.put(urls[1], PlayerLookup.formatUrl(candidate[1]));
+                    return fresh;
+                }
+                InvidiousLookup.forget(videoId);
+                InvidiousLookup.Streams instance = InvidiousLookup.streams(videoId, config);
+                InvidiousLookup.Pair pair = instance == null ? null : instance.pair(maxHeight);
+                if (pair != null && videoLength.equals(pair.video.optString("contentLength", ""))
+                        && audioLength.equals(pair.audio.optString("contentLength", ""))) {
+                    fresh.put(urls[0], pair.videoUrl);
+                    fresh.put(urls[1], pair.audioUrl);
+                }
+                return fresh;
+            }
+        };
     }
 
     /** Builds plans ahead of the player, one at a time and at low priority. */

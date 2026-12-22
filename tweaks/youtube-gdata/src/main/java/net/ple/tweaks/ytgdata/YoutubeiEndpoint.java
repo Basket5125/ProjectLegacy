@@ -3056,6 +3056,8 @@ public class YoutubeiEndpoint implements Endpoint {
     }
 
     private static String feedCardCacheSuffix() {
+        // 5.x lists carry their next page inside the section (YoutubeiResponses.continuesInSection).
+        if (YoutubeiResponses.isClient5()) return "_sec5";
         return YoutubeiResponses.useModernFeedLayout()
                 ? "_fullbleed3_" + (YouTubeAuth.signedIn() ? "signed_" : "guest_")
                         + (YoutubeiResponses.isClient143853() ? "share14_inline1_" : "")

@@ -76,6 +76,78 @@ final class Mp4Mux {
         long createdAt = System.currentTimeMillis();
         /** Set when the server refused the links (they expired): the plan is built again. */
         volatile boolean linksExpired;
+        /** Where the plan's sources moved to after their links were renewed mid-stream. */
+        final java.util.concurrent.ConcurrentHashMap<String, String> moved =
+                new java.util.concurrent.ConcurrentHashMap<String, String>();
+        /** Renews the source links (same files); set by VideoRedirectEndpoint, may be null. */
+        volatile LinkRenewer renewer;
+        private long lastRenewal;
+
+        String url(String original) {
+            String now = moved.get(original);
+            return now == null ? original : now;
+        }
+
+        /** Renews the links once per 20 s at most; true when there are new ones to try. */
+        synchronized boolean renewLinks() {
+            LinkRenewer r = renewer;
+            if (r == null || System.currentTimeMillis() - lastRenewal < 20000) return false;
+            lastRenewal = System.currentTimeMillis();
+            java.util.Set<String> originals = new java.util.HashSet<String>();
+            for (Piece piece : pieces) originals.add(piece.url);
+            try {
+                java.util.Map<String, String> fresh = r.renew(originals);
+                if (fresh == null || fresh.isEmpty()) return false;
+                moved.putAll(fresh);
+                Log.i("Mp4Mux", "renewed the links of " + fresh.size() + " stream(s)");
+                return true;
+            } catch (Exception e) {
+                Log.w("Mp4Mux", "could not renew links: " + e);
+                return false;
+            }
+        }
+    }
+
+    /** Gives new links for the same files (same format and length), keyed by the old link. */
+    interface LinkRenewer {
+        java.util.Map<String, String> renew(java.util.Set<String> oldUrls) throws Exception;
+    }
+
+    /**
+     * A range read that does not give up on the first failure: a dropped connection, a timeout or
+     * a 5xx is tried again after a pause, a 401/403 first with renewed links. It fails only when
+     * the refusals keep coming (an IP ban), so the player sees an error as late as possible.
+     */
+    private static byte[] readResilient(Plan plan, String original, long start, long end) throws IOException {
+        long[] pauses = {300, 800, 1500, 3000, 5000};
+        IOException last = null;
+        int refusals = 0;
+        for (int attempt = 0; attempt <= pauses.length; attempt++) {
+            try {
+                return read(plan == null ? original : plan.url(original), start, end);
+            } catch (IOException e) {
+                last = e;
+                String reason = String.valueOf(e.getMessage());
+                boolean refused = reason.contains("HTTP 401") || reason.contains("HTTP 403");
+                if (refused) {
+                    refusals++;
+                    boolean renewed = plan != null && plan.renewLinks();
+                    if (!renewed && refusals >= 3) break;
+                } else if (reason.contains("HTTP 404") || reason.contains("HTTP 416")) {
+                    break;
+                }
+                if (attempt == pauses.length || Thread.currentThread().isInterrupted()) break;
+                Log.w("Mp4Mux", "range " + start + "-" + end + " failed (" + reason + "), trying again in "
+                        + pauses[attempt] + " ms");
+                try {
+                    Thread.sleep(pauses[attempt]);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        throw last;
     }
 
     private static final class Source {
@@ -958,16 +1030,18 @@ final class Mp4Mux {
     /** Downloads one source run (a whole fragment, or its sample data). */
     private static final class RunDownload implements java.util.concurrent.Callable<byte[]> {
         private final Piece piece;
+        private final Plan plan;
 
-        RunDownload(Piece piece) {
+        RunDownload(Plan plan, Piece piece) {
+            this.plan = plan;
             this.piece = piece;
         }
 
         @Override
         public byte[] call() throws Exception {
             byte[] data = piece.runSize > PART_BYTES && !piece.url.startsWith("mem:")
-                    ? readInParts(piece.url, piece.runOffset, piece.runSize)
-                    : read(piece.url, piece.runOffset, piece.runOffset + piece.runSize - 1);
+                    ? readInParts(plan, piece.url, piece.runOffset, piece.runSize)
+                    : readResilient(plan, piece.url, piece.runOffset, piece.runOffset + piece.runSize - 1);
             if (piece.fragment) patchFragment(data, piece.sequence, piece.track);
             return data;
         }
@@ -1000,14 +1074,14 @@ final class Mp4Mux {
         linkBytesPerSecond = previous <= 0 ? speed : previous * 0.7 + speed * 0.3;
     }
 
-    private static byte[] readInParts(String url, long offset, int size) throws Exception {
+    private static byte[] readInParts(Plan plan, String url, long offset, int size) throws Exception {
         long started = System.currentTimeMillis();
         byte[] data = new byte[size];
         List<Future<byte[]>> parts = new ArrayList<Future<byte[]>>();
         for (int at = 0; at < size; at += PART_BYTES) {
             long from = offset + at;
             long to = offset + Math.min(size, at + PART_BYTES) - 1;
-            parts.add(PARTS.submit(new RangeRead(url, from, to)));
+            parts.add(PARTS.submit(new RangeRead(plan, url, from, to)));
         }
         try {
             int at = 0;
@@ -1029,7 +1103,10 @@ final class Mp4Mux {
         private final long from;
         private final long to;
 
-        RangeRead(String url, long from, long to) {
+        private final Plan plan;
+
+        RangeRead(Plan plan, String url, long from, long to) {
+            this.plan = plan;
             this.url = url;
             this.from = from;
             this.to = to;
@@ -1037,8 +1114,23 @@ final class Mp4Mux {
 
         @Override
         public byte[] call() throws Exception {
-            return read(url, from, to);
+            return readResilient(plan, url, from, to);
         }
+    }
+
+    /** A run fetched outside the pool, held like the downloads that are. */
+    private static final class CompletedRun implements Future<byte[]> {
+        private final byte[] data;
+
+        CompletedRun(byte[] data) {
+            this.data = data;
+        }
+
+        @Override public boolean cancel(boolean interrupt) { return false; }
+        @Override public boolean isCancelled() { return false; }
+        @Override public boolean isDone() { return true; }
+        @Override public byte[] get() { return data; }
+        @Override public byte[] get(long timeout, java.util.concurrent.TimeUnit unit) { return data; }
     }
 
     private static long runKey(Piece piece) {
@@ -1087,7 +1179,7 @@ final class Mp4Mux {
                 if (!runs.containsKey(key)) {
                     if (runs.size() >= PREFETCH_RUNS) break;
                     if (!runs.isEmpty() && pendingBytes + piece.runSize > PREFETCH_BYTES) break;
-                    runs.put(key, DOWNLOADS.submit(new RunDownload(piece)));
+                    runs.put(key, DOWNLOADS.submit(new RunDownload(plan, piece)));
                     runBytes.put(key, Integer.valueOf(piece.runSize));
                     pendingBytes += piece.runSize;
                 }
@@ -1107,7 +1199,7 @@ final class Mp4Mux {
             Piece piece = plan.pieces.get(i);
             Long key = runKey(piece);
             if (!runs.containsKey(key)) {
-                runs.put(key, DOWNLOADS.submit(new RunDownload(piece)));
+                runs.put(key, DOWNLOADS.submit(new RunDownload(plan, piece)));
                 runBytes.put(key, Integer.valueOf(piece.runSize));
                 pendingBytes += piece.runSize;
             }
@@ -1125,10 +1217,29 @@ final class Mp4Mux {
                 position = (int) (piece.offset - piece.runOffset);
                 end = position + piece.size;
             } catch (Exception e) {
-                Log.w("Mp4Mux", "Download failed: " + e);
                 String reason = String.valueOf(e);
-                if (reason.contains("HTTP 401") || reason.contains("HTTP 403")) plan.linksExpired = true;
-                return false;
+                boolean refused = reason.contains("HTTP 401") || reason.contains("HTTP 403");
+                // Each range was already tried several times; once more as a whole before the
+                // player is told the file ended, unless the server keeps refusing us.
+                byte[] run = null;
+                if (!refused && !closed) {
+                    Log.w("Mp4Mux", "Download failed (" + e + "), one more try");
+                    try {
+                        run = new RunDownload(plan, piece).call();
+                    } catch (Exception again) {
+                        reason = String.valueOf(again);
+                        refused = reason.contains("HTTP 401") || reason.contains("HTTP 403");
+                    }
+                }
+                if (run == null) {
+                    Log.w("Mp4Mux", "Download failed: " + reason);
+                    if (refused) plan.linksExpired = true;
+                    return false;
+                }
+                runs.put(key, new CompletedRun(run));
+                data = run;
+                position = (int) (piece.offset - piece.runOffset);
+                end = position + piece.size;
             }
             // Release runs that only earlier pieces used.
             java.util.Set<Long> needed = new java.util.HashSet<Long>();
@@ -1259,7 +1370,7 @@ final class Mp4Mux {
         if (!video || !audio) throw new IOException("missing " + (video ? "audio" : "video") + " track");
         // The first video bytes: a 4-byte NAL length within the chunk, then an H.264 NAL header
         // (forbidden bit clear, a type a stream starts with). Anything else is not a picture.
-        byte[] head = read(firstVideo.url, firstVideo.offset, firstVideo.offset + 15);
+        byte[] head = readResilient(plan, firstVideo.url, firstVideo.offset, firstVideo.offset + 15);
         if (head.length < 5) throw new IOException("first video chunk unreadable");
         long nalLength = u32(head, 0);
         int nalType = head[4] & 0x1f;

@@ -197,6 +197,16 @@ public class PlayerLookup {
         }
     }
 
+    /** Drops the cached player answers of one video, so the next lookup gets fresh links. */
+    static void forgetVideo(String videoId) {
+        synchronized (PLAYER_CACHE) {
+            Iterator<String> keys = PLAYER_CACHE.keySet().iterator();
+            while (keys.hasNext()) {
+                if (keys.next().contains(":" + videoId + ":")) keys.remove();
+            }
+        }
+    }
+
     public static void clearPlayerCache(Ctx context) {
         clearMemory();
         File cacheDir = context.getCacheDir();

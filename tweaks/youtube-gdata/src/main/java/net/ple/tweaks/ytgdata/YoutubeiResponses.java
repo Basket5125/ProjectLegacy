@@ -505,12 +505,53 @@ final class YoutubeiResponses {
             VideoListProto.Root.ResponseBody.SingleColumnBrowseResultsRenderer.Tabs.TabRenderer.ContentEntry.ContentData.ContentActualData content, String continuationToken) {
         VideoListProto.Root.ResponseBody.SingleColumnBrowseResultsRenderer.Tabs.TabRenderer.ContentEntry.ContentData data =
                 new VideoListProto.Root.ResponseBody.SingleColumnBrowseResultsRenderer.Tabs.TabRenderer.ContentEntry.ContentData().addC(content);
-        if (continuationToken != null && !continuationToken.isEmpty()) {
+        if (continuationToken != null && !continuationToken.isEmpty() && continuesInSection(content)) {
+            // 5.x draws every section as a card: the next page goes into the same card.
+            content.getSection(0).addNext(new VideoListProto.NextRequest().addContinuation(
+                    new VideoListProto.NextRequest.ContinuationData().setToken(continuationToken)));
+        } else if (continuationToken != null && !continuationToken.isEmpty()) {
             data.addLoadCommand(new VideoListProto.Root.ResponseBody.SingleColumnBrowseResultsRenderer.Tabs.TabRenderer.ContentEntry.ContentData.LoadData().addNext(
                     new VideoListProto.Root.ResponseBody.SingleColumnBrowseResultsRenderer.Tabs.TabRenderer.ContentEntry.ContentData.LoadData.NextContinuationData()
                             .setToken(continuationToken)));
         }
         return data;
+    }
+
+    /**
+     * Whether a list's next page belongs inside its single section. YouTube 5.x draws each section
+     * of a list as a card, so a next page sent as a new section (sectionListContinuation) shows as
+     * a second card after a gap; sent as itemSectionContinuation it continues the first one.
+     */
+    private static boolean continuesInSection(
+            VideoListProto.Root.ResponseBody.SingleColumnBrowseResultsRenderer.Tabs.TabRenderer.ContentEntry.ContentData.ContentActualData content) {
+        return isClient5() && content.getSectionCount() == 1 && content.getShelfList().isEmpty();
+    }
+
+    /**
+     * The answer to a list's continuation: the next section of the list, or for 5.x (see
+     * {@link #continuesInSection}) more items of its single section, as Root 10 (continuationContents)
+     * {50195462 itemSectionContinuation}.
+     */
+    private static byte[] listContinuation(
+            VideoListProto.Root.ResponseBody.SingleColumnBrowseResultsRenderer.Tabs.TabRenderer.ContentEntry.ContentData data) {
+        final VideoListProto.Root.ResponseBody.SingleColumnBrowseResultsRenderer.Tabs.TabRenderer.ContentEntry.ContentData.ContentActualData content =
+                data.getCCount() == 1 ? data.getC(0) : null;
+        if (content == null || !continuesInSection(content)) {
+            return new VideoListProto.Root().setContinuation(new VideoListProto.Root.ContinuationContents()
+                    .addSectionListContinuation(data)).toByteArray();
+        }
+        final net.ple.tweaks.ytgdata.proto.ProtoMessage contents = new net.ple.tweaks.ytgdata.proto.ProtoMessage() {
+            @Override public void writeTo(net.ple.tweaks.ytgdata.proto.ProtoWriter writer) {
+                writer.writeMessage(50195462, content.getSection(0));
+            }
+            @Override public void mergeFrom(net.ple.tweaks.ytgdata.proto.ProtoReader reader) { }
+        };
+        return new net.ple.tweaks.ytgdata.proto.ProtoMessage() {
+            @Override public void writeTo(net.ple.tweaks.ytgdata.proto.ProtoWriter writer) {
+                writer.writeMessage(10, contents);
+            }
+            @Override public void mergeFrom(net.ple.tweaks.ytgdata.proto.ProtoReader reader) { }
+        }.toByteArray();
     }
 
     /** One item section holding every video, as the channel tabs and their next pages use. */
@@ -532,9 +573,8 @@ final class YoutubeiResponses {
      */
     static byte[] browseVideosContinuation(List<InnertubeEndpoint.Video> videos, String authorAvatar,
                                            long now, String continuationToken) {
-        return new VideoListProto.Root().setContinuation(new VideoListProto.Root.ContinuationContents()
-                .addSectionListContinuation(sectionList(videoSection(videos, authorAvatar, now),
-                        continuationToken))).toByteArray();
+        return listContinuation(sectionList(videoSection(videos, authorAvatar, now),
+                        continuationToken));
     }
 
     /** Sort parameter of a channel browse: opens the Videos tab in that order (see YoutubeiEndpoint). */
@@ -559,17 +599,20 @@ final class YoutubeiResponses {
         VideoListProto.Root.ResponseBody.SingleColumnBrowseResultsRenderer.Tabs.TabRenderer
                 .ContentEntry.ContentData data = sectionList(videoSection(videos, authorAvatar, now),
                 continuationToken);
-        if (sortMenu != null) data.getC(0).getSection(0).setHeader(sortMenu);
-        return new VideoListProto.Root().setContinuation(new VideoListProto.Root.ContinuationContents()
-                .addSectionListContinuation(data)).toByteArray();
+        if (sortMenu != null) {
+            // A reload replaces the list, so it stays a section-list answer.
+            data.getC(0).getSection(0).setHeader(sortMenu);
+            return new VideoListProto.Root().setContinuation(new VideoListProto.Root.ContinuationContents()
+                    .addSectionListContinuation(data)).toByteArray();
+        }
+        return listContinuation(data);
     }
 
     /** The next page of Home (12.x): the same cards as its first page, and the token after it. */
     static byte[] homeContinuation(List<InnertubeEndpoint.Video> videos, long now,
                                    java.util.Map<String, String> avatars, String continuationToken) {
-        return new VideoListProto.Root().setContinuation(new VideoListProto.Root.ContinuationContents()
-                .addSectionListContinuation(sectionList(videoSections(videos, now, true, avatars),
-                        continuationToken))).toByteArray();
+        return listContinuation(sectionList(videoSections(videos, now, true, avatars),
+                        continuationToken));
     }
 
     /** More posts of a channel's Community tab, as the answer to a continuation request. */
@@ -582,8 +625,7 @@ final class YoutubeiResponses {
         VideoListProto.Root.ResponseBody.SingleColumnBrowseResultsRenderer.Tabs.TabRenderer
                 .ContentEntry.ContentData.ContentActualData content = tabContent();
         content.addSection(section);
-        return new VideoListProto.Root().setContinuation(new VideoListProto.Root.ContinuationContents()
-                .addSectionListContinuation(sectionList(content, continuationToken))).toByteArray();
+        return listContinuation(sectionList(content, continuationToken));
     }
 
     /** More playlists of a channel, as the answer to a continuation request. */
@@ -599,8 +641,7 @@ final class YoutubeiResponses {
         VideoListProto.Root.ResponseBody.SingleColumnBrowseResultsRenderer.Tabs.TabRenderer
                 .ContentEntry.ContentData.ContentActualData content = tabContent();
         content.addSection(section);
-        return new VideoListProto.Root().setContinuation(new VideoListProto.Root.ContinuationContents()
-                .addSectionListContinuation(sectionList(content, continuationToken))).toByteArray();
+        return listContinuation(sectionList(content, continuationToken));
     }
 
     private static VideoListProto.Root.ResponseBody.SingleColumnBrowseResultsRenderer.Tabs.TabRenderer

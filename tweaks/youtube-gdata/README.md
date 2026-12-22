@@ -135,6 +135,11 @@ first video bytes in the source being an H.264 NAL unit (one 16-byte range reque
 the video plays as 360p with sound instead of sound over a black picture, and the same video is not muxed again for
 an hour.
 
+While a muxed file streams, a failed range read is tried again after 0.3, 0.8, 1.5, 3 and 5 s. A 401/403 first
+renews the links (the same format and length from YouTube, or from the instance), and the stream ends only when the
+refusals keep coming (an IP ban). A run that still fails is fetched once more as a whole before the player is told
+the file ended.
+
 ## Limits
 
 - Signing in, subscriptions, ratings and favourites are not supported (account endpoints answer "not supported" or
