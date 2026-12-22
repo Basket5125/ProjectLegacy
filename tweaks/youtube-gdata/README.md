@@ -8,7 +8,9 @@ including the 14.38.53 interface) get the protobuf InnerTube API answered the sa
 subscriptions, channels and watch pages come from the same answers, with a few 5.x-only fields (the account's
 identity id in `accounts_list`, `videoDetails` in the player answer) and device registration at
 `www.googleapis.com/deviceregistration/v1/devices`; 360p is muxed from YouTube's own streams when it has no single
-file. The endpoint code is a port of the viitube proxy
+file. The player answer is the 10.x one (quality menu up to 720p; 5.x knows no
+progressive 1080p itag), subtitles use the older captions renderer, and comments come from the Google+ API as in
+10.x (the related videos end after one page so the comments under them can be reached). The endpoint code is a port of the viitube proxy
 (`~/Downloads/viitube-proxy`, MIT, same author); `NanoHTTPD`, `Log`, `Base64`, `HttpClient`, `Config` and
 `DiskCache` are small shims over the PLE SDK (router, engine upstream client, settings, logger).
 
