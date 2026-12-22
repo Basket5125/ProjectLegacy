@@ -181,10 +181,19 @@ final class OldAppSetup {
     }
 
     private static void run(RootAccess root, String script, String what) throws IOException {
-        RootAccess.Result r = root.run(script, TIMEOUT);
+        RootAccess.Result r = root.run(subshell(script), TIMEOUT);
         if (r.exitCode != 0) {
             throw new IOException(what + " failed (exit " + r.exitCode + "): " + r.stderr);
         }
+    }
+
+    /**
+     * The script in a subshell of its own. PLE runs every command in one long-lived root shell, so an
+     * {@code exit} at the top level of a script ends that shell: the step that failed is lost ("Root shell
+     * died") instead of coming back as the exit code.
+     */
+    static String subshell(String script) {
+        return "(\n" + script + "\n)";
     }
 
     private static void write(File file, byte[] data) throws IOException {

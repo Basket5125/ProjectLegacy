@@ -428,12 +428,15 @@ final class HistoryImport {
         clean(copy);
         clean(contacts);
         // wa.db runs in WAL mode: committed rows may still sit in wa.db-wal, so the side files travel with it.
-        RootAccess.Result r = root.run("am force-stop " + OldAppSetup.PACKAGE + "\n"
+        RootAccess.Result r = root.run(OldAppSetup.subshell("am force-stop " + OldAppSetup.PACKAGE + "\n"
                 + "[ -f " + DB + " ] || exit 3\n"
                 + fetch(DB, copy) + "|| exit 6\n"
                 + "if [ -f " + CONTACTS_DB + " ]; then " + fetch(CONTACTS_DB, contacts) + "; fi\n"
                 + "if [ -f " + PREFS + " ]; then cat " + PREFS + " > '" + prefs.getAbsolutePath() + "' && chmod 666 '"
-                + prefs.getAbsolutePath() + "'; fi\n", TIMEOUT);
+                + prefs.getAbsolutePath() + "'; fi\n"), TIMEOUT);
+        if (r.exitCode == 3) {
+            throw new IOException("WhatsApp has no msgstore.db yet: open it once, then the history is copied");
+        }
         if (r.exitCode != 0) {
             throw new IOException("cannot copy msgstore.db (exit " + r.exitCode + ")");
         }
@@ -579,7 +582,7 @@ final class HistoryImport {
             updateContacts(contacts, subjects, groupInfo, names, lidPhones, selfJid);
         }
         boolean prefsChanged = prefs.isFile() && fixMembers(prefs, lidPhones);
-        r = root.run("[ -d /data/data/" + OldAppSetup.PACKAGE + " ] || exit 3\n"
+        r = root.run(OldAppSetup.subshell("[ -d /data/data/" + OldAppSetup.PACKAGE + " ] || exit 3\n"
                 + "set -- $(ls -l " + DB + "); O=$2\n"
                 + "am force-stop " + OldAppSetup.PACKAGE + "\n"
                 + "cat '" + copy.getAbsolutePath() + "' > " + DB + " || exit 6\n"
@@ -589,7 +592,7 @@ final class HistoryImport {
                         + "rm -f " + CONTACTS_DB + "-journal " + CONTACTS_DB + "-wal " + CONTACTS_DB + "-shm\n"
                         + "chown $O:$O " + CONTACTS_DB + " && chmod 660 " + CONTACTS_DB + "\n" : "")
                 + (prefsChanged ? "cat '" + prefs.getAbsolutePath() + "' > " + PREFS + " || exit 6\n"
-                        + "chown $O:$O " + PREFS + " && chmod 660 " + PREFS + "\n" : ""), TIMEOUT);
+                        + "chown $O:$O " + PREFS + " && chmod 660 " + PREFS + "\n" : "")), TIMEOUT);
         prefs.delete();
         clean(copy);
         clean(contacts);

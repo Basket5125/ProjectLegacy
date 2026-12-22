@@ -706,7 +706,7 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         copy.append("chown 1023:1023 '").append(SD_IMAGES_ROOT).append("/Sent' '").append(SD_IMAGES_ROOT)
                 .append("'/IMG-PLE-* '").append(SD_IMAGES_ROOT).append("'/Sent/IMG-PLE-*\n");
         try {
-            RootAccess.Result r = context().root(FEATURE_REGISTRATION).run(copy.toString(), 60000L);
+            RootAccess.Result r = context().root(FEATURE_REGISTRATION).run(OldAppSetup.subshell(copy.toString()), 60000L);
             if (r.exitCode != 0) {
                 throw new IOException("exit " + r.exitCode);
             }
@@ -1149,7 +1149,15 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     public byte[] password(String user) {
         KeyValueStore store = context().storage();
         String pw = store.get("password");
-        return pw != null && user.equals(store.get("seededJid")) ? B64.decode(pw) : null;
+        if (pw == null) {
+            context().log().info("whatsapp: no registration was written for the old app (see 'registration seed')");
+            return null;
+        }
+        if (!user.equals(store.get("seededJid"))) {
+            context().log().info("whatsapp: the old app logs in with another number than the one set in the tweak");
+            return null;
+        }
+        return B64.decode(pw);
     }
 
     @Override
