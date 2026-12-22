@@ -18,8 +18,8 @@ import java.util.concurrent.TimeUnit;
  * marker line on stdout (carrying {@code $?}) and on stderr:
  *
  * <pre>
- * { COMMAND
- * } &lt;/dev/null
+ * ( COMMAND
+ * ) &lt;/dev/null
  * echo "MARKER $?"
  * echo "MARKER" &gt;&amp;2
  * </pre>
@@ -115,7 +115,9 @@ public final class SuSession implements RootShell {
         BlockingQueue<Line> queue = lines;
         String marker = "__PLE_END_" + Long.toHexString(RANDOM.nextLong()) + Long.toHexString(RANDOM.nextLong())
                 + "__";
-        String script = "{ " + command + "\n} </dev/null\necho \"" + marker + " $?\"\necho \"" + marker + "\" >&2\n";
+        // A subshell, so that "exit N" in a command ends only the command (its code comes back as $?),
+        // not the long-lived shell. Commands cannot leave state (cd, variables) for the next one.
+        String script = "( " + command + "\n) </dev/null\necho \"" + marker + " $?\"\necho \"" + marker + "\" >&2\n";
         try {
             stdin.write(script.getBytes(UTF8));
             stdin.flush();

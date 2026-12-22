@@ -44,9 +44,18 @@ class SuSessionTest {
     }
 
     @Test
-    void stateSurvivesBetweenCommandsInSameSession() throws Exception {
+    void commandsRunInASubshell() throws Exception {
         shell.run("X=42", 5000);
-        assertEquals("42", shell.run("echo $X", 5000).stdoutText());
+        assertEquals("", shell.run("echo $X", 5000).stdoutText());
+    }
+
+    @Test
+    void exitEndsOnlyTheCommand() throws Exception {
+        shell.run("true", 5000);
+        CommandResult r = shell.run("echo before\n[ -f /nonexistent ] || exit 3\necho after", 5000);
+        assertEquals(3, r.exitCode());
+        assertEquals("before", r.stdoutText());
+        assertEquals("ok", shell.run("echo ok", 5000).stdoutText());
     }
 
     @Test
@@ -59,17 +68,16 @@ class SuSessionTest {
 
     @Test
     void timeoutKillsAndRestarts() throws Exception {
-        shell.run("Y=1", 5000);
         RootShellException e = assertThrows(RootShellException.class, () -> shell.run("sleep 5", 300));
         assertEquals(RootShellException.Kind.TIMEOUT, e.kind());
-        // Fresh shell: previous state is gone, but commands work again.
-        assertEquals("", shell.run("echo $Y", 5000).stdoutText());
+        // Fresh shell: commands work again.
+        assertEquals("next", shell.run("echo next", 5000).stdoutText());
     }
 
     @Test
     void shellExitIsReportedAndRecovered() throws Exception {
         shell.run("true", 5000);
-        RootShellException e = assertThrows(RootShellException.class, () -> shell.run("exit 7", 5000));
+        RootShellException e = assertThrows(RootShellException.class, () -> shell.run("kill -9 $$", 5000));
         assertEquals(RootShellException.Kind.SHELL_DIED, e.kind());
         assertEquals("ok", shell.run("echo ok", 5000).stdoutText());
     }
