@@ -34,8 +34,33 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     static final String MEDIA_HOST = "e1.whatsapp.net";
     private static final long MAX_MEDIA_FILES = 300;
     /** WhatsApp 2.11's image folder: as root sees it, and as the app (external storage) does. */
-    private static final String SD_IMAGES_ROOT = "/data/media/0/WhatsApp/Media/WhatsApp Images";
-    private static final String SD_IMAGES_APP = "/storage/emulated/0/WhatsApp/Media/WhatsApp Images";
+    private static final String IMAGES = "/WhatsApp/Media/WhatsApp Images";
+
+    /** {root shell path, path the app sees, "chown" if the files need media_rw as owner}; see {@link #storage}. */
+    private volatile String[] storage;
+
+    /**
+     * Where WhatsApp keeps its media. Android 4.2+ with emulated storage: {@code /data/media/0} for root,
+     * {@code /storage/emulated/0} for the app, owned by media_rw. Android 4.1 and older: the FAT card
+     * ({@code $EXTERNAL_STORAGE}, /storage/sdcard0, /mnt/sdcard), the same path for both and no owners (issue #6).
+     */
+    private String[] storage(RootAccess root) throws IOException {
+        String[] known = storage;
+        if (known != null) {
+            return known;
+        }
+        RootAccess.Result r = root.run("for d in /data/media/0 \"$EXTERNAL_STORAGE\" /storage/sdcard0 /mnt/sdcard /sdcard; "
+                + "do [ -n \"$d\" ] && [ -d \"$d/WhatsApp\" ] && { echo \"$d\"; break; }; done", 20000L);
+        String dir = r.stdout == null ? "" : r.stdout.trim();
+        if (dir.isEmpty() || dir.indexOf('\'') >= 0 || dir.indexOf('\n') >= 0) {
+            throw new IOException("no WhatsApp folder on the phone's storage");
+        }
+        known = "/data/media/0".equals(dir)
+                ? new String[] {dir, "/storage/emulated/0", "chown"}
+                : new String[] {dir, dir, ""};
+        storage = known;
+        return known;
+    }
     /** Photos per history import that get a real image (newest first); older ones stay "[Photo]". */
     private static final int HISTORY_PHOTOS = 60;
     private static final long SYNC_CHECK_MS = 60 * 1000L;
@@ -174,6 +199,28 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         ctx.log().info("whatsapp: disabled.");
     }
 
+    /**
+     * PLE's local address for the chat host. Right after the tweak is turned on the hosts file may not be written
+     * yet, and the system then answers WhatsApp's real address (issue #6), so it is asked again for a few seconds
+     * (Android keeps a DNS answer for 2 s only).
+     */
+    private static String bridgeAddress() throws IOException {
+        String last = "";
+        for (int attempt = 0; attempt < 10; attempt++) {
+            last = java.net.InetAddress.getByName("e1.whatsapp.net").getHostAddress();
+            if (last.startsWith("127.80.")) {
+                return last;
+            }
+            try {
+                Thread.sleep(1500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        return last;
+    }
+
     private void prepareOldApp(TweakContext ctx, String cc, String number) {
         KeyValueStore store = ctx.storage();
         if (ctx.isFeatureEnabled(FEATURE_REGISTRATION)) {
@@ -199,8 +246,7 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
                 ctx.log().warn("whatsapp: registration seed failed: " + e.getMessage());
             }
             try {
-                String bridge = java.net.InetAddress.getByName("e1.whatsapp.net").getHostAddress();
-                OldAppSetup.installChatRedirect(ctx.root(FEATURE_REGISTRATION), bridge, BRIDGE_PORT);
+                OldAppSetup.installChatRedirect(ctx.root(FEATURE_REGISTRATION), bridgeAddress(), BRIDGE_PORT);
             } catch (IOException e) {
                 ctx.log().warn("whatsapp: chat redirect failed: " + e.getMessage());
             }
@@ -699,8 +745,17 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             }
         });
         int done = 0;
-        StringBuilder copy = new StringBuilder("[ -d /data/media/0/WhatsApp ] || exit 3\n"
-                + "mkdir -p '" + SD_IMAGES_ROOT + "/Sent' || exit 3\n");
+        String[] where;
+        try {
+            where = storage(context().root(FEATURE_REGISTRATION));
+        } catch (IOException ex) {
+            context().log().warn("whatsapp: cannot place history photos: " + ex.getMessage());
+            return;
+        }
+        final String imagesRoot = where[0] + IMAGES;
+        final String imagesApp = where[1] + IMAGES;
+        StringBuilder copy = new StringBuilder("[ -d '" + imagesRoot + "/Sent' ] || mkdir -p '" + imagesRoot
+                + "/Sent' || exit 3\n");
         for (Object[] p : photos) {
             if (done >= HISTORY_PHOTOS || !enabled) {
                 break;
@@ -711,10 +766,10 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
                 if (media != null) {
                     // Placed where 2.11 keeps images, so it shows them as downloaded (no tap, no traffic).
                     String rel = (msg.mine ? "Sent/" : "") + "IMG-PLE-" + media.name;
-                    copy.append("[ -f '").append(SD_IMAGES_ROOT).append('/').append(rel).append("' ] || cat '")
+                    copy.append("[ -f '").append(imagesRoot).append('/').append(rel).append("' ] || cat '")
                             .append(new File(mediaDir(), media.name).getAbsolutePath()).append("' > '")
-                            .append(SD_IMAGES_ROOT).append('/').append(rel).append("' || exit 6\n");
-                    media.localPath = SD_IMAGES_APP + "/" + rel;
+                            .append(imagesRoot).append('/').append(rel).append("' || exit 6\n");
+                    media.localPath = imagesApp + "/" + rel;
                     msg.media = media;
                     done++;
                 }
@@ -726,8 +781,12 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             return;
         }
         // Old toolbox chown has no -R: fix the owner of each placed file (and the Sent folder) one by one.
-        copy.append("chown 1023:1023 '").append(SD_IMAGES_ROOT).append("/Sent' '").append(SD_IMAGES_ROOT)
-                .append("'/IMG-PLE-* '").append(SD_IMAGES_ROOT).append("'/Sent/IMG-PLE-*\n");
+        // A FAT card has no owners; emulated storage wants media_rw.
+        if (!where[2].isEmpty()) {
+            copy.append("chown 1023:1023 '").append(imagesRoot).append("/Sent' '").append(imagesRoot)
+                    .append("'/IMG-PLE-* '").append(imagesRoot).append("'/Sent/IMG-PLE-*\n");
+        }
+        copy.append("true\n");
         try {
             RootAccess.Result r = context().root(FEATURE_REGISTRATION).run(OldAppSetup.subshell(copy.toString()), 60000L);
             if (r.exitCode != 0) {
@@ -866,12 +925,12 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         context().log().info("whatsapp: sent " + up[1] + " (" + data.length + " bytes)");
     }
 
-    private static final String SD_MEDIA_ROOT = "/data/media/0/WhatsApp/Media";
 
     /** The file 2.11 just sent: newest first among files of {@code size} bytes whose SHA-256 is {@code hash}. */
     private byte[] findSentFile(String folder, boolean audio, long size, String hash) throws IOException {
         RootAccess root = context().root(FEATURE_REGISTRATION);
-        RootAccess.Result ls = root.run("ls -lR '" + SD_MEDIA_ROOT + "/" + folder + "' 2>/dev/null", 20000L);
+        RootAccess.Result ls = root.run("ls -lR '" + storage(root)[0] + "/WhatsApp/Media/" + folder + "' 2>/dev/null",
+                20000L);
         List<String> candidates = new ArrayList<String>();
         String newest = null;
         String dir = null;

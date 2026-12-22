@@ -586,10 +586,10 @@ final class HistoryImport {
                 + "set -- $(ls -l " + DB + "); O=$2\n"
                 + "am force-stop " + OldAppSetup.PACKAGE + "\n"
                 + "cat '" + copy.getAbsolutePath() + "' > " + DB + " || exit 6\n"
-                + "rm -f " + DB + "-journal " + DB + "-wal " + DB + "-shm\n"
+                + OldAppSetup.removeFiles(DB + "-journal", DB + "-wal", DB + "-shm")
                 + "chown $O:$O " + DB + " && chmod 660 " + DB + "\n"
                 + (haveContacts ? "cat '" + contacts.getAbsolutePath() + "' > " + CONTACTS_DB + " || exit 6\n"
-                        + "rm -f " + CONTACTS_DB + "-journal " + CONTACTS_DB + "-wal " + CONTACTS_DB + "-shm\n"
+                        + OldAppSetup.removeFiles(CONTACTS_DB + "-journal", CONTACTS_DB + "-wal", CONTACTS_DB + "-shm")
                         + "chown $O:$O " + CONTACTS_DB + " && chmod 660 " + CONTACTS_DB + "\n" : "")
                 + (prefsChanged ? "cat '" + prefs.getAbsolutePath() + "' > " + PREFS + " || exit 6\n"
                         + "chown $O:$O " + PREFS + " && chmod 660 " + PREFS + "\n" : "")), TIMEOUT);

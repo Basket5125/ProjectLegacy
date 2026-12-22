@@ -117,7 +117,7 @@ final class OldAppSetup {
                 + copy(me, FILES + "/me", "600")
                 + copy(pw, FILES + "/pw", "600")
                 + copy(pref, APP_DIR + "/shared_prefs/" + PACKAGE + "_preferences.xml", "660")
-                + "rm -f " + FILES + "/dns_cache " + APP_DIR + "/shared_prefs/RegisterPhone.xml\n";
+                + removeFiles(FILES + "/dns_cache", APP_DIR + "/shared_prefs/RegisterPhone.xml");
         try {
             run(root, script, "registration seed");
         } finally {
@@ -166,7 +166,20 @@ final class OldAppSetup {
 
     /** Drops the cached server addresses so the app resolves {@code e*.whatsapp.net} through PLE again. */
     static void dropDnsCache(RootAccess root) throws IOException {
-        root.run("rm -f " + FILES + "/dns_cache", TIMEOUT);
+        root.run(removeFiles(FILES + "/dns_cache"), TIMEOUT);
+    }
+
+    /**
+     * Deletes the files that exist, one by one, and never fails. Not {@code rm -f}: the toolbox rm of Android 4.1
+     * has no options, takes "-f" for a file name, stops at it and exits 255, so the files after it stayed and a
+     * script ending with it failed (issue #6).
+     */
+    static String removeFiles(String... paths) {
+        StringBuilder sb = new StringBuilder("for f in");
+        for (String p : paths) {
+            sb.append(" '").append(p).append('\'');
+        }
+        return sb.append("; do [ -e \"$f\" ] && rm \"$f\"; done; true\n").toString();
     }
 
     private static String prologue() {
