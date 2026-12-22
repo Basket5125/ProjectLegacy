@@ -4487,7 +4487,14 @@ final class YoutubeiResponses {
 
         // The subtitle tracks. The app fetches the link of a track as it is, so it points back
         // at this proxy, which turns YouTube's own answer into the transcript these apps read.
-        if (!info.captions.isEmpty()) {
+        if (!info.captions.isEmpty() && clientMajorVersion == 5) {
+            // 5.10-5.18 read only the older captions renderer (49413586: base link, visibility) and
+            // turn the CC button on when it is there; the track list they fetch themselves from
+            // timedtext, which CaptionsEndpoint answers. Visibility 0: the language picked last time.
+            root.addCaptions(new AndroidPlayerProto.Root.CaptionTracks().addContentV6Field(
+                    new AndroidPlayerProto.Root.CaptionTracks.V6Field()
+                            .setStr1("http://www.youtube.com/api/timedtext").setVisibility(0)));
+        } else if (!info.captions.isEmpty()) {
             AndroidPlayerProto.Root.CaptionTracks.Contents tracks =
                     new AndroidPlayerProto.Root.CaptionTracks.Contents();
             for (CaptionTrack track : info.captions) {

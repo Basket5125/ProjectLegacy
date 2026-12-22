@@ -1941,8 +1941,10 @@ public class YoutubeiEndpoint implements Endpoint {
         }
         boolean slim = version >= YoutubeiResponses.PIVOT_BAR_VERSION;
         boolean withComments = slim && config.getBool("show_comments", true);
-        // 10.x loads the comments itself from the Google+ API; the list only marks their place.
-        boolean plusComments = version == YoutubeiResponses.PLUS_COMMENTS_VERSION
+        // 10.x and 5.10-5.18 load the comments themselves from the Google+ API; the list only marks
+        // their place. That also ends the related videos after one page, so the comments under them
+        // can be reached instead of the list loading more videos forever.
+        boolean plusComments = (version == YoutubeiResponses.PLUS_COMMENTS_VERSION || version == 5)
                 && config.getBool("show_comments", true);
         // The playlist a video is opened from, which the apps send along with it: field 4 of the
         // request is the playlist, field 7 the place in it.
@@ -2020,7 +2022,7 @@ public class YoutubeiEndpoint implements Endpoint {
         // With comments switched on the token of the list belongs to them from the start, even
         // when the first ones were too slow to arrive: a list that still carried the token of
         // the related videos went on loading those under the comments.
-        String relatedToken = withComments || plusComments ? ""
+        String relatedToken = withComments || plusComments || version == 5 ? ""
                 : nextToken(RELATED_TOKEN, 0, page.related.size(), true, videoId);
         // From 12 on the comments continue in their own section, under a sort menu; the older
         // apps continue them as the end of the watch page's list.
@@ -2506,6 +2508,8 @@ public class YoutubeiEndpoint implements Endpoint {
     private NanoHTTPD.Response player(BareAndroidRequestProto.Root request, NanoHTTPD.IHTTPSession session,
                                       Config config) throws Exception {
         String videoId = request.getBrowseId();
+        // 5.10-5.18 name the video only in the "id" query parameter.
+        if (!InnertubeEndpoint.isValidVideoId(videoId)) videoId = session.getParms().get("id");
         int version = clientMajorVersion(request, session);
         YoutubeiResponses.PlayerInfo info = new YoutubeiResponses.PlayerInfo();
         if (!InnertubeEndpoint.isValidVideoId(videoId)) {
@@ -2696,6 +2700,10 @@ public class YoutubeiEndpoint implements Endpoint {
         }
         boolean watchLookupFailed = populateStoryboard(info, player, videoId, config, version, playable);
         populateInfoCards(info, player, videoId, config, version, playable, watchLookupFailed);
+        StringBuilder offered = new StringBuilder();
+        for (YoutubeiResponses.StreamFormat f : info.formats) offered.append(' ').append(f.itag);
+        Log.i(TAG, "player " + videoId + " (" + mode + "): itags" + offered
+                + ", " + info.captions.size() + " subtitle track(s)");
         return protobuf(YoutubeiResponses.player(info, version));
     }
 

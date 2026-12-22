@@ -11,6 +11,7 @@ import java.util.regex.Pattern;
  */
 final class PlayerSwitch implements Endpoint {
     private static final Pattern APP_VERSION = Pattern.compile("youtube/(\\d+)\\.");
+    private static final Pattern APP_MINOR = Pattern.compile("youtube/\\d+\\.(\\d+)");
     private final Endpoint legacy;
     private final Endpoint innertube;
 
@@ -22,8 +23,24 @@ final class PlayerSwitch implements Endpoint {
     @Override
     public NanoHTTPD.Response handle(NanoHTTPD.IHTTPSession session, String[] pathParams, Config config, Ctx context)
             throws Exception {
-        return (majorVersion(session.getHeaders().get("user-agent")) >= 10 ? innertube : legacy)
+        return (usesInnertubeAnswer(session.getHeaders().get("user-agent")) ? innertube : legacy)
                 .handle(session, pathParams, config, context);
+    }
+
+    /**
+     * 10.x and newer, and 5.10-5.18 (2015), which read the same answer as 10.x (quality list, subtitle tracks,
+     * videoDetails); 5.1-5.2 keep the 2014 answer.
+     */
+    static boolean usesInnertubeAnswer(String userAgent) {
+        int major = majorVersion(userAgent);
+        return major >= 10 || (major == 5 && minorVersion(userAgent) >= 10);
+    }
+
+    /** The app's minor version from its User-Agent, or 0 when absent. */
+    static int minorVersion(String userAgent) {
+        if (userAgent == null) return 0;
+        Matcher m = APP_MINOR.matcher(userAgent);
+        return m.find() ? Integer.parseInt(m.group(1)) : 0;
     }
 
     /** The app's major version from its User-Agent, or 0 when absent. */
