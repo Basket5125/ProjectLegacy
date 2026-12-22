@@ -1706,39 +1706,69 @@ public class YoutubeiEndpoint implements Endpoint {
      * the video last opened brings its related videos along, and the chart fills the rest. The
      * sources take turns, so the feed is not one search followed by another.
      */
-    private static List<InnertubeEndpoint.Video> profiledFeed(TasteProfile taste, String region,
-                                                              Config config, Ctx context) {
-        List<List<InnertubeEndpoint.Video>> sources = new ArrayList<List<InnertubeEndpoint.Video>>();
-        for (String query : taste.searches(SEARCHES_USED)) {
-            try {
-                InnertubeEndpoint.SearchPage page = InnertubeEndpoint.searchPage(query, 1,
-                        PER_SEARCH, config, context);
-                sources.add(InnertubeEndpoint.completeFeedVideos(page.videos));
-            } catch (Exception e) {
-                Log.i(TAG, "Nothing for " + query + " in the home feed: " + e);
+    /** The sources of the home feed, loaded side by side; not {@link #LOADERS}, which they use. */
+    private static final ExecutorService FEED_SOURCES =
+            MemoryBudget.pool("home-source", 8, Thread.NORM_PRIORITY, 16);
+
+    /** {@code task} as a pool thread runs it, with the request's signed-in or anonymous state. */
+    private static <T> Callable<T> sameAuth(final Callable<T> task) {
+        final boolean anonymous = YouTubeAuth.isAnonymousRequest();
+        return new Callable<T>() {
+            @Override public T call() throws Exception {
+                boolean was = YouTubeAuth.isAnonymousRequest();
+                try {
+                    YouTubeAuth.setAnonymous(anonymous);
+                    return task.call();
+                } finally {
+                    YouTubeAuth.setAnonymous(was);
+                }
             }
+        };
+    }
+
+    private static List<InnertubeEndpoint.Video> profiledFeed(TasteProfile taste, String region,
+                                                              final Config config, final Ctx context) {
+        // Every source is its own request; asked one after another they took seconds each.
+        List<Future<List<InnertubeEndpoint.Video>>> pending = new ArrayList<Future<List<InnertubeEndpoint.Video>>>();
+        for (final String query : taste.searches(SEARCHES_USED)) {
+            pending.add(FEED_SOURCES.submit(sameAuth(new Callable<List<InnertubeEndpoint.Video>>() {
+                @Override public List<InnertubeEndpoint.Video> call() throws Exception {
+                    InnertubeEndpoint.SearchPage page = InnertubeEndpoint.searchPage(query, 1,
+                            PER_SEARCH, config, context);
+                    return InnertubeEndpoint.completeFeedVideos(page.videos);
+                }
+            })));
         }
         // What the last videos watched lead to, which is how YouTube's own feed is mostly built.
-        for (String watched : taste.lastVideos(WATCHED_USED)) {
-            try {
-                sources.add(InnertubeEndpoint.relatedPage(watched, 0, PER_SEARCH, config).videos);
-            } catch (Exception e) {
-                Log.i(TAG, "No related videos for the home feed: " + e);
-            }
+        for (final String watched : taste.lastVideos(WATCHED_USED)) {
+            pending.add(FEED_SOURCES.submit(sameAuth(new Callable<List<InnertubeEndpoint.Video>>() {
+                @Override public List<InnertubeEndpoint.Video> call() throws Exception {
+                    return InnertubeEndpoint.relatedPage(watched, 0, PER_SEARCH, config).videos;
+                }
+            })));
         }
         // The newest videos of the channels watched: the part of the feed that changes by itself.
-        for (String channelId : taste.watchedChannels(CHANNELS_USED)) {
-            try {
-                ChannelEndpoint.Uploads uploads = ChannelEndpoint.loadUploads(channelId,
-                        PER_SEARCH, config);
-                List<InnertubeEndpoint.Video> newest = slice(uploads.videos, 0, PER_SEARCH);
-                for (InnertubeEndpoint.Video video : newest) {
-                    if (video.channel.isEmpty()) video.channel = uploads.channelName;
-                    if (video.channelId.isEmpty()) video.channelId = channelId;
+        for (final String channelId : taste.watchedChannels(CHANNELS_USED)) {
+            pending.add(FEED_SOURCES.submit(sameAuth(new Callable<List<InnertubeEndpoint.Video>>() {
+                @Override public List<InnertubeEndpoint.Video> call() throws Exception {
+                    ChannelEndpoint.Uploads uploads = ChannelEndpoint.loadUploads(channelId,
+                            PER_SEARCH, config);
+                    List<InnertubeEndpoint.Video> newest = slice(uploads.videos, 0, PER_SEARCH);
+                    for (InnertubeEndpoint.Video video : newest) {
+                        if (video.channel.isEmpty()) video.channel = uploads.channelName;
+                        if (video.channelId.isEmpty()) video.channelId = channelId;
+                    }
+                    return newest;
                 }
-                sources.add(newest);
+            })));
+        }
+        List<List<InnertubeEndpoint.Video>> sources = new ArrayList<List<InnertubeEndpoint.Video>>();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        for (Future<List<InnertubeEndpoint.Video>> source : pending) {
+            try {
+                sources.add(source.get(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS));
             } catch (Exception e) {
-                Log.i(TAG, "No uploads of " + channelId + " for the home feed: " + e);
+                Log.i(TAG, "A home feed source failed: " + e);
             }
         }
 
@@ -3235,7 +3265,7 @@ public class YoutubeiEndpoint implements Endpoint {
     }
 
     /** One thread for the disk copies, so they never hold up an answer or each other. */
-    private static final ExecutorService WRITERS = Executors.newSingleThreadExecutor(
+    private static final ExecutorService WRITERS = MemoryBudget.idlePool(1,
             new java.util.concurrent.ThreadFactory() {
                 @Override
                 public Thread newThread(Runnable task) {

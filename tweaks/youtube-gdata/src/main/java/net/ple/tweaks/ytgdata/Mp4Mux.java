@@ -414,7 +414,7 @@ final class Mp4Mux {
      * instance's latency, not the link: more of them at once is what makes the classic layout
      * start sooner (sixteen, the size of the keep-alive pool).
      */
-    private static final ExecutorService HEADERS = Executors.newFixedThreadPool(32, new DownloadThreads());
+    private static final ExecutorService HEADERS = MemoryBudget.idlePool(32, new DownloadThreads());
 
     /**
      * The audio stream of a video, remuxed from its fragments into one classic MP4 (a single moov
@@ -427,6 +427,10 @@ final class Mp4Mux {
     /** Keep a whole stream in memory, keyed by a "mem:&lt;id&gt;" url, so the remux reads it without HTTP. */
     static void putBuffer(String id, byte[] data) {
         BUFFERS.put(id, data);
+    }
+
+    static void clearMemory() {
+        BUFFERS.clear();
     }
 
     static void dropBuffer(String id) {
@@ -919,7 +923,7 @@ final class Mp4Mux {
         return new MuxInputStream(plan, from);
     }
 
-    private static final ExecutorService DOWNLOADS = Executors.newFixedThreadPool(3,
+    private static final ExecutorService DOWNLOADS = MemoryBudget.idlePool(3,
             new DownloadThreads());
 
     private static final class DownloadThreads implements ThreadFactory {
@@ -976,7 +980,7 @@ final class Mp4Mux {
      */
     private static final int PART_BYTES = 512 * 1024;
 
-    private static final ExecutorService PARTS = Executors.newFixedThreadPool(8, new DownloadThreads());
+    private static final ExecutorService PARTS = MemoryBudget.idlePool(8, new DownloadThreads());
 
     /**
      * What the link from the instance to this phone carries, in bytes per second, measured on

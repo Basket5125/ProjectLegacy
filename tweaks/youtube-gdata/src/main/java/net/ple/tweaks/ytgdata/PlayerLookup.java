@@ -178,8 +178,11 @@ public class PlayerLookup {
         return visitorData == null ? "" : visitorData;
     }
 
-    /** A player answer is the heaviest thing this proxy keeps, so few of them are held. */
-    private static final int PLAYER_CACHE_LIMIT = MemoryBudget.entries(64);
+    /**
+     * A player answer is the heaviest thing this proxy keeps, so few of them are held: every
+     * object kept is walked by each garbage collection, which on Dalvik stops the whole engine.
+     */
+    private static final int PLAYER_CACHE_LIMIT = MemoryBudget.entries(24);
     private static final Map<String, JSONObject> PLAYER_CACHE =
             new LinkedHashMap<String, JSONObject>(16, 0.75f, true);
     private static final Map<String, Object> PLAYER_LOCKS = new HashMap<String, Object>();

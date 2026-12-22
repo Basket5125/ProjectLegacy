@@ -423,21 +423,31 @@ public class PlaylistEndpoint implements Endpoint {
         return false;
     }
 
+    /**
+     * The nearest {@code key} object, level by level: the headers looked for sit next to the
+     * list of videos, and a search going depth first walked the whole list (a megabyte on a
+     * channel's uploads) before reaching them, or for nothing when the page has none.
+     */
     private static JSONObject findObject(Object node, String key) {
-        if (node instanceof JSONObject) {
-            JSONObject object = (JSONObject) node;
-            JSONObject found = object.optJSONObject(key);
-            if (found != null) return found;
-            java.util.Iterator<String> names = object.keys();
-            if (names != null) for (int i = 0; names.hasNext(); i++) {
-                found = findObject(object.opt(names.next()), key);
+        java.util.ArrayDeque<Object> level = new java.util.ArrayDeque<Object>();
+        level.add(node);
+        while (!level.isEmpty()) {
+            Object next = level.poll();
+            if (next instanceof JSONObject) {
+                JSONObject object = (JSONObject) next;
+                JSONObject found = object.optJSONObject(key);
                 if (found != null) return found;
-            }
-        } else if (node instanceof JSONArray) {
-            JSONArray array = (JSONArray) node;
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject found = findObject(array.opt(i), key);
-                if (found != null) return found;
+                java.util.Iterator<String> names = object.keys();
+                if (names != null) while (names.hasNext()) {
+                    Object child = object.opt(names.next());
+                    if (child instanceof JSONObject || child instanceof JSONArray) level.add(child);
+                }
+            } else if (next instanceof JSONArray) {
+                JSONArray array = (JSONArray) next;
+                for (int i = 0; i < array.length(); i++) {
+                    Object child = array.opt(i);
+                    if (child instanceof JSONObject || child instanceof JSONArray) level.add(child);
+                }
             }
         }
         return null;

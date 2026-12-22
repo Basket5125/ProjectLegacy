@@ -182,6 +182,25 @@ public final class YouTubeGDataTweak extends AbstractTweak {
         HomePreloader.stop();
     }
 
+    @Override
+    public void onUnload() throws Exception {
+        // An update loads the new classes next to these; whatever still points at them (a
+        // request finishing, a pool thread waiting out its idle time) should not also keep
+        // tens of megabytes of answers, which every garbage collection would walk through.
+        HomePreloader.stop();
+        PlayerLookup.clearMemory();
+        YoutubeiEndpoint.clearMemory();
+        InnertubeEndpoint.clearMemory();
+        ChannelEndpoint.clearMemory();
+        PlaylistEndpoint.clearMemory();
+        InvidiousLookup.clearMemory();
+        ChannelNames.clearMemory();
+        AudioWarmup.clearMemory();
+        VideoRedirectEndpoint.clearMemory();
+        Mp4Mux.clearMemory();
+        super.onUnload();
+    }
+
     private static void register(Router router, String host, Object[][] routes) {
         for (Object[] r : routes) {
             String pattern = (String) r[0];

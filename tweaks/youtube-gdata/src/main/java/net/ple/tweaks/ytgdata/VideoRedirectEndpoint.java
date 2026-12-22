@@ -17,7 +17,8 @@ public class VideoRedirectEndpoint implements Endpoint {
             new java.util.LinkedHashMap<String, Mp4Mux.Plan>(8, 0.75f, true) {
                 @Override
                 protected boolean removeEldestEntry(java.util.Map.Entry<String, Mp4Mux.Plan> eldest) {
-                    return size() > 8;
+                    // A plan holds tens of thousands of pieces and is on disk as well (PLAN_AREA).
+                    return size() > 3;
                 }
             };
 
@@ -26,6 +27,12 @@ public class VideoRedirectEndpoint implements Endpoint {
      * phone while playing (see {@link Mp4Mux}). Players request the file several times with
      * Range headers, so the layout is kept per video.
      */
+    static void clearMemory() {
+        synchronized (PLANS) {
+            PLANS.clear();
+        }
+    }
+
     /** YouTube answers 403 past about a minute when a URL needs a PO token: probe the end. */
     private static boolean endReachable(JSONObject format) {
         long length = format.optLong("contentLength", 0);

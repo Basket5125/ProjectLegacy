@@ -564,7 +564,7 @@ public class InnertubeEndpoint implements Endpoint {
         }
     }
 
-    private static final ExecutorService PREFETCH = Executors.newSingleThreadExecutor(
+    private static final ExecutorService PREFETCH = MemoryBudget.idlePool(1,
             new java.util.concurrent.ThreadFactory() {
                 @Override
                 public Thread newThread(Runnable task) {
@@ -610,11 +610,12 @@ public class InnertubeEndpoint implements Endpoint {
                     next.add(loaded.videos.get(i).copy());
                 }
             }
-            // Warm the metadata caches only; nothing waits for these lookups.
+            // Warm the metadata caches only; nothing waits for these lookups, so they run on
+            // a few low-priority threads and leave the CPU and the network to the screen in use.
             for (Video video : next) {
                 if (!isValidVideoId(video.id)) continue;
-                ENRICH_POOL.submit(new MetadataTask(video, config, context));
-                if (config.getYouTubeApiKey().isEmpty()) ENRICH_POOL.submit(new LikesTask(video, context, config.getBool("ryd_enabled", true)));
+                WARMERS.submit(new MetadataTask(video, config, context));
+                if (config.getYouTubeApiKey().isEmpty()) WARMERS.submit(new LikesTask(video, context, config.getBool("ryd_enabled", true)));
             }
         }
     }
@@ -1923,7 +1924,7 @@ public class InnertubeEndpoint implements Endpoint {
 
         String response = HttpClient.postJson(url.toString(), payload.toString(), userAgent, headers,
                 connectTimeout, readTimeout);
-        JSONObject result = new JSONObject(response);
+        JSONObject result = FastJson.parseObject(response);
         if (result.has("error")) {
             throw new IOException("YouTube Innertube " + endpoint + " returned an error: "
                     + result.opt("error"));
@@ -2596,6 +2597,10 @@ public class InnertubeEndpoint implements Endpoint {
      */
     private static final ExecutorService ENRICH_POOL =
             MemoryBudget.pool("metadata", 10, Thread.NORM_PRIORITY - 1, 128);
+
+    /** Metadata read ahead for pages not shown yet. */
+    private static final ExecutorService WARMERS =
+            MemoryBudget.pool("metadata-ahead", 3, Thread.MIN_PRIORITY + 1, 48);
 
     /**
      * Fills in metadata within {@link #ENRICH_BUDGET_MS}.

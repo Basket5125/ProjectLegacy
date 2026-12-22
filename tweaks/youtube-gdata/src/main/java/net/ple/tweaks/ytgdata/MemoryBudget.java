@@ -65,6 +65,18 @@ final class MemoryBudget {
         return pool;
     }
 
+    /**
+     * A pool of {@code size} threads that end after half a minute without work. Executors'
+     * fixed pools keep theirs for good, and a thread that never ends keeps this tweak's classes,
+     * and every cache they hold, in memory after an update has loaded the new ones.
+     */
+    static ExecutorService idlePool(int size, ThreadFactory factory) {
+        ThreadPoolExecutor pool = new ThreadPoolExecutor(size, size, 30, TimeUnit.SECONDS,
+                new LinkedBlockingQueue<Runnable>(), factory);
+        pool.allowCoreThreadTimeOut(true);
+        return pool;
+    }
+
     private static ThreadFactory threads(final String name, final int priority) {
         return new ThreadFactory() {
             private int count;

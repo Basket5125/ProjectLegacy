@@ -109,6 +109,23 @@ account). YouTube 2.x has no Play services library and is not affected. Verified
 Verified on the Galaxy S4 (4.4.2) with the unmodified YouTube 14.38.53 (Google signature): sign-in, Home, Trending,
 Subscriptions, Inbox, Library and playback.
 
+## Speed on old phones
+
+The InnerTube answers behind a channel page run to several megabytes of JSON, and on a 2013 phone the time went into
+reading them and into Dalvik's garbage collector, which stops every thread while it walks the heap:
+
+- `FastJson` reads the answers into the same org.json objects, but from a char array, with shared field names, and
+  skips the logging, accessibility, colour-palette and hover-button fields (about half of a channel page) without
+  building them.
+- The caches that hold many objects are kept small (24 player answers, 3 mux layouts; both are cheap to rebuild or
+  are on disk), and the tweak's thread pools end their threads when idle, so an update does not leave the previous
+  version's classes and caches in memory. `onUnload` empties the in-memory caches.
+- The home feed's sources (searches, related videos, watched channels) load side by side; metadata read ahead for a
+  page not shown yet runs on a few low-priority threads.
+
+On the Galaxy S4 a channel page went from about 10 s to under 4 s; garbage-collection pauses dropped from about
+200 ms to about 50 ms.
+
 ## Limits
 
 - Signing in, subscriptions, ratings and favourites are not supported (account endpoints answer "not supported" or
