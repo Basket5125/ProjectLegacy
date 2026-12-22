@@ -8,14 +8,14 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Audio of a YouTube video from YouTube itself (InnerTube {@code player}), Google services only: no Invidious or
- * other community servers (user decision). Ported from the viitube proxy's PlayerLookup: the app clients whose
- * answers carry direct (non-ciphered) URLs are tried in order, and the original-language AAC track (itag 140 when
- * present) with its init/index ranges is returned for {@link Mp4Mux}.
+ * Audio of a YouTube video from YouTube itself (InnerTube {@code player}), straight from the phone: no Invidious or
+ * other community servers. The app clients whose answers carry direct (non-ciphered) URLs are tried in order, and
+ * the original-language AAC track (itag 140 when present) with its init/index ranges is returned for {@link Mp4Mux}.
  *
- * <p>Known limit (Dec 2026): without a PO token YouTube may cut adaptive URLs off after about a minute of media
- * (HTTP 403) or answer LOGIN_REQUIRED for some clients. Minting a PO token needs BotGuard in a WebView, which a
- * tweak cannot run; this class does not fall back to third-party servers.
+ * <p>IOS_PRODUCER (YouTube's creator app for iPhone) comes first: its links play to the end with neither a PO
+ * token nor the player script (tested December 2026, the client yt-dlp also uses). Without a PO token the other
+ * clients' links may be cut off after about a minute of media (HTTP 403); {@link GpmStream} then asks again with
+ * the clients that have not failed yet.
  */
 final class YouTubePlayer {
 
@@ -27,6 +27,9 @@ final class YouTubePlayer {
 
     /** {clientName, clientVersion, X-YouTube-Client-Name, User-Agent, osName, osVersion, make, model, sdk} */
     private static final String[][] PROFILES = {
+        {"IOS_PRODUCER", "0.147.945", "92",
+            "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+            "iPhone", "18.3.2.22D82", "Apple", "iPhone16,2", "0"},
         {"ANDROID_VR", "1.65.10", "28", String.format(VR_UA, "1.65.10"), "Android", "12L", "Oculus", "Quest 3", "32"},
         {"ANDROID_VR", "1.62.27", "28", String.format(VR_UA, "1.62.27"), "Android", "12L", "Oculus", "Quest 3", "32"},
         {"ANDROID", "21.29.366", "3",
@@ -66,15 +69,32 @@ final class YouTubePlayer {
     private YouTubePlayer() {
     }
 
+    /** How many clients there are to try. */
+    static int clientCount() {
+        return PROFILES.length;
+    }
+
     static Audio audio(String videoId, Config config) throws IOException {
+        return audio(videoId, config, java.util.Collections.<String>emptySet());
+    }
+
+    /**
+     * The audio of a video from the first client that answers with one, skipping the clients in {@code failed}
+     * (named as {@link Audio#client}: their links were refused or cut off).
+     */
+    static Audio audio(String videoId, Config config, java.util.Set<String> failed) throws IOException {
         synchronized (CACHE) {
             Object[] kept = CACHE.get(videoId);
-            if (kept != null && System.currentTimeMillis() - (Long) kept[1] < STREAM_MAX_AGE_MS) {
+            if (kept != null && System.currentTimeMillis() - (Long) kept[1] < STREAM_MAX_AGE_MS
+                    && !failed.contains(((Audio) kept[0]).client)) {
                 return (Audio) kept[0];
             }
         }
         IOException last = null;
         for (String[] p : PROFILES) {
+            if (failed.contains(p[0] + " " + p[1])) {
+                continue;
+            }
             try {
                 JSONObject player = fetch(videoId, p, config);
                 JSONObject status = player.optJSONObject("playabilityStatus");
@@ -84,7 +104,7 @@ final class YouTubePlayer {
                             + (status == null ? "" : status.optString("reason", "")));
                     continue;
                 }
-                JSONObject format = pickAudio(player);
+                JSONObject format = pickAudio(player, config.getString("audio_quality", "high"));
                 if (format == null) {
                     Log.i(TAG, p[0] + " " + p[1] + ": no direct AAC audio");
                     continue;
@@ -159,11 +179,17 @@ final class YouTubePlayer {
         return visitorData;
     }
 
-    /**
-     * The original-language, non-DRC AAC track with a direct URL and init/index ranges; itag 140 preferred
-     * (as in the proxy's findAudioFormat), else the highest bitrate.
-     */
     static JSONObject pickAudio(JSONObject player) {
+        return pickAudio(player, "high");
+    }
+
+    /**
+     * The original-language, non-DRC AAC track with a direct URL and init/index ranges. "high" takes the
+     * highest bitrate, "normal" itag 140 (128 kbit/s), "low" itag 139 (48 kbit/s); a missing itag falls back
+     * to the highest bitrate.
+     */
+    static JSONObject pickAudio(JSONObject player, String quality) {
+        int wanted = "low".equals(quality) ? 139 : "normal".equals(quality) ? 140 : 0;
         JSONObject streaming = player.optJSONObject("streamingData");
         JSONArray formats = streaming == null ? null : streaming.optJSONArray("adaptiveFormats");
         if (formats == null) {
@@ -184,7 +210,8 @@ final class YouTubePlayer {
             boolean defaultTrack = track == null || track.optBoolean("audioIsDefault", false);
             boolean drc = f.optBoolean("isDrc", false);
             long score = (defaultTrack ? 4000000000L : 0) + (drc ? 0 : 2000000000L)
-                    + (f.optInt("itag") == 140 ? 1000000000L : 0) + f.optInt("averageBitrate", f.optInt("bitrate", 0));
+                    + (wanted != 0 && f.optInt("itag") == wanted ? 1000000000L : 0)
+                    + f.optInt("averageBitrate", f.optInt("bitrate", 0));
             if (score > bestScore) {
                 bestScore = score;
                 best = f;

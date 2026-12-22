@@ -66,7 +66,7 @@ final class GpmResponses {
         for (MusicSearch.Track song : tracks) covers.add(song.videoId);
         // Register the covers' addresses first (track() does), then fetch them in the background.
         // Build the top result's audio ahead of the tap, so the first play does not wait. Only the
-        // top one: the phone's bandwidth to Invidious is the limit, so warming more would slow the
+        // top one: the phone's bandwidth to YouTube is the limit, so warming more would slow the
         // track the user actually taps.
         GpmStream.warm(tracks.get(0).videoId, config);
         StringBuilder entries = new StringBuilder();

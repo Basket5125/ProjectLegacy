@@ -2,9 +2,9 @@
   "formatVersion": 1,
   "id": "net.ple.play-music",
   "name": "Google Play Music Revival",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "author": { "name": "PLE" },
-  "description": "Brings the old Google Play Music app (5.x) back with YouTube Music: search, Explore and playback. Answers the app's skyjam API at www.googleapis.com/sj/v1 and its stream requests at android.clients.google.com/music/mplay; audio comes from an Invidious instance and is remuxed to a classic MP4 the old player can play. Other traffic to these hosts is passed through unchanged. Ported from the viitube proxy (MIT).",
+  "description": "Brings the old Google Play Music app (5.x) back with YouTube Music: search, Explore and playback. Answers the app's skyjam API at www.googleapis.com/sj/v1 and its stream requests at android.clients.google.com/music/mplay; audio comes straight from YouTube (no Invidious) and is remuxed to a classic MP4 the old player can play. Other traffic to these hosts is passed through unchanged. Ported from the viitube proxy (MIT).",
   "sdkVersion": 1,
   "android": { "minSdk": 9 },
   "targets": [
@@ -21,8 +21,6 @@
   "settings": [
     { "key": "music_language", "type": "string", "label": "YouTube Music language (hl)", "default": "pl", "maxLength": 8 },
     { "key": "music_region", "type": "string", "label": "YouTube Music region (gl)", "default": "PL", "maxLength": 4 },
-    { "key": "audio_quality", "type": "enum", "label": "Audio quality", "values": ["high", "normal", "low"], "default": "high" },
-    { "key": "invidious_instance", "type": "string", "label": "Invidious instance (empty = automatic)", "default": "", "maxLength": 200 },
-    { "key": "invidious_list_url", "type": "string", "label": "Invidious instance list URL", "default": "http://144.31.189.129/notPipe.json", "maxLength": 200 }
+    { "key": "audio_quality", "type": "enum", "label": "Audio quality", "values": ["high", "normal", "low"], "default": "high" }
   ]
 }

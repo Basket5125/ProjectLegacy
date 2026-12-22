@@ -89,6 +89,9 @@ final class HttpClient {
                 r = client().execute(UpstreamRequest.get(url).header("User-Agent", userAgent)
                         .header("Range", "bytes=" + start + "-" + end));
                 int status = r.statusCode();
+                if (status == 401 || status == 403 || status == 404 || status == 416) {
+                    throw new RefusedException("HTTP " + status + " for media range");
+                }
                 if (status != 206 && status != 200) {
                     throw new IOException("HTTP " + status + " for media range");
                 }
@@ -116,6 +119,8 @@ final class HttpClient {
                     throw new IOException("Short media range: " + read + "/" + expected);
                 }
                 return data;
+            } catch (RefusedException e) {
+                throw e; // the link is refused: asking again only waits
             } catch (IOException e) {
                 last = e;
             } finally {
@@ -125,6 +130,15 @@ final class HttpClient {
             }
         }
         throw last;
+    }
+
+    /** The server refused the link itself (expired, blocked or cut off); retrying it does not help. */
+    static final class RefusedException extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        RefusedException(String message) {
+            super(message);
+        }
     }
 
     /** {bytes, content type} of a whole resource; null on a non-2xx answer. */
