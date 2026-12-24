@@ -48,6 +48,20 @@ final class OldAppSetup {
         return Math.max(0, weeks) * week;
     }
 
+    /**
+     * Whole weeks by which rows stored under an earlier clock shift run ahead of the app's clock: the shift
+     * changes in whole weeks (plus at most a zone-correction hour), so the newest stored message, {@code
+     * newestMs} in app time, lies that many weeks minus its age past {@code appNowMs}. 0 if it is not a day ahead.
+     */
+    static long staleWeeks(long newestMs, long appNowMs) {
+        long ahead = newestMs - appNowMs;
+        if (ahead <= DAY * 1000L) {
+            return 0;
+        }
+        long week = 7 * DAY * 1000L;
+        return (ahead - 2 * 3600000L + week - 1) / week;
+    }
+
     /** {@code offset} rounded to whole weeks (drops an earlier time-zone correction). */
     static long wholeWeeks(long offset) {
         long week = 7 * DAY;

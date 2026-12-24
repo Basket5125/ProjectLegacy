@@ -377,6 +377,26 @@ final class HistoryImport {
         return dropped;
     }
 
+    /** See {@link OldAppSetup#staleWeeks}; returns the weeks moved. */
+    static long shiftStale(SQLiteDatabase db, long offsetSeconds) {
+        long appNow = (System.currentTimeMillis() / 1000 - offsetSeconds) * 1000L;
+        Cursor c = db.rawQuery("SELECT MAX(timestamp) FROM messages", null);
+        long newest;
+        try {
+            newest = c.moveToFirst() ? c.getLong(0) : 0;
+        } finally {
+            c.close();
+        }
+        long weeks = OldAppSetup.staleWeeks(newest, appNow);
+        if (weeks > 0) {
+            long ms = weeks * 7 * OldAppSetup.DAY * 1000L;
+            db.execSQL("UPDATE messages SET timestamp = timestamp - " + ms + " WHERE timestamp > 0");
+            db.execSQL("UPDATE messages SET received_timestamp = received_timestamp - " + ms
+                    + " WHERE received_timestamp > 0");
+        }
+        return weeks;
+    }
+
     /**
      * WhatsApp 2.11 shows a chat in row order ({@code _id}), not by time. Rows imported after newer live ones
      * land at the end, so a chat whose row order differs from its time order is rewritten in time order.
@@ -454,6 +474,10 @@ final class HistoryImport {
                         db.delete("chat_list", "key_remote_jid=?", new String[] {legacy});
                     }
                 }
+                // Rows stored before the clock shift changed (a window jump, or PLE's data cleared) carry the old
+                // shift and sit in the app's future: a chat then ends on them, new messages sort above them and
+                // the chat stays at the top of the list. Move them back by the whole weeks the shift changed.
+                shiftStale(db, offsetSeconds);
                 // The app's own "subject" notice rows without an author crash ConversationRowDivider.
                 db.delete("messages", "key_remote_jid LIKE '%@g.us' AND key_from_me=1 AND status=6 "
                         + "AND remote_resource IS NULL", null);

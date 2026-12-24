@@ -78,4 +78,15 @@ class OldAppSetupTest {
         assertEquals("48500100200", FunXmppServer.normalize("500100200", "48"));
         assertEquals(null, FunXmppServer.normalize("112", "48"));
     }
+
+    @Test
+    void staleWeeksUndoesAClockShiftChange() {
+        long week = 7 * OldAppSetup.DAY * 1000L;
+        long now = 1399570000000L;
+        assertEquals(0, OldAppSetup.staleWeeks(now - 60000L, now)); // In the past: nothing to undo.
+        assertEquals(0, OldAppSetup.staleWeeks(now + 3600000L, now)); // A server clock a bit ahead.
+        assertEquals(1, OldAppSetup.staleWeeks(now + 5 * OldAppSetup.DAY * 1000L, now)); // Offset grew by a week.
+        assertEquals(1, OldAppSetup.staleWeeks(now + week + 3600000L, now)); // Same, with a zone-correction hour.
+        assertEquals(11, OldAppSetup.staleWeeks(now + 11 * week - OldAppSetup.DAY * 1000L, now)); // Window jump.
+    }
 }
