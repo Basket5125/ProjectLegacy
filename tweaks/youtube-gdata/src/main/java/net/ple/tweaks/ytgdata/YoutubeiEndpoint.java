@@ -1369,7 +1369,7 @@ public class YoutubeiEndpoint implements Endpoint {
             }
             return videos;
         } catch (Exception e) {
-            Log.w(TAG, "Popular videos unavailable (" + gl + " " + category + "): " + e);
+            Log.w(TAG, "Popular videos unavailable (" + gl + " " + category + ", hl " + InnertubeEndpoint.hl(config) + "): " + e);
             return new ArrayList<InnertubeEndpoint.Video>();
         }
     }

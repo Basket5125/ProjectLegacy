@@ -41,10 +41,33 @@ public class InnertubeEndpoint implements Endpoint {
      * the feeds and the data no longer come back in English on a non-English phone.
      */
     static String hl(Config config) {
-        String configured = config.getString("hl", "").trim();
-        if (!configured.isEmpty()) return configured;
-        String device = java.util.Locale.getDefault().getLanguage();
-        return device == null || device.isEmpty() ? "en" : device;
+        String configured = languageTag(config.getString("hl", ""));
+        if (configured != null) return configured;
+        String device = languageTag(java.util.Locale.getDefault().getLanguage());
+        return device == null ? "en" : device;
+    }
+
+    /**
+     * {@code value} as the language tag YouTube accepts ("pt-BR", "pt_br" and " PT " become "pt-BR", "pt-BR"
+     * and "pt"; Java's old codes iw, in and ji become he, id and yi), or null if it is no language tag: YouTube
+     * answers an unknown hl, such as "pt-br" or "Portuguese", with 400 on every request.
+     */
+    static String languageTag(String value) {
+        if (value == null) return null;
+        String[] parts = value.trim().replace('_', '-').split("-", -1);
+        if (parts.length > 2 || !parts[0].matches("[A-Za-z]{2,3}")) return null;
+        String language = parts[0].toLowerCase(Locale.US);
+        if ("iw".equals(language)) language = "he";
+        else if ("in".equals(language)) language = "id";
+        else if ("ji".equals(language)) language = "yi";
+        if (parts.length == 1) return language;
+        String region = parts[1];
+        if (region.matches("[A-Za-z]{2}")) return language + "-" + region.toUpperCase(Locale.US);
+        if (region.matches("[A-Za-z]{4}")) {
+            return language + "-" + region.substring(0, 1).toUpperCase(Locale.US)
+                    + region.substring(1).toLowerCase(Locale.US);
+        }
+        return null;
     }
 
     public static JSONObject context(Config config) throws JSONException {
