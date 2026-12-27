@@ -74,7 +74,7 @@ public class VideoRedirectEndpoint implements Endpoint {
 
     private static NanoHTTPD.Response muxed(NanoHTTPD.IHTTPSession session, String videoId,
                                             Config config, int maxHeight) throws Exception {
-        Mp4Mux.Plan plan = plan(videoId, config, maxHeight, newPlayer(session));
+        Mp4Mux.Plan plan = planWithin(videoId, config, maxHeight, newPlayer(session), PLAN_WAIT_MS);
 
         long start = 0;
         long end = plan.length - 1;
@@ -109,6 +109,53 @@ public class VideoRedirectEndpoint implements Endpoint {
         if (partial) response.addHeader("Content-Range", "bytes " + start + "-" + end + "/" + plan.length);
         response.addHeader("Cache-Control", "no-cache, no-store");
         return response;
+    }
+
+    /**
+     * How long the player's request waits for a plan being built. Building reads the header of every
+     * fragment, and on a slow phone or line a long video takes longer than the engine's 30 s limit for a
+     * request: the request then gets 360p now, and the plan, finished in the background, serves the next play.
+     */
+    private static final long PLAN_WAIT_MS = 15000L;
+
+    private static final java.util.concurrent.ExecutorService PLAN_POOL =
+            java.util.concurrent.Executors.newCachedThreadPool(new java.util.concurrent.ThreadFactory() {
+                @Override
+                public Thread newThread(Runnable r) {
+                    Thread t = new Thread(r, "ple-mux-plan");
+                    t.setDaemon(true);
+                    return t;
+                }
+            });
+
+    /** The plan is still being built (see {@link #PLAN_WAIT_MS}); it is kept, not forgotten. */
+    static final class PlanPending extends java.io.IOException {
+        private static final long serialVersionUID = 1L;
+
+        PlanPending(String message) {
+            super(message);
+        }
+    }
+
+    static Mp4Mux.Plan planWithin(final String videoId, final Config config, final int maxHeight,
+                                  final boolean newPlayer, long waitMs) throws Exception {
+        java.util.concurrent.Future<Mp4Mux.Plan> building = PLAN_POOL.submit(
+                new java.util.concurrent.Callable<Mp4Mux.Plan>() {
+                    @Override
+                    public Mp4Mux.Plan call() throws Exception {
+                        return plan(videoId, config, maxHeight, newPlayer);
+                    }
+                });
+        try {
+            return building.get(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            throw new PlanPending(maxHeight + "p of " + videoId + " not ready after " + waitMs
+                    + " ms, finishing in the background");
+        } catch (java.util.concurrent.ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof Exception) throw (Exception) cause;
+            throw e;
+        }
     }
 
     /** One lock per plan, so a warm-up and the player's own request never build it twice. */
@@ -424,7 +471,7 @@ public class VideoRedirectEndpoint implements Endpoint {
                     return muxed(session, videoId, config, 360);
                 } catch (Exception e) {
                     Log.w("VideoRedirect", "No muxed 360p for " + videoId + ": " + e);
-                    forgetPlans(videoId);
+                    if (!(e instanceof PlanPending)) forgetPlans(videoId);
                 }
             }
             if (InvidiousLookup.hasInstance(config)) {
@@ -434,6 +481,7 @@ public class VideoRedirectEndpoint implements Endpoint {
         }
         // The other formats are muxed from YouTube's own streams, or an instance's when YouTube
         // has none (see InvidiousLookup.streams); both keep working past the first minute.
+        boolean pending = false;
         if (shouldMux(wanted, mode, qs.containsKey("q"))) {
             int height = wanted > 0 ? wanted : defaultHeight(mode);
             for (int attempt = 0; attempt < 2; attempt++) {
@@ -442,6 +490,10 @@ public class VideoRedirectEndpoint implements Endpoint {
                 } catch (Exception e) {
                     Log.w("VideoRedirect", "No muxed " + height + "p for "
                             + videoId + " (attempt " + (attempt + 1) + "): " + e);
+                    if (e instanceof PlanPending) {
+                        pending = true;
+                        break;
+                    }
                     String reason = String.valueOf(e);
                     boolean refused = reason.contains("HTTP 401") || reason.contains("HTTP 403");
                     forgetPlans(videoId);
@@ -459,7 +511,7 @@ public class VideoRedirectEndpoint implements Endpoint {
             String single = InvidiousLookup.progressiveUrl(videoId, config);
             if (single != null) return redirectTo(single);
         }
-        if ("mux720".equals(mode) || "mux1080".equals(mode)) {
+        if (!pending && ("mux720".equals(mode) || "mux1080".equals(mode))) {
             try {
                 return muxed(session, videoId, config, defaultHeight(mode));
             } catch (Exception e) {
