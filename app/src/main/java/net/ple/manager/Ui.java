@@ -637,8 +637,13 @@ final class Ui {
 
     static void error(Activity a, String message) {
         if (!a.isFinishing()) {
-            new AlertDialog.Builder(a).setMessage(a.getString(R.string.error_prefix, message))
-                    .setPositiveButton(R.string.ok, null).show();
+            try {
+                new AlertDialog.Builder(a).setMessage(a.getString(R.string.error_prefix, message))
+                        .setPositiveButton(R.string.ok, null).show();
+            } catch (RuntimeException e) {
+                // "Adding window failed" / BadTokenException: the window went away between the check and the show.
+                toast(a, a.getString(R.string.error_prefix, message));
+            }
         }
     }
 

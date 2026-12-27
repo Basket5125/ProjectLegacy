@@ -178,12 +178,17 @@ public final class SystemActivity extends BaseActivity {
     @android.annotation.TargetApi(14)
     private static final class VpnConsent {
         static void request(android.app.Activity a, int requestCode) {
-            Intent i = android.net.VpnService.prepare(a);
-            if (i == null) {
-                Ui.toast(a, a.getString(R.string.vpn_allowed));
-                return;
+            try {
+                Intent i = android.net.VpnService.prepare(a);
+                if (i == null) {
+                    Ui.toast(a, a.getString(R.string.vpn_allowed));
+                    return;
+                }
+                a.startActivityForResult(i, requestCode);
+            } catch (RuntimeException e) {
+                // Some ROMs drop the system's VPN dialog (ActivityNotFoundException) or fail inside prepare (NPE).
+                Ui.toast(a, a.getString(R.string.vpn_dialog_missing));
             }
-            a.startActivityForResult(i, requestCode);
         }
     }
 

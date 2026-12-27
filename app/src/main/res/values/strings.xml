@@ -225,6 +225,7 @@
     <string name="vpn_step3">3. Turn a tweak on. The VPN starts by itself and stops when the last tweak is off.</string>
     <string name="btn_allow_vpn">Allow VPN</string>
     <string name="vpn_allowed">VPN allowed</string>
+    <string name="vpn_dialog_missing">This Android has no working VPN permission dialog, so the VPN mode can\'t start. Use root mode if the phone is rooted.</string>
     <string name="vpn_denied">VPN not allowed</string>
     <string name="settings_prefer_vpn">Use VPN mode even with root</string>
     <string name="settings_prefer_vpn_hint">Leaves system files untouched. Turn all tweaks off before switching.</string>

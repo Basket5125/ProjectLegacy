@@ -76,11 +76,16 @@ final class SetupActions {
     @TargetApi(14)
     private static final class VpnConsent {
         static boolean request(Activity a, int requestCode) {
-            Intent i = android.net.VpnService.prepare(a);
-            if (i == null) {
-                return false;
+            try {
+                Intent i = android.net.VpnService.prepare(a);
+                if (i == null) {
+                    return false;
+                }
+                a.startActivityForResult(i, requestCode);
+            } catch (RuntimeException e) {
+                // Some ROMs drop the system's VPN dialog (ActivityNotFoundException) or fail inside prepare (NPE).
+                Ui.toast(a, a.getString(R.string.vpn_dialog_missing));
             }
-            a.startActivityForResult(i, requestCode);
             return true;
         }
     }

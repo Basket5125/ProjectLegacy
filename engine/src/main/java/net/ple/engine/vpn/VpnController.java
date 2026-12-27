@@ -34,7 +34,15 @@ public final class VpnController {
 
     /** True if the system lets PLE run a VPN without asking (consent given, no other VPN app prepared). */
     public static boolean hasConsent(Context context) {
-        return Build.VERSION.SDK_INT >= 14 && VpnService.prepare(context) == null;
+        if (Build.VERSION.SDK_INT < 14) {
+            return false;
+        }
+        try {
+            return VpnService.prepare(context) == null;
+        } catch (RuntimeException e) {
+            // Some 4.4 ROMs throw NullPointerException from IConnectivityManager.prepareVpn: no VPN there.
+            return false;
+        }
     }
 
     public static boolean isRunning() {
