@@ -60,13 +60,24 @@ final class Translate {
             m.put("comments", preview != null ? preview : new JSONArray());
         }
         m.remove("preview_comments");
+        // 7.x crashes when one of these is missing: hidden like counts, posts made from a message's preview.
+        for (String k : new String[] {"like_count", "comment_count", "taken_at"}) {
+            if (m.isNull(k)) {
+                m.put(k, 0);
+            }
+        }
+        for (String k : new String[] {"has_liked", "photo_of_you", "caption_is_edited"}) {
+            if (m.isNull(k)) {
+                m.put(k, false);
+            }
+        }
         if (!m.has("has_more_comments")) {
             m.put("has_more_comments", m.optInt("comment_count", 0) > m.getJSONArray("comments").length());
         }
         if (m.isNull("caption")) {
             m.remove("caption");
         }
-        return m;
+        return Slim.post(m);
     }
 
     /**
@@ -74,6 +85,15 @@ final class Translate {
      * entries wrapped as {@code {"media":{...}}} are unwrapped. Paging fields pass through.
      */
     static String feed(String text, boolean videosAsPhotos) throws JSONException {
+        return items(text, videosAsPhotos).toString();
+    }
+
+    static JSONObject items(String text, boolean videosAsPhotos) throws JSONException {
+        return items(text, videosAsPhotos, true);
+    }
+
+    /** With {@code suggested} off, posts from accounts the user does not follow ({@code explore_story}) are left out. */
+    private static JSONObject items(String text, boolean videosAsPhotos, boolean suggested) throws JSONException {
         JSONObject in = new JSONObject(text);
         JSONArray out = new JSONArray();
         JSONArray src = in.optJSONArray("items");
@@ -87,6 +107,13 @@ final class Translate {
                 if (e == null) {
                     continue;
                 }
+                JSONObject story = e.optJSONObject("explore_story");
+                if (story != null) {
+                    if (!suggested || story.has("ad_id")) {
+                        continue;
+                    }
+                    e = story;
+                }
                 if (e.has("media_or_ad")) {
                     e = e.optJSONObject("media_or_ad");
                 } else if (!e.has("image_versions2") && !e.has("carousel_media") && e.has("media")) {
@@ -95,7 +122,32 @@ final class Translate {
                 add(out, seen, e, videosAsPhotos);
             }
         }
-        return page(in, out).toString();
+        return page(in, out);
+    }
+
+    /** Kinds of entries in a home feed page, for the log. */
+    static String entries(String text) {
+        StringBuilder b = new StringBuilder();
+        try {
+            JSONArray a = new JSONObject(text).optJSONArray("feed_items");
+            for (int i = 0; a != null && i < a.length(); i++) {
+                JSONObject e = a.optJSONObject(i);
+                JSONObject story = e == null ? null : e.optJSONObject("explore_story");
+                e = story == null ? e : story;
+                JSONObject m = e == null ? null : e.optJSONObject("media_or_ad");
+                m = m == null && story != null ? story.optJSONObject("media") : m;
+                b.append(i == 0 ? "" : ",").append(story == null ? "" : "suggested ").append(m != null ? m.has("ad_id") || m.has("dr_ad_type") ? "ad"
+                        : "post" + m.optInt("media_type") : e == null || e.names() == null ? "?" : e.names().optString(0));
+            }
+        } catch (JSONException e) {
+            return "?";
+        }
+        return "[" + b + "]";
+    }
+
+    /** The home feed, with the switch that makes 7.x show the Direct of 2015 instead of the older one. */
+    static JSONObject timeline(String text, boolean videosAsPhotos, boolean suggested) throws JSONException {
+        return items(text, videosAsPhotos, suggested).put("is_direct_v2_enabled", true);
     }
 
     /**
@@ -103,7 +155,7 @@ final class Translate {
      * {@code pageKey} names a second paging field the server wants back (e.g. {@code next_page}); it travels
      * inside {@code next_max_id} as {@code <max_id>~<page>} because the old app only returns max_id.
      */
-    static String collect(String text, boolean videosAsPhotos, String pageKey) throws JSONException {
+    static JSONObject collect(String text, boolean videosAsPhotos, String pageKey) throws JSONException {
         JSONObject in = new JSONObject(text);
         JSONArray out = new JSONArray();
         walk(in, out, new HashSet<String>(), videosAsPhotos, 0);
@@ -111,7 +163,7 @@ final class Translate {
         if (pageKey != null && in.has(pageKey) && res.has("next_max_id")) {
             res.put("next_max_id", res.getString("next_max_id") + "~" + in.get(pageKey));
         }
-        return res.toString();
+        return res;
     }
 
     /** Splits {@code <max_id>~<page>}; returns {max_id, page or null}. */
@@ -203,15 +255,8 @@ final class Translate {
             return false;
         }
         String t = text.trim();
-        if (!t.startsWith("{")) {
-            return false;
-        }
-        try {
-            new JSONObject(t);
-            return true;
-        } catch (JSONException e) {
-            return false;
-        }
+        // Only the ends: reading it all here would double the work, and every reader copes with a broken answer.
+        return t.startsWith("{") && t.endsWith("}");
     }
 
     private static JSONObject page(JSONObject in, JSONArray items) throws JSONException {

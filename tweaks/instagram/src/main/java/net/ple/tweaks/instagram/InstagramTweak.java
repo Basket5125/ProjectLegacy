@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.SecureRandom;
+import java.util.List;
 import java.util.Random;
 import java.util.TimeZone;
 import java.util.UUID;
@@ -14,6 +15,7 @@ import net.ple.sdk.Response;
 import net.ple.sdk.TweakContext;
 import net.ple.sdk.UpstreamRequest;
 import net.ple.sdk.UpstreamResponse;
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
@@ -35,6 +37,13 @@ public final class InstagramTweak extends AbstractTweak {
     private static final int MAX_DEPTH = 8;
     private final SecureRandom rnd = new SecureRandom();
     private final Cache cache = new Cache((int) Math.min(3 * 1024 * 1024, Runtime.getRuntime().maxMemory() / 24));
+    private final Posts posts = new Posts();
+    private final Limit limit = new Limit();
+    private Seen home;
+    private Seen explore;
+    /** One number for a stretch of use, as in today's app; a new one after half an hour without the home feed. */
+    private String visit = UUID.randomUUID().toString();
+    private long lastHome;
     /** One lock per group of calls, so two equal calls at once become one. */
     private final Object[] locks = new Object[16];
 
@@ -44,6 +53,8 @@ public final class InstagramTweak extends AbstractTweak {
         for (int i = 0; i < locks.length; i++) {
             locks[i] = new Object();
         }
+        home = new Seen(ctx.storage(), "seen_home");
+        explore = new Seen(ctx.storage(), "seen_explore");
         Handler h = new Handler() {
             @Override
             public Response handle(Request request) throws Exception {
@@ -68,6 +79,10 @@ public final class InstagramTweak extends AbstractTweak {
             return handle(ctx, request, path);
         } catch (Exception e) {
             ctx.log().warn(request.method() + " /api/v1/" + path + " failed; answering empty", e);
+            if (path.startsWith("direct_v2/")) {
+                // The app crashes on an answer without the chat; a refusal it can show.
+                return Response.json(400, Translate.fail("Could not reach Instagram. Try again."));
+            }
             return Response.json(200, path.startsWith("accounts/login")
                     ? Translate.fail("Could not reach Instagram. Check the connection and try again.")
                     : Translate.SAFE_EMPTY);
@@ -79,7 +94,7 @@ public final class InstagramTweak extends AbstractTweak {
         Form query = Form.parse(request.rawQuery());
         Form form = "POST".equals(method) ? Form.parse(new String(readBody(request), "UTF-8")) : new Form();
         Session session = session(ctx, request);
-        // Local answers: start-up housekeeping and features this tweak does not carry (direct, news, uploads).
+        // Local answers: start-up housekeeping and features this tweak does not carry (direct, what friends do, uploads).
         if (path.equals("accounts/login/")) {
             return login(ctx, form);
         }
@@ -90,10 +105,17 @@ public final class InstagramTweak extends AbstractTweak {
                 || path.startsWith("push/") || path.startsWith("filters/")) {
             return Response.json(200, "{\"status\":\"ok\",\"experiments\":[]}");
         }
-        if (path.startsWith("direct_share/") || path.startsWith("news") || path.startsWith("upload/")
+        if (path.startsWith("direct_share/") || path.startsWith("news") && !path.startsWith("news/inbox") || path.startsWith("upload/")
                 || path.startsWith("media/configure") || path.startsWith("discover/ayml")
                 || path.startsWith("friendships/suggested")) {
             return Response.json(200, Translate.SAFE_EMPTY);
+        }
+        if (path.startsWith("direct_v2/") && !"GET".equals(method)) {
+            // Of all changes only sending is passed on; read marks stay on the phone.
+            if (Direct.isMark(path) || !Direct.canSend(path)) {
+                return Direct.isMark(path) ? Response.json(200, "{\"status\":\"ok\"}")
+                        : Response.json(400, Translate.fail(Direct.CANNOT));
+            }
         }
         if (session == null) {
             return Response.json(403, "{\"status\":\"fail\",\"message\":\"login_required\"}");
@@ -103,7 +125,13 @@ public final class InstagramTweak extends AbstractTweak {
         if (!Cache.isRead(method, path)) {
             long left = Pause.left(ctx.storage(), System.currentTimeMillis());
             if (left > 0) {
-                return Response.json(400, Pause.message(left));
+                return Response.json(400, Pause.message(ctx.storage(), left));
+            }
+            if (limited(ctx)) {
+                left = limit.change(path.startsWith("direct_v2/"), System.currentTimeMillis());
+                if (left > 0) {
+                    return Response.json(400, Limit.message(left));
+                }
             }
             Response done = remote(ctx, request, path, method, form, session, vap, maxId).response();
             if ("POST".equals(method)) {
@@ -122,7 +150,11 @@ public final class InstagramTweak extends AbstractTweak {
             byte[] old = cache.get(key, now, Cache.STALE);
             long left = Pause.left(ctx.storage(), now);
             if (left > 0) {
-                return old != null ? json(old) : Response.json(400, Pause.message(left));
+                return old != null ? json(old) : Response.json(400, Pause.message(ctx.storage(), left));
+            }
+            left = limited(ctx) ? limit.left(ctx.storage(), now) : 0;
+            if (left > 0) {
+                return old != null ? json(old) : Response.json(400, Limit.message(left));
             }
             Answer a;
             try {
@@ -143,6 +175,10 @@ public final class InstagramTweak extends AbstractTweak {
         }
     }
 
+    private static boolean limited(TweakContext ctx) {
+        return !ctx.settings().isSet("limit_calls") || ctx.settings().getBoolean("limit_calls");
+    }
+
     /** What makes two reading calls the same: user, address and the fields that change the answer. */
     static String key(Session session, boolean vap, String path, Form query, Form form) {
         JSONObject signed = form.signedJson();
@@ -160,28 +196,40 @@ public final class InstagramTweak extends AbstractTweak {
     private Answer remote(TweakContext ctx, Request request, String path, String method, Form form, Session session,
             boolean vap, String maxId) throws Exception {
         if (path.equals("feed/timeline/") || path.equals("feed/timeline")) {
-            Form f = new Form().add("reason", maxId == null ? "cold_start_fetch" : "pagination")
-                    .add("is_pull_to_refresh", "0").add("phone_id", id(ctx, "phone_id"))
+            long now = System.currentTimeMillis();
+            boolean again = now - lastHome < 30 * Cache.MINUTE && now >= lastHome;
+            if (!again) {
+                visit = UUID.randomUUID().toString();
+            }
+            lastHome = now;
+            if (maxId != null) {
+                home.passed(maxId);
+            }
+            Form f = new Form().add("reason", maxId != null ? "pagination" : again ? "pull_to_refresh"
+                    : "cold_start_fetch").add("is_pull_to_refresh", maxId == null && again ? "1" : "0").add("phone_id", id(ctx, "phone_id"))
                     .add("device_id", id(ctx, "uuid")).add("_uuid", id(ctx, "uuid"))
                     .add("timezone_offset", tz()).add("battery_level", "100").add("is_charging", "1")
                     .add("will_sound_on", "0").add("is_dark_mode", "0").add("feed_view_info", "[]")
-                    .add("session_id", id(ctx, "uuid"));
+                    .add("session_id", visit).add("seen_posts", home.newest(50));
             if (maxId != null) {
                 f.add("max_id", maxId);
             }
             Up r = call(ctx, session, "POST", "feed/timeline/", f);
-            return r.translated(ctx, path, vap, Kind.FEED, null);
+            return r.translated(ctx, path, vap, Kind.TIMELINE, null, home, maxId == null);
         }
-        if (path.equals("feed/popular/")) {
+        if (path.equals("feed/popular/") || path.equals("discover/popular/")) {
+            if (maxId != null) {
+                explore.passed(maxId);
+            }
             Form q = new Form().add("is_prefetch", "false").add("omit_cover_media", "true")
                     .add("module", "explore_popular").add("use_sectional_payload", "true")
-                    .add("timezone_offset", tz()).add("session_id", id(ctx, "uuid"))
+                    .add("timezone_offset", tz()).add("session_id", visit)
                     .add("include_fixed_destinations", "true");
             if (maxId != null) {
                 q.add("max_id", maxId);
             }
             Up r = call(ctx, session, "GET", "discover/topical_explore/?" + q.encode(), null);
-            return r.translated(ctx, path, vap, Kind.SECTIONS, null);
+            return r.translated(ctx, path, vap, Kind.SECTIONS, null, explore, maxId == null);
         }
         if (path.startsWith("feed/tag/")) {
             String tag = path.substring("feed/tag/".length()).replace("/", "");
@@ -197,6 +245,16 @@ public final class InstagramTweak extends AbstractTweak {
             }
             Up r = call(ctx, session, "POST", "tags/" + Form.enc(tag) + "/sections/", f);
             return r.translated(ctx, path, vap, Kind.SECTIONS, "next_page");
+        }
+        if (path.startsWith("direct_v2/") && "POST".equals(method)) {
+            return send(ctx, session, path, request, form);
+        }
+        if (path.startsWith("direct_v2/")) {
+            return direct(ctx, session, path, call(ctx, session, "GET", Direct.target(path, maxId), null));
+        }
+        if (path.startsWith("news/inbox")) {
+            // Opening the tab here leaves the notifications new in today's app.
+            return activity(ctx, call(ctx, session, "GET", "news/inbox/?mark_as_seen=false", null));
         }
         // Everything else goes to the same path today.
         Form body = null;
@@ -220,6 +278,92 @@ public final class InstagramTweak extends AbstractTweak {
         return r.translated(ctx, path, vap, feedLike ? Kind.FEED : Kind.PASS, null);
     }
 
+    /** Sends one message once, then reads the thread again, because the old app wants the whole thread back. */
+    private Answer send(TweakContext ctx, Session session, String path, Request request, Form form) throws Exception {
+        JSONObject signed = form.signedJson();
+        String context = signed != null ? signed.optString("client_context") : form.get("client_context");
+        if (context == null || context.length() == 0) {
+            context = UUID.randomUUID().toString();
+        }
+        String type = request.queryParam("media_type");
+        Up r = call(ctx, session, "POST", path + ("video".equals(type) || "photo".equals(type) ? "?media_type=" + type
+                : ""), Direct.sending(form, context, id(ctx, "uuid"), id(ctx, "android_id")));
+        String thread = Direct.sentTo(r.json());
+        if (thread.length() == 0) {
+            JSONObject why = r.json();
+            ctx.log().warn("direct: message refused, " + r.status, null);
+            return new Answer(400, Translate.fail(why == null || why.optString("message").length() == 0
+                    ? "Instagram did not take the message." : why.optString("message")), r, false);
+        }
+        Up t = call(ctx, session, "GET", Direct.target("direct_v2/threads/" + thread + "/", null), null);
+        JSONObject sent = Direct.sent(t.text, session.userId, context);
+        posts.fill(sent.getJSONArray("threads").getJSONObject(0), System.currentTimeMillis());
+        return new Answer(200, sent.toString(), t, true);
+    }
+
+    /** Asks for the shared posts of a chat in one call. Without an answer their previews stay. */
+    private void learnPosts(TweakContext ctx, Session session, List<String> ids, long now) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        try {
+            Up r = call(ctx, session, "GET", Posts.target(ids), null);
+            if (r.status == 200 && Translate.isJsonObject(r.text)) {
+                int n = posts.learn(ids, r.text, now, ctx.settings().getBoolean("videos_as_photos"));
+                ctx.log().info("direct: " + n + " of " + ids.size() + " shared posts");
+            }
+        } catch (Exception e) {
+            ctx.log().warn("direct: shared posts not read", e);
+        }
+    }
+
+    private Answer direct(TweakContext ctx, Session session, String path, Up r) {
+        if (r.status != 200 || !Translate.isJsonObject(r.text)) {
+            Answer a = r.translated(ctx, "direct_v2/", false, Kind.PASS, null);
+            return a.status >= 400 ? a : new Answer(400, Translate.fail("Instagram did not give these messages."), r, false);
+        }
+        try {
+            ctx.log().info("direct: " + Direct.shape(r.text));
+            JSONObject out = Direct.answer(r.text, session.userId);
+            JSONObject thread = out.optJSONObject("thread");
+            long now = System.currentTimeMillis();
+            if (thread != null) {
+                learnPosts(ctx, session, posts.fill(thread, now), now);
+                posts.fill(thread, now);
+            } else {
+                // The list shows no posts, but the app keeps what it reads: a preview would replace a full post.
+                JSONArray threads = out.getJSONObject("inbox").getJSONArray("threads");
+                for (int i = 0; i < threads.length(); i++) {
+                    posts.fill(threads.getJSONObject(i), now);
+                }
+            }
+            return new Answer(200, out.toString(), r, true);
+        } catch (Exception e) {
+            ctx.log().warn("translating direct_v2 failed", e);
+            return new Answer(400, Translate.fail("PLE could not read these messages."), r, false);
+        }
+    }
+
+    private Answer activity(TweakContext ctx, Up r) {
+        if (r.status != 200 || !Translate.isJsonObject(r.text)) {
+            return r.translated(ctx, "news/inbox/", false, Kind.PASS, null);
+        }
+        try {
+            String seen = ctx.storage().get("activity_seen");
+            JSONObject inbox = Activity.inbox(r.text, seen == null ? 0 : Double.parseDouble(seen));
+            ctx.storage().put("activity_seen", String.valueOf(Activity.newest(inbox)));
+            int shown = inbox.getJSONArray("new_stories").length() + inbox.getJSONArray("old_stories").length();
+            ctx.log().info("activity: " + shown + " shown");
+            if (shown == 0) {
+                ctx.log().info("activity answer: " + Activity.shape(r.text));
+            }
+            return new Answer(200, inbox.toString(), r, true);
+        } catch (Exception e) {
+            ctx.log().warn("translating news/inbox/ failed: " + Activity.shape(r.text), e);
+            return new Answer(200, Translate.SAFE_EMPTY, r, false);
+        }
+    }
+
     private Response login(TweakContext ctx, Form form) throws Exception {
         String pasted = ctx.settings().isSet("session_cookie") ? ctx.settings().getString("session_cookie") : null;
         if (pasted != null && pasted.trim().length() > 0) {
@@ -235,6 +379,7 @@ public final class InstagramTweak extends AbstractTweak {
                 return Response.json(400, Translate.fail("Instagram refused the session cookie from the PLE tweak "
                         + "settings (signed out or expired). Sign in on instagram.com again and copy a fresh one."));
             }
+            Pause.end(ctx.storage());
             JSONObject out = new JSONObject().put("status", "ok").put("logged_in_user", Translate.user(u));
             return withCookies(Response.json(200, out.toString()), r.session != null ? r.session : s);
         }
@@ -313,6 +458,17 @@ public final class InstagramTweak extends AbstractTweak {
         if (body != null) {
             up.body("application/x-www-form-urlencoded; charset=UTF-8", PasswordCrypto.utf8(body.encode()));
         }
+        if (s != null) {
+            long wait = limit.count(ctx.storage(), System.currentTimeMillis());
+            if (wait > 0 && limited(ctx)) {
+                try {
+                    Thread.sleep(Math.min(wait, 8000));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("interrupted");
+                }
+            }
+        }
         UpstreamResponse res = ctx.upstream().execute(up);
         try {
             Up r = new Up(res.statusCode(), res.bodyAsString());
@@ -331,7 +487,8 @@ public final class InstagramTweak extends AbstractTweak {
                     : pathAndQuery;
             ctx.log().info(method + " /api/v1/" + shown + " -> " + r.status);
             if (Pause.asked(r.status, r.text)) {
-                long pause = Pause.start(ctx.storage(), System.currentTimeMillis());
+                long pause = Pause.start(ctx.storage(), System.currentTimeMillis(), Pause.confirm(r.text),
+                        res.header("retry-after"));
                 ctx.log().warn("Instagram asks to slow down; nothing is sent for " + pause / Cache.MINUTE + " min", null);
             }
             return r;
@@ -379,7 +536,7 @@ public final class InstagramTweak extends AbstractTweak {
         return out.toByteArray();
     }
 
-    enum Kind { PASS, FEED, SECTIONS }
+    enum Kind { PASS, FEED, TIMELINE, SECTIONS }
 
     /** An upstream answer. */
     static final class Up {
@@ -406,17 +563,35 @@ public final class InstagramTweak extends AbstractTweak {
          * {@code ig-set-authorization} goes back into the app's cookies.
          */
         Answer translated(TweakContext ctx, String path, boolean vap, Kind kind, String pageKey) {
+            return translated(ctx, path, vap, kind, pageKey, null, false);
+        }
+
+        /** {@code seen} moves what was shown before out of the way. */
+        Answer translated(TweakContext ctx, String path, boolean vap, Kind kind, String pageKey, Seen seen,
+                boolean first) {
             if (!Translate.isJsonObject(text) || status == 404 || status >= 500) {
                 return Pause.asked(status, text)
-                        ? new Answer(400, Pause.message(Pause.left(ctx.storage(), System.currentTimeMillis())), this, false)
+                        ? new Answer(400, Pause.message(ctx.storage(),
+                                Pause.left(ctx.storage(), System.currentTimeMillis())), this, false)
                         : new Answer(200, Translate.SAFE_EMPTY, this, false);
             }
             if (status >= 400) {
                 return new Answer(status, text, this, false);
             }
             try {
-                return new Answer(200, kind == Kind.FEED ? Translate.feed(text, vap)
-                        : kind == Kind.SECTIONS ? Translate.collect(text, vap, pageKey) : text, this, true);
+                if (kind == Kind.PASS) {
+                    return new Answer(200, text, this, true);
+                }
+                JSONObject page = kind == Kind.TIMELINE ? Translate.timeline(text, vap,
+                        !ctx.settings().isSet("suggested_posts") || ctx.settings().getBoolean("suggested_posts"))
+                        : kind == Kind.FEED ? Translate.items(text, vap) : Translate.collect(text, vap, pageKey);
+                if (seen != null) {
+                    int all = page.getJSONArray("items").length();
+                    seen.fresh(page, first);
+                    ctx.log().info("/api/v1/" + path + ": " + page.getJSONArray("items").length() + " of " + all
+                            + " posts new or kept, " + Translate.entries(text) + " entries from Instagram");
+                }
+                return new Answer(200, page.toString(), this, true);
             } catch (Exception e) {
                 ctx.log().warn("translating /api/v1/" + path + " failed", e);
                 return new Answer(200, Translate.SAFE_EMPTY, this, false);

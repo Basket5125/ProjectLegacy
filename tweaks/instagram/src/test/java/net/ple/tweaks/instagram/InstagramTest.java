@@ -78,6 +78,16 @@ public class InstagramTest {
     }
 
     @Test
+    public void suggestedPostsAreOptional() throws Exception {
+        String in = "{\"feed_items\":[{\"explore_story\":{\"id\":\"1\",\"media_or_ad\":" + PHOTO + "}},"
+                + "{\"explore_story\":{\"media_or_ad\":{\"id\":\"9_9\",\"ad_id\":\"5\",\"media_type\":1}}},"
+                + "{\"media_or_ad\":" + CAROUSEL + "}]}";
+        assertEquals(2, Translate.timeline(in, false, true).getJSONArray("items").length());
+        assertEquals(1, Translate.timeline(in, false, false).getJSONArray("items").length());
+        assertEquals("[suggested post1,suggested ad,post8]", Translate.entries(in));
+    }
+
+    @Test
     public void timelineFeedItemsBecomeItems() throws Exception {
         String in = "{\"status\":\"ok\",\"more_available\":true,\"next_max_id\":\"KGEA\",\"feed_items\":["
                 + "{\"media_or_ad\":" + PHOTO + "},{\"suggested_users\":{\"suggestions\":[]}},"
@@ -113,7 +123,7 @@ public class InstagramTest {
                 + "{\"media\":" + PHOTO + "},{\"media\":" + CLIP + "}]}},{\"layout_content\":{\"one_by_two_item\":"
                 + "{\"clips\":{\"items\":[{\"media\":" + PHOTO + "}]}}}}],"
                 + "\"more_available\":true,\"next_max_id\":\"abc\",\"next_page\":2,\"status\":\"ok\"}";
-        JSONObject out = new JSONObject(Translate.collect(in, false, "next_page"));
+        JSONObject out = Translate.collect(in, false, "next_page");
         assertEquals(2, out.getJSONArray("items").length());
         assertEquals("abc~2", out.getString("next_max_id"));
         String[] split = Translate.splitMaxId("abc~2");

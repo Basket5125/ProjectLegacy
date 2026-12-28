@@ -46,11 +46,17 @@ final class Cache {
         if (path.startsWith("feed/timeline")) {
             return more ? 30 * MINUTE : 2 * MINUTE;
         }
+        if (path.startsWith("direct_v2/")) {
+            return more ? 30 * MINUTE : MINUTE / 2;
+        }
         if (path.endsWith("/comments/")) {
             return 3 * MINUTE;
         }
-        if (path.startsWith("friendships/pending")) {
+        if (path.startsWith("friendships/pending") || path.startsWith("news/")) {
             return 2 * MINUTE;
+        }
+        if (path.equals("feed/popular/") || path.equals("discover/popular/")) {
+            return more ? 30 * MINUTE : 5 * MINUTE;
         }
         if (path.contains("/search/") || path.startsWith("fbsearch/") || path.startsWith("discover/hashtags")
                 || path.startsWith("tags/")) {
@@ -95,6 +101,9 @@ final class Cache {
         while (i.hasNext()) {
             Map.Entry<String, Entry> e = i.next();
             String about = e.getKey().substring(e.getKey().indexOf(' ') + 1);
+            if (path.startsWith("direct_v2/") && !about.contains("direct_v2/")) {
+                continue;
+            }
             boolean drop = id == null || about.contains(id) || post && mentions(e.getValue().body, id)
                     || post && about.contains("feed/liked")
                     || path.startsWith("friendships/") && about.contains("friendships/");

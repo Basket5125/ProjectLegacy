@@ -115,6 +115,13 @@ public class CacheTest {
     }
 
     @Test
+    public void aChatThatCannotBeReadIsAnError() throws Exception {
+        offline = true;
+        assertEquals(400, ask("GET", "direct_v2/threads/1234567/", "").statusCode());
+        assertEquals(200, ask("GET", "users/1234567/info/", "").statusCode());
+    }
+
+    @Test
     public void failuresAreNotKept() throws Exception {
         offline = true;
         ask("GET", "users/1234567/info/", "");
@@ -135,7 +142,13 @@ public class CacheTest {
         assertEquals(0, Pause.left(s, now - Cache.STALE));
         assertTrue(Pause.asked(400, "{\"message\":\"feedback_required\"}"));
         assertFalse(Pause.asked(200, "wait a few minutes"));
-        assertFalse(Pause.asked(400, "{\"message\":\"checkpoint_required\"}"));
+        assertTrue(Pause.asked(400, "{\"message\":\"checkpoint_required\"}"));
+        assertFalse(Pause.asked(403, "{\"message\":\"login_required\"}"));
+        now += 10 * Cache.STALE;
+        assertEquals(60 * Cache.MINUTE, Pause.start(s, now, true, "3600"));
+        assertTrue(Pause.message(s, 1).contains("confirm"));
+        Pause.end(s);
+        assertEquals(0, Pause.left(s, now));
     }
 
     @Test
