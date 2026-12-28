@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "id": "net.ple.musically",
   "name": "musical.ly Revival",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": {
     "name": "PLE"
   },
-  "description": "Brings the old musical.ly app (1.1.2, 2015) back. Its servers are gone, so PLE answers its API with public videos from today's TikTok website: the home feed, search by tag, profiles, comments and playback. No TikTok account is needed: sign in with any user name and any password. To see the accounts you follow on TikTok in the home feed, paste your TikTok session cookie in the settings. Likes and follows stay on the phone. Uploading, posting comments and messages do not work.",
+  "description": "Brings the old musical.ly app (1.1.2, 2015) back. Its servers are gone, so PLE answers its API with public videos from today's TikTok website: the home feed, search by tag, profiles, comments and playback. No TikTok account is needed: sign in with any user name and any password. To see your own TikTok feed (Following or For You) at home, paste your TikTok session cookie in the settings. Likes and follows stay on the phone. Uploading, posting comments and messages do not work.",
   "sdkVersion": 1,
   "android": {
     "minSdk": 18
@@ -38,6 +38,17 @@
       "type": "secret",
       "label": "TikTok session cookie (optional)",
       "description": "Fills the home feed with new videos from the accounts you follow on TikTok and shows your TikTok profile as your own. Sign in on tiktok.com in a computer browser, copy the value of the 'sessionid' cookie and paste it here. It gives full access to your account, so treat it like a password. It is sent only to TikTok. TikTok may sign you out or limit the account for unusual use."
+    },
+    {
+      "key": "home_feed",
+      "type": "enum",
+      "label": "Home feed",
+      "values": [
+        "following",
+        "for_you"
+      ],
+      "default": "following",
+      "description": "Needs the session cookie. following = new videos from the accounts you follow on TikTok; for_you = TikTok's For You list. For You is not an official way in: TikTok can close it at any time, and may sign you out or limit the account."
     }
   ]
 }

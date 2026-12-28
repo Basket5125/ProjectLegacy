@@ -7,7 +7,9 @@ import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.ple.sdk.UpstreamClient;
@@ -21,7 +23,7 @@ import org.json.JSONTokener;
 /**
  * Reads what tiktok.com shows to a visitor who is not signed in. Only calls that the site answers without a request
  * signature are used: the explore list, the comment list, and the JSON inside the embed, profile and video pages.
- * Only {@link #following} and {@link #account} send the session cookie the user pasted in the settings.
+ * Only {@link #following}, {@link #forYou} and {@link #account} send the session cookie the user pasted in the settings.
  */
 final class TikTok {
     static final String SITE = "https://www.tiktok.com/";
@@ -54,20 +56,41 @@ final class TikTok {
 
     /**
      * {@code {itemList, cursor, hasMore}}: newest videos of the accounts this TikTok user follows. The session cookie
-     * goes out with this call and {@link #account} only, and what the server sets in return is not kept.
+     * goes out with this call, {@link #forYou} and {@link #account} only, and what the server sets in return is not kept.
      */
-    JSONObject following(String session, String device, String cursor, boolean first) throws IOException, JSONException {
+    JSONObject following(String session, Account who, String device, String cursor, boolean first) throws IOException, JSONException {
+        return feed(followingPath(who, device, cursor, first), session);
+    }
+
+    /** {@code {itemList, hasMore}}: the user's "For You" list. It has no position, every call brings other videos. */
+    JSONObject forYou(String session, Account who, String device, boolean first) throws IOException, JSONException {
+        return feed(forYouPath(who, device, first), session);
+    }
+
+    private JSONObject feed(String path, String session) throws IOException, JSONException {
         visit(false);
-        JSONObject o = new JSONObject(text(followingPath(device, cursor, first), session));
+        JSONObject o = new JSONObject(text(path, session));
         int code = o.optInt("statusCode", o.optInt("status_code"));
         if (code != 0) {
-            throw new IOException("the following list was refused: " + code + " " + o.optString("statusMsg"));
+            throw new IOException("the list was refused: " + code + " " + o.optString("statusMsg"));
         }
         return o;
     }
 
-    /** User name of the account behind the session cookie. */
-    String account(String session) throws IOException, JSONException {
+    /** The TikTok account behind the session cookie. */
+    static final class Account {
+        final String name;
+        final String id;
+        final String country;
+
+        Account(String name, String id, String country) {
+            this.name = name;
+            this.id = id.matches("[1-9][0-9]*") ? id : "";
+            this.country = country.matches("[A-Za-z]{2}") ? country.toUpperCase(Locale.US) : "US";
+        }
+    }
+
+    Account account(String session) throws IOException, JSONException {
         visit(false);
         JSONObject o = new JSONObject(text("passport/web/account/info/?aid=1459&app_language=en&app_name=tiktok_web"
                 + "&channel=tiktok_web&device_platform=web_pc", session));
@@ -77,7 +100,8 @@ final class TikTok {
             throw new IOException("TikTok did not accept the session: "
                     + (data == null ? "no data" : data.optString("name")));
         }
-        return name;
+        return new Account(name, data.optString("user_id_str", data.optString("user_id")),
+                data.optString("country_code"));
     }
 
     /**
@@ -94,17 +118,35 @@ final class TikTok {
     }
 
     /** The server answers "missing required fields" unless it gets all that the site's own page sends. */
-    static String followingPath(String device, String cursor, boolean first) throws IOException {
-        return "api/following/item_list/?WebIdLastTime=1760000000&aid=1988&app_language=en&app_name=tiktok_web"
-                + "&browser_language=en-US&browser_name=Mozilla&browser_online=true&browser_platform=MacIntel"
+    static String followingPath(Account who, String device, String cursor, boolean first) throws IOException {
+        return feedPath("following", "following", who, device, cursor, first);
+    }
+
+    /**
+     * This list answers with nothing when the two signature fields are missing. Their content is not checked, so they
+     * are placeholders here (seen in December 2026).
+     */
+    static String forYouPath(Account who, String device, boolean first) throws IOException {
+        return feedPath("recommend", "fyp", who, device, "0", first)
+                + "&X-Bogus=DFSzswVLQDaAAAAAAAAAAAAAAAAA&X-Gnarly=Mabc";
+    }
+
+    private static String feedPath(String list, String from, Account who, String device, String cursor,
+            boolean first) throws IOException {
+        // Without the account's real number in odinId, For You is the list of a stranger.
+        String odin = who.id.length() > 0 ? who.id : device;
+        String lang = Locale.getDefault().getLanguage();
+        lang = enc(lang.length() == 0 ? "en" : lang);
+        return "api/" + list + "/item_list/?WebIdLastTime=1760000000&aid=1988&app_language=" + lang + "&app_name=tiktok_web"
+                + "&browser_language=" + lang + "&browser_name=Mozilla&browser_online=true&browser_platform=MacIntel"
                 + "&browser_version=" + enc(UA.substring("Mozilla/".length())) + "&channel=tiktok_web"
                 + "&clientABVersions=&cookie_enabled=true&count=10&coverFormat=2&cursor=" + enc(cursor)
                 + "&data_collection_enabled=true&device_id=" + device + "&device_platform=web_pc&focus_state=true"
-                + "&from_page=following&history_len=3&isNonPersonalized=false&is_fullscreen=false"
-                + "&is_page_visible=true&itemID=&language=en&launch_mode=direct&level=1&maxCursor=" + enc(cursor)
-                + "&minCursor=0&odinId=" + device + "&os=mac&priority_region=&pullType=" + (first ? 1 : 2) + "&referer=&region=US"
-                + "&screen_height=1080&screen_width=1920&secUid=&tz_name=Europe%2FLondon&user_is_login=true"
-                + "&video_encoding=mp4&vv_count=0&vv_count_fyp=0&webcast_language=en";
+                + "&from_page=" + from + "&history_len=3&isNonPersonalized=false&is_fullscreen=false"
+                + "&is_page_visible=true&itemID=&language=" + lang + "&launch_mode=direct&level=1&maxCursor=" + enc(cursor)
+                + "&minCursor=0&odinId=" + odin + "&os=mac&priority_region=&pullType=" + (first ? 1 : 2) + "&referer=&region=" + who.country
+                + "&screen_height=1080&screen_width=1920&secUid=&tz_name=" + enc(TimeZone.getDefault().getID()) + "&user_is_login=true"
+                + "&video_encoding=mp4&vv_count=0&vv_count_fyp=0&webcast_language=" + lang;
     }
 
     /** The session id in what the user pasted (bare value, {@code sessionid=...} or a cookie line), or null. */

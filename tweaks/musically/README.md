@@ -15,6 +15,7 @@ the whole API at `http://www.musical.ly/rest/` itself, with public videos from t
   | Creator's videos, tag page | `/embed/@user`, `/embed/tag/x` (about 10 videos, no paging) |
   | Profile, video details | `/@user`, `/@/video/<id>` (JSON inside the page) |
   | Home, with a session cookie | `/api/following/item_list/` |
+  | Home, "For You" setting | `/api/recommend/item_list/` |
   | Comments | `/api/comment/list/` |
 
 - `Translate` turns TikTok's JSON into the app's DTOs. User numbers are a hash of the user name. The app downloads
@@ -31,17 +32,20 @@ tweak's storage on the phone.
 
 The optional **session cookie** setting puts new videos from the accounts the user follows on TikTok into the home
 feed. It also makes the user's own profile show their TikTok picture, counters and newest videos (public accounts only).
-The cookie goes out only with `/api/following/item_list/` and `/passport/web/account/info/`; likes and follows made in the app do not reach
+The cookie goes out only with `/api/following/item_list/`, `/api/recommend/item_list/` and `/passport/web/account/info/`; likes and follows made in the app do not reach
 TikTok. When TikTok refuses the cookie, the tweak logs a warning and home shows the explore list.
 
-The links in the following list only work with the session cookie. The video servers do not get it, so each of these
+The **home feed** setting picks Following (default) or For You. The For You list answers with nothing unless the request
+has the `X-Bogus` and `X-Gnarly` fields, but does not check what is in them (December 2026), so the tweak sends
+placeholders. When that stops working, home falls back to Following and then to explore.
+
+The links in both lists only work with the session cookie. The video servers do not get it, so each of these
 videos is looked up on its own page when it plays.
 
 ## What does not work
 
 - Choosing a video quality: TikTok offers one H.264 file per video (576p). Everything else is H.265, which phones of
   that time cannot play.
-- TikTok's "For You" feed: `/api/recommend/item_list/` answers with nothing unless the request is signed.
 - Lists of TikTok followers and followed accounts: only follows made in the app are listed.
 - Uploading, posting comments, messages, notifications and fans.
 - User search finds exact user names only; TikTok's own search needs a signed-in visitor.

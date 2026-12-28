@@ -143,7 +143,7 @@ class MusicallyTest {
         for (String p : new String[] {null, "", "short", "sessionid_ss=" + id, id + "\r\nX: y"}) {
             assertNull(TikTok.session(p), p);
         }
-        String path = TikTok.followingPath("7", "15", true);
+        String path = TikTok.followingPath(new TikTok.Account("a", "55", "pl"), "7", "15", true);
         assertTrue(path.contains("&cursor=15&") && path.contains("&device_id=7&") && !path.contains(" "), path);
     }
 
@@ -153,5 +153,14 @@ class MusicallyTest {
         assertEquals("a|b", TikTok.next(new JSONObject("{\"hasMore\":1,\"cursor\":\"a|b\"}"), "0"));
         assertNull(TikTok.next(new JSONObject("{\"hasMore\":false,\"cursor\":\"20\"}"), "0"));
         assertEquals("0", TikTok.next(new JSONObject("{\"hasMore\":true}"), "0"));
+    }
+
+    @Test
+    void asksForTheForYouList() throws Exception {
+        String path = TikTok.forYouPath(new TikTok.Account("a", "55", "pl"), "7", false);
+        assertTrue(path.startsWith("api/recommend/item_list/?") && path.contains("&from_page=fyp&")
+                && path.contains("&pullType=2&") && path.contains("&X-Bogus=") && path.contains("&X-Gnarly="), path);
+        assertTrue(path.contains("&odinId=55&") && path.contains("&region=PL&"), path);
+        assertFalse(TikTok.followingPath(new TikTok.Account("a", "55", "pl"), "7", "0", true).contains("X-Bogus"));
     }
 }
