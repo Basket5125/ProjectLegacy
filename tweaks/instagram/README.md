@@ -20,6 +20,16 @@ https; the old app uses http for most calls unless its "ssl_everywhere" pref is 
 - Local answers: `qe/`, `si/`, `megaphone/`, `push/`, `filters/` (ok); `direct_share/`, `news`, uploads,
   suggestions (empty). HTML, 404 and 5xx answers become an empty list instead of a crash.
 
+## Fewer calls
+
+- `Cache` keeps answers in memory (up to 3 MB): home feed 2 minutes, comments 3, posts, profile grids and explore 10,
+  users, follows and later pages of lists 30, search and tags 60. Two equal calls at once become one. A like, comment
+  or follow drops the answers it changes.
+- `Pause`: when Instagram answers 429, `feedback_required`, `rate_limit` or "wait a few minutes", the tweak sends nothing
+  for 10 minutes, doubled each time up to 6 hours. During a pause, or without a connection, answers up to a day old are
+  shown. Signing in is not held back.
+- New pages of the home feed still cost one call each: scrolling for days can still draw a limit.
+
 ## Sign-in
 
 `accounts/login/` answers `needs_upgrade` ("Your version of Instagram is out of date") for every app version

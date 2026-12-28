@@ -22,7 +22,8 @@ import org.json.JSONObject;
  * with its public key, a bearer token instead of cookies, and answers with media types the old app cannot parse.
  * The tweak forwards every call to i.instagram.com (and nowhere else) with today's headers, keeps the session in
  * the app's own cookies, maps the few renamed calls (timeline, explore, tag feed), and turns failures into empty
- * answers. Passwords, cookies and tokens are never logged: the log shows method, path and status only.
+ * answers. Reading calls go through {@link Cache}, and {@link Pause} stops all calls for a while when Instagram asks
+ * to slow down. Passwords, cookies and tokens are never logged: the log shows method, path and status only.
  */
 public final class InstagramTweak extends AbstractTweak {
     static final String HOST = "i.instagram.com";
@@ -33,10 +34,16 @@ public final class InstagramTweak extends AbstractTweak {
     private static final int MAX_BODY = 4 * 1024 * 1024;
     private static final int MAX_DEPTH = 8;
     private final SecureRandom rnd = new SecureRandom();
+    private final Cache cache = new Cache((int) Math.min(3 * 1024 * 1024, Runtime.getRuntime().maxMemory() / 24));
+    /** One lock per group of calls, so two equal calls at once become one. */
+    private final Object[] locks = new Object[16];
 
     @Override
     public void onLoad(final TweakContext ctx) throws Exception {
         super.onLoad(ctx);
+        for (int i = 0; i < locks.length; i++) {
+            locks[i] = new Object();
+        }
         Handler h = new Handler() {
             @Override
             public Response handle(Request request) throws Exception {
@@ -93,6 +100,65 @@ public final class InstagramTweak extends AbstractTweak {
         }
         boolean vap = ctx.settings().getBoolean("videos_as_photos");
         String maxId = query.get("max_id") != null ? query.get("max_id") : form.get("max_id");
+        if (!Cache.isRead(method, path)) {
+            long left = Pause.left(ctx.storage(), System.currentTimeMillis());
+            if (left > 0) {
+                return Response.json(400, Pause.message(left));
+            }
+            Response done = remote(ctx, request, path, method, form, session, vap, maxId).response();
+            if ("POST".equals(method)) {
+                cache.changed(path);
+            }
+            return done;
+        }
+        String key = key(session, vap, path, query, form);
+        synchronized (locks[(key.hashCode() & 0x7fffffff) % locks.length]) {
+            long now = System.currentTimeMillis();
+            byte[] kept = cache.get(key, now, Cache.maxAge(path, maxId != null));
+            if (kept != null) {
+                ctx.log().info(method + " /api/v1/" + path + " from memory");
+                return json(kept);
+            }
+            byte[] old = cache.get(key, now, Cache.STALE);
+            long left = Pause.left(ctx.storage(), now);
+            if (left > 0) {
+                return old != null ? json(old) : Response.json(400, Pause.message(left));
+            }
+            Answer a;
+            try {
+                a = remote(ctx, request, path, method, form, session, vap, maxId);
+            } catch (IOException e) {
+                if (old == null) {
+                    throw e;
+                }
+                ctx.log().info("/api/v1/" + path + ": no connection, older answer shown");
+                return json(old);
+            }
+            if (a.good || a.upstream == 404) {
+                cache.put(key, PasswordCrypto.utf8(a.text), now);
+            } else if (old != null && (a.upstream >= 500 || Pause.asked(a.upstream, a.text))) {
+                return json(old);
+            }
+            return a.response();
+        }
+    }
+
+    /** What makes two reading calls the same: user, address and the fields that change the answer. */
+    static String key(Session session, boolean vap, String path, Form query, Form form) {
+        JSONObject signed = form.signedJson();
+        String ids = signed != null ? signed.optString("user_ids") : form.get("user_ids");
+        return session.userId + " " + vap + " " + path + "?" + query.without("rank_token").without("ig_sig")
+                .without("ig_sig_key_version").encode() + " " + (form.get("max_id") == null ? "" : form.get("max_id"))
+                + " " + (ids == null ? "" : ids);
+    }
+
+    private static Response json(byte[] body) {
+        return Response.bytes(200, "application/json; charset=utf-8", body);
+    }
+
+    /** The call itself, answered by Instagram. */
+    private Answer remote(TweakContext ctx, Request request, String path, String method, Form form, Session session,
+            boolean vap, String maxId) throws Exception {
         if (path.equals("feed/timeline/") || path.equals("feed/timeline")) {
             Form f = new Form().add("reason", maxId == null ? "cold_start_fetch" : "pagination")
                     .add("is_pull_to_refresh", "0").add("phone_id", id(ctx, "phone_id"))
@@ -264,6 +330,10 @@ public final class InstagramTweak extends AbstractTweak {
             String shown = pathAndQuery.indexOf('?') >= 0 ? pathAndQuery.substring(0, pathAndQuery.indexOf('?'))
                     : pathAndQuery;
             ctx.log().info(method + " /api/v1/" + shown + " -> " + r.status);
+            if (Pause.asked(r.status, r.text)) {
+                long pause = Pause.start(ctx.storage(), System.currentTimeMillis());
+                ctx.log().warn("Instagram asks to slow down; nothing is sent for " + pause / Cache.MINUTE + " min", null);
+            }
             return r;
         } finally {
             res.close();
@@ -335,23 +405,43 @@ public final class InstagramTweak extends AbstractTweak {
          * (the app has screens for them); HTML, 404 and 5xx become an empty answer. A refreshed session from
          * {@code ig-set-authorization} goes back into the app's cookies.
          */
-        Response translated(TweakContext ctx, String path, boolean vap, Kind kind, String pageKey) {
-            Response res;
+        Answer translated(TweakContext ctx, String path, boolean vap, Kind kind, String pageKey) {
             if (!Translate.isJsonObject(text) || status == 404 || status >= 500) {
-                res = Response.json(200, Translate.SAFE_EMPTY);
-            } else if (status >= 400) {
-                res = Response.json(status, text);
-            } else {
-                String out;
-                try {
-                    out = kind == Kind.FEED ? Translate.feed(text, vap)
-                            : kind == Kind.SECTIONS ? Translate.collect(text, vap, pageKey) : text;
-                } catch (Exception e) {
-                    ctx.log().warn("translating /api/v1/" + path + " failed", e);
-                    out = Translate.SAFE_EMPTY;
-                }
-                res = Response.json(200, out);
+                return Pause.asked(status, text)
+                        ? new Answer(400, Pause.message(Pause.left(ctx.storage(), System.currentTimeMillis())), this, false)
+                        : new Answer(200, Translate.SAFE_EMPTY, this, false);
             }
+            if (status >= 400) {
+                return new Answer(status, text, this, false);
+            }
+            try {
+                return new Answer(200, kind == Kind.FEED ? Translate.feed(text, vap)
+                        : kind == Kind.SECTIONS ? Translate.collect(text, vap, pageKey) : text, this, true);
+            } catch (Exception e) {
+                ctx.log().warn("translating /api/v1/" + path + " failed", e);
+                return new Answer(200, Translate.SAFE_EMPTY, this, false);
+            }
+        }
+    }
+
+    /** What the app gets for one upstream answer. {@code good} answers may be shown again. */
+    static final class Answer {
+        final int status;
+        final String text;
+        final int upstream;
+        final Session session;
+        final boolean good;
+
+        Answer(int status, String text, Up from, boolean good) {
+            this.status = status;
+            this.text = text;
+            this.upstream = from.status;
+            this.session = from.session;
+            this.good = good;
+        }
+
+        Response response() {
+            Response res = Response.json(status, text);
             return session != null ? withCookies(res, session) : res;
         }
     }
