@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.musically",
   "name": "musical.ly Revival",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "author": {
     "name": "PLE"
   },
@@ -37,7 +37,7 @@
       "key": "session_cookie",
       "type": "secret",
       "label": "TikTok session cookie (optional)",
-      "description": "Fills the home feed with new videos from the accounts you follow on TikTok and shows your TikTok profile as your own. Sign in on tiktok.com in a computer browser, copy the value of the 'sessionid' cookie and paste it here. It gives full access to your account, so treat it like a password. It is sent only to TikTok. TikTok may sign you out or limit the account for unusual use."
+      "description": "Fills the home feed with new videos from the accounts you follow on TikTok shows your TikTok profile as your own and your TikTok notifications on the messages page. Sign in on tiktok.com in a computer browser, copy the value of the 'sessionid' cookie and paste it here. It gives full access to your account, so treat it like a password. It is sent only to TikTok. TikTok may sign you out or limit the account for unusual use."
     },
     {
       "key": "home_feed",

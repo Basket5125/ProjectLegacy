@@ -23,7 +23,7 @@ import org.json.JSONTokener;
 /**
  * Reads what tiktok.com shows to a visitor who is not signed in. Only calls that the site answers without a request
  * signature are used: the explore list, the comment list, and the JSON inside the embed, profile and video pages.
- * Only {@link #following}, {@link #forYou} and {@link #account} send the session cookie the user pasted in the settings.
+ * Only {@link #following}, {@link #forYou}, {@link #notices} and {@link #account} send the session cookie the user pasted in the settings.
  */
 final class TikTok {
     static final String SITE = "https://www.tiktok.com/";
@@ -56,7 +56,7 @@ final class TikTok {
 
     /**
      * {@code {itemList, cursor, hasMore}}: newest videos of the accounts this TikTok user follows. The session cookie
-     * goes out with this call, {@link #forYou} and {@link #account} only, and what the server sets in return is not kept.
+     * goes out with this call, {@link #forYou}, {@link #notices} and {@link #account} only, and what the server sets in return is not kept.
      */
     JSONObject following(String session, Account who, String device, String cursor, boolean first) throws IOException, JSONException {
         return feed(followingPath(who, device, cursor, first), session);
@@ -75,6 +75,20 @@ final class TikTok {
             throw new IOException("the list was refused: " + code + " " + o.optString("statusMsg"));
         }
         return o;
+    }
+
+    /** The newest notifications of the account. They are not marked as read. */
+    JSONArray notices(String session) throws IOException, JSONException {
+        visit(false);
+        JSONObject o = new JSONObject(text("api/notice/multi/?aid=1988&app_name=tiktok_web&channel=tiktok_web"
+                + "&device_platform=web_pc&group_list=" + enc("[{\"count\":30,\"is_mark_read\":0,\"group\":500,"
+                + "\"max_time\":0,\"min_time\":0}]"), session));
+        if (o.optInt("status_code") != 0) {
+            throw new IOException("the notifications were refused: " + o.optInt("status_code") + " "
+                    + o.optString("status_msg"));
+        }
+        JSONObject group = list(o, "notice_lists").optJSONObject(0);
+        return group == null ? new JSONArray() : list(group, "notice_list");
     }
 
     /** The TikTok account behind the session cookie. */

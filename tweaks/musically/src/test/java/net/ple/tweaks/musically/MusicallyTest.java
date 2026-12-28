@@ -163,4 +163,27 @@ class MusicallyTest {
         assertTrue(path.contains("&odinId=55&") && path.contains("&region=PL&"), path);
         assertFalse(TikTok.followingPath(new TikTok.Account("a", "55", "pl"), "7", "0", true).contains("X-Bogus"));
     }
+
+    @Test
+    void translatesNotifications() throws Exception {
+        String user = "{\"unique_id\":\"a.b\",\"nickname\":\"A\",\"avatar_thumb\":{\"url_list\":["
+                + "\"https://p16.tiktokcdn.com/x.heic\",\"https://p16.tiktokcdn.com/x.jpeg\"]}}";
+        String video = "{\"aweme_id\":\"7721262244444638516\"}";
+        JSONObject me = new JSONObject().put("userId", 5);
+        JSONObject like = Translate.notice(new JSONObject("{\"nid\":9,\"create_time\":100,\"digg\":{\"merge_count\":3,"
+                + "\"from_user\":[" + user + "],\"aweme\":" + video + "}}"), me);
+        assertEquals(Translate.LIKED_VIDEO, like.getInt("notifyType"));
+        assertEquals(100000L, like.getLong("notifyTime"));
+        assertEquals(7721262244444638516L, like.getLong("refId"));
+        assertEquals("A +2", like.getJSONObject("notifyBy").getString("nickName"));
+        assertEquals(Media.file("https://p16.tiktokcdn.com/x.jpeg", "jpg"), like.getJSONObject("notifyBy").getString("icon"));
+        JSONObject reply = Translate.notice(new JSONObject("{\"comment\":{\"comment\":{\"text\":\"hi\",\"user\":" + user
+                + "},\"reply_comment\":{},\"aweme\":" + video + "}}"), me);
+        assertEquals(Translate.ALSO_COMMENTED, reply.getInt("notifyType"));
+        assertEquals("hi", reply.getString("message"));
+        assertEquals(Translate.FOLLOWED, Translate.notice(new JSONObject("{\"follow\":{\"from_user\":" + user + "}}"), me)
+                .getInt("notifyType"));
+        assertNull(Translate.notice(new JSONObject("{\"template_notice\":{}}"), me));
+        assertNull(Translate.notice(new JSONObject("{\"follow\":{}}"), me));
+    }
 }

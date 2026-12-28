@@ -685,7 +685,7 @@ public final class MusicallyTweak extends AbstractTweak {
             return Translate.ok(true);
         }
         if (b.equals("followlist") || b.equals("fanslist") || b.equals("friendslist") || b.equals("findHandles")
-                || b.equals("socialFollowing") || b.equals("listNotifications")) {
+                || b.equals("socialFollowing")) {
             JSONArray out = new JSONArray();
             String h = userParam(r);
             if (b.equals("followlist") && page <= 1 && (h == null || h.equals(local.me()))) {
@@ -693,6 +693,10 @@ public final class MusicallyTweak extends AbstractTweak {
                     out.put(local.relation(f));
                 }
             }
+            return Translate.ok(Translate.page(out, page, Math.max(size, out.length()), false));
+        }
+        if (b.equals("listNotifications")) {
+            JSONArray out = page > 1 ? new JSONArray() : notices(ctx);
             return Translate.ok(Translate.page(out, page, Math.max(size, out.length()), false));
         }
         if (b.equals("sociallist")) {
@@ -716,6 +720,29 @@ public final class MusicallyTweak extends AbstractTweak {
                 local.follows(info.getJSONObject("user").optString("uniqueId")));
         local.sawPerson(u);
         return u;
+    }
+
+    /** The messages page: TikTok's notifications with a session cookie, otherwise nothing. */
+    private JSONArray notices(TweakContext ctx) throws Exception {
+        JSONArray out = new JSONArray();
+        String session = session(ctx);
+        if (session == null) {
+            return out;
+        }
+        JSONObject me = new JSONObject().put("userId", Translate.userId(local.me())).put("bid", local.me())
+                .put("handle", local.me()).put("nickName", local.nick()).put("icon", "");
+        int left = 0;
+        for (JSONObject n : TikTok.objects(tiktok.notices(session))) {
+            JSONObject o = Translate.notice(n, me);
+            if (o == null) {
+                left++;
+                continue;
+            }
+            local.sawUser(o.getJSONObject("notifyBy").getString("handle"));
+            out.put(o);
+        }
+        ctx.log().info("TikTok notifications: " + out.length() + " shown, " + left + " of other kinds left out");
+        return out;
     }
 
     private static String session(TweakContext ctx) {

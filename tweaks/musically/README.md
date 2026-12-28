@@ -32,8 +32,11 @@ tweak's storage on the phone.
 
 The optional **session cookie** setting puts new videos from the accounts the user follows on TikTok into the home
 feed. It also makes the user's own profile show their TikTok picture, counters and newest videos (public accounts only).
-The cookie goes out only with `/api/following/item_list/`, `/api/recommend/item_list/` and `/passport/web/account/info/`; likes and follows made in the app do not reach
-TikTok. When TikTok refuses the cookie, the tweak logs a warning and home shows the explore list.
+The cookie goes out only with `/api/following/item_list/`, `/api/recommend/item_list/`,
+`/api/notice/multi/` and `/passport/web/account/info/`; likes and follows made in the app do not reach TikTok. When TikTok refuses the cookie, the tweak logs a warning and home shows the explore list.
+
+With the cookie the messages page shows the newest TikTok notifications: likes, comments, replies and new followers.
+TikTok's other kinds (suggestions and the like) are left out, and nothing is marked as read on TikTok.
 
 The **home feed** setting picks Following (default) or For You. The For You list answers with nothing unless the request
 has the `X-Bogus` and `X-Gnarly` fields, but does not check what is in them (December 2026), so the tweak sends
@@ -47,7 +50,7 @@ videos is looked up on its own page when it plays.
 - Choosing a video quality: TikTok offers one H.264 file per video (576p). Everything else is H.265, which phones of
   that time cannot play.
 - Lists of TikTok followers and followed accounts: only follows made in the app are listed.
-- Uploading, posting comments, messages, notifications and fans.
+- Uploading, posting comments and fans. The app has no private messages; its messages page is a list of notifications.
 - User search finds exact user names only; TikTok's own search needs a signed-in visitor.
 - Song search (`api.zhiliaoapp.com`) is not answered.
 - The leaderboard says "hearts last week"; the number is the likes of one video from the explore list.
