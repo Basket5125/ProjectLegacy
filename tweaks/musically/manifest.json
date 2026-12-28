@@ -1,0 +1,36 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.musically",
+  "name": "musical.ly Revival",
+  "version": "0.1.0",
+  "author": {
+    "name": "PLE"
+  },
+  "description": "Brings the old musical.ly app (1.1.2, 2015) back. Its servers are gone, so PLE answers its API with public videos from today's TikTok website: the home feed, search by tag, profiles, comments and playback. No TikTok account is used: sign in with any user name and any password. Likes and follows stay on the phone. Uploading, posting comments and messages do not work.",
+  "sdkVersion": 1,
+  "android": {
+    "minSdk": 18
+  },
+  "targets": [
+    {
+      "package": "com.zhiliaoapp.musically"
+    }
+  ],
+  "intercept": [
+    {
+      "host": "www.musical.ly",
+      "schemes": [
+        "http"
+      ],
+      "paths": [
+        "/rest/",
+        "/ple/",
+        "/login.do",
+        "/logout.do"
+      ],
+      "mode": "handle"
+    }
+  ],
+  "entryPoint": "net.ple.tweaks.musically.MusicallyTweak",
+  "settings": []
+}
