@@ -133,4 +133,25 @@ class MusicallyTest {
         assertEquals(Integer.MAX_VALUE, l.getJSONObject(0).getInt("musicalLikedNum"));
         assertEquals("b", l.getJSONObject(1).getString("bid"));
     }
+
+    @Test
+    void readsThePastedSession() throws Exception {
+        String id = "0123456789abcdef0123456789abcdef";
+        for (String p : new String[] {id, " " + id + "\n", "sessionid=" + id, "a=b; sessionid_ss=x; sessionid=" + id + "; c=d"}) {
+            assertEquals(id, TikTok.session(p), p);
+        }
+        for (String p : new String[] {null, "", "short", "sessionid_ss=" + id, id + "\r\nX: y"}) {
+            assertNull(TikTok.session(p), p);
+        }
+        String path = TikTok.followingPath("7", "15", true);
+        assertTrue(path.contains("&cursor=15&") && path.contains("&device_id=7&") && !path.contains(" "), path);
+    }
+
+    @Test
+    void findsTheNextPage() throws Exception {
+        assertEquals("20", TikTok.next(new JSONObject("{\"hasMore\":true,\"cursor\":\"20\"}"), "0"));
+        assertEquals("a|b", TikTok.next(new JSONObject("{\"hasMore\":1,\"cursor\":\"a|b\"}"), "0"));
+        assertNull(TikTok.next(new JSONObject("{\"hasMore\":false,\"cursor\":\"20\"}"), "0"));
+        assertEquals("0", TikTok.next(new JSONObject("{\"hasMore\":true}"), "0"));
+    }
 }

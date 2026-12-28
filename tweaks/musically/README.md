@@ -14,6 +14,7 @@ the whole API at `http://www.musical.ly/rest/` itself, with public videos from t
   | Home, popular now, featured musers, leaderboard, banner | `/api/explore/item_list/` |
   | Creator's videos, tag page | `/embed/@user`, `/embed/tag/x` (about 10 videos, no paging) |
   | Profile, video details | `/@user`, `/@/video/<id>` (JSON inside the page) |
+  | Home, with a session cookie | `/api/following/item_list/` |
   | Comments | `/api/comment/list/` |
 
 - `Translate` turns TikTok's JSON into the app's DTOs. User numbers are a hash of the user name. The app downloads
@@ -28,8 +29,20 @@ the whole API at `http://www.musical.ly/rest/` itself, with public videos from t
 Any user name and any password. The password is not read or sent anywhere. The name, likes and follows stay in the
 tweak's storage on the phone.
 
+The optional **session cookie** setting puts new videos from the accounts the user follows on TikTok into the home
+feed. It also makes the user's own profile show their TikTok picture, counters and newest videos (public accounts only).
+The cookie goes out only with `/api/following/item_list/` and `/passport/web/account/info/`; likes and follows made in the app do not reach
+TikTok. When TikTok refuses the cookie, the tweak logs a warning and home shows the explore list.
+
+The links in the following list only work with the session cookie. The video servers do not get it, so each of these
+videos is looked up on its own page when it plays.
+
 ## What does not work
 
+- Choosing a video quality: TikTok offers one H.264 file per video (576p). Everything else is H.265, which phones of
+  that time cannot play.
+- TikTok's "For You" feed: `/api/recommend/item_list/` answers with nothing unless the request is signed.
+- Lists of TikTok followers and followed accounts: only follows made in the app are listed.
 - Uploading, posting comments, messages, notifications and fans.
 - User search finds exact user names only; TikTok's own search needs a signed-in visitor.
 - Song search (`api.zhiliaoapp.com`) is not answered.

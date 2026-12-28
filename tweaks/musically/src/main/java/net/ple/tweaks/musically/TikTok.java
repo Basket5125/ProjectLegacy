@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import net.ple.sdk.UpstreamClient;
 import net.ple.sdk.UpstreamRequest;
 import net.ple.sdk.UpstreamResponse;
@@ -19,6 +21,7 @@ import org.json.JSONTokener;
 /**
  * Reads what tiktok.com shows to a visitor who is not signed in. Only calls that the site answers without a request
  * signature are used: the explore list, the comment list, and the JSON inside the embed, profile and video pages.
+ * Only {@link #following} and {@link #account} send the session cookie the user pasted in the settings.
  */
 final class TikTok {
     static final String SITE = "https://www.tiktok.com/";
@@ -27,6 +30,8 @@ final class TikTok {
     /** Categories of the site's explore page; 120 is "all". */
     static final int[] CATEGORIES = {120, 119, 104, 105, 107, 111, 112};
     private static final int MAX_TEXT = 6 * 1024 * 1024;
+
+    private static final Pattern SESSION = Pattern.compile("(?:^|[;\\s])sessionid=\"?([^;\"\\s]+)");
 
     private final UpstreamClient client;
     private final Object visitLock = new Object();
@@ -45,6 +50,74 @@ final class TikTok {
             items = list(new JSONObject(text(path)), "itemList");
         }
         return items;
+    }
+
+    /**
+     * {@code {itemList, cursor, hasMore}}: newest videos of the accounts this TikTok user follows. The session cookie
+     * goes out with this call and {@link #account} only, and what the server sets in return is not kept.
+     */
+    JSONObject following(String session, String device, String cursor, boolean first) throws IOException, JSONException {
+        visit(false);
+        JSONObject o = new JSONObject(text(followingPath(device, cursor, first), session));
+        int code = o.optInt("statusCode", o.optInt("status_code"));
+        if (code != 0) {
+            throw new IOException("the following list was refused: " + code + " " + o.optString("statusMsg"));
+        }
+        return o;
+    }
+
+    /** User name of the account behind the session cookie. */
+    String account(String session) throws IOException, JSONException {
+        visit(false);
+        JSONObject o = new JSONObject(text("passport/web/account/info/?aid=1459&app_language=en&app_name=tiktok_web"
+                + "&channel=tiktok_web&device_platform=web_pc", session));
+        JSONObject data = o.optJSONObject("data");
+        String name = data == null ? "" : data.optString("username");
+        if (!"success".equals(o.optString("message")) || name.length() == 0) {
+            throw new IOException("TikTok did not accept the session: "
+                    + (data == null ? "no data" : data.optString("name")));
+        }
+        return name;
+    }
+
+    /**
+     * Where the next page of a list starts, or null when this was the last one. Without a new position the old one is
+     * returned: the caller has to stop when a page brings nothing new.
+     */
+    static String next(JSONObject page, String at) {
+        // The flag is true/false in some lists and 1/0 in others.
+        if (!page.optBoolean("hasMore") && page.optInt("hasMore") != 1) {
+            return null;
+        }
+        String c = page.optString("cursor");
+        return c.length() == 0 || c.length() > 500 ? at : c;
+    }
+
+    /** The server answers "missing required fields" unless it gets all that the site's own page sends. */
+    static String followingPath(String device, String cursor, boolean first) throws IOException {
+        return "api/following/item_list/?WebIdLastTime=1760000000&aid=1988&app_language=en&app_name=tiktok_web"
+                + "&browser_language=en-US&browser_name=Mozilla&browser_online=true&browser_platform=MacIntel"
+                + "&browser_version=" + enc(UA.substring("Mozilla/".length())) + "&channel=tiktok_web"
+                + "&clientABVersions=&cookie_enabled=true&count=10&coverFormat=2&cursor=" + enc(cursor)
+                + "&data_collection_enabled=true&device_id=" + device + "&device_platform=web_pc&focus_state=true"
+                + "&from_page=following&history_len=3&isNonPersonalized=false&is_fullscreen=false"
+                + "&is_page_visible=true&itemID=&language=en&launch_mode=direct&level=1&maxCursor=" + enc(cursor)
+                + "&minCursor=0&odinId=" + device + "&os=mac&priority_region=&pullType=" + (first ? 1 : 2) + "&referer=&region=US"
+                + "&screen_height=1080&screen_width=1920&secUid=&tz_name=Europe%2FLondon&user_is_login=true"
+                + "&video_encoding=mp4&vv_count=0&vv_count_fyp=0&webcast_language=en";
+    }
+
+    /** The session id in what the user pasted (bare value, {@code sessionid=...} or a cookie line), or null. */
+    static String session(String pasted) {
+        if (pasted == null) {
+            return null;
+        }
+        String v = pasted.trim();
+        Matcher m = SESSION.matcher(v);
+        if (m.find()) {
+            v = m.group(1);
+        }
+        return v.matches("[A-Za-z0-9%_.-]{16,200}") ? v : null;
     }
 
     /**
@@ -98,18 +171,24 @@ final class TikTok {
         }
         // Cookies go to TikTok's own site only, not to the CDN hosts.
         if (Media.host(url).endsWith(".tiktok.com")) {
-            addCookies(r);
+            addCookies(r, null);
         }
         return client.execute(r);
     }
 
     private String text(String path) throws IOException {
+        return text(path, null);
+    }
+
+    private String text(String path, String session) throws IOException {
         UpstreamRequest r = UpstreamRequest.get(SITE + path).header("User-Agent", UA)
                 .header("Accept-Language", "en-US,en;q=0.8").header("Referer", SITE);
-        addCookies(r);
+        addCookies(r, session);
         UpstreamResponse u = client.execute(r);
         try {
-            keepCookies(u.headers("Set-Cookie"));
+            if (session == null) {
+                keepCookies(u.headers("Set-Cookie"));
+            }
             if (u.statusCode() != 200) {
                 throw new IOException("tiktok.com answered " + u.statusCode());
             }
@@ -123,12 +202,16 @@ final class TikTok {
         }
     }
 
-    private void addCookies(UpstreamRequest r) {
+    private void addCookies(UpstreamRequest r, String session) {
         StringBuilder b = new StringBuilder();
         synchronized (cookies) {
             for (Map.Entry<String, String> e : cookies.entrySet()) {
                 b.append(b.length() == 0 ? "" : "; ").append(e.getKey()).append('=').append(e.getValue());
             }
+        }
+        if (session != null) {
+            b.append(b.length() == 0 ? "" : "; ").append("sessionid=").append(session)
+                    .append("; sessionid_ss=").append(session).append("; sid_tt=").append(session);
         }
         if (b.length() > 0) {
             r.header("Cookie", b.toString());

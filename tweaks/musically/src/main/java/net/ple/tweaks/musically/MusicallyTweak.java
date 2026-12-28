@@ -42,6 +42,8 @@ public final class MusicallyTweak extends AbstractTweak {
     private static final int MAX_DEPTH = 5;
     private static final int MAX_BODY = 64 * 1024;
     private static final int FOLLOWED_PER_PAGE = 3;
+    /** A home page with this many videos needs no explore list. */
+    private static final int ENOUGH = 5;
     private static final String[] TAGS = {"fyp", "dance", "lipsync", "comedy", "music", "cover", "duet", "transition",
         "pets", "cat", "art", "food", "sports", "football", "gaming", "makeup", "travel", "retro"};
 
@@ -52,6 +54,13 @@ public final class MusicallyTweak extends AbstractTweak {
     private TikTok tiktok;
     private ExecutorService details;
     private Local local;
+    private final Object accountLock = new Object();
+    private String accountSession;
+    private String account;
+    private final Object followingLock = new Object();
+    /** Where the next page of the TikTok following list starts; null when there is none. */
+    private String followingCursor = "0";
+    private final Set<String> followingSeen = new HashSet<String>();
 
     @Override
     public void onLoad(final TweakContext ctx) throws Exception {
@@ -131,6 +140,7 @@ public final class MusicallyTweak extends AbstractTweak {
             ctx.log().info("video " + id + " is gone or has no H.264 file");
             return Response.status(404);
         }
+        local.keepPlayUrl(id, url);
         return stream(tiktok.media(url, r.header("Range")));
     }
 
@@ -194,7 +204,7 @@ public final class MusicallyTweak extends AbstractTweak {
                 int at = user.indexOf('@');
                 local.setMe(cleanHandle(at > 0 ? user.substring(0, at) : user), null);
             }
-            return Translate.ok(me());
+            return Translate.ok(me(ctx));
         }
         String[] s = path.substring("/rest/".length()).split("/");
         String a = s[0];
@@ -330,8 +340,9 @@ public final class MusicallyTweak extends AbstractTweak {
             JSONArray l = new JSONArray();
             if (page <= 1 && b.equals("liked") && mine) {
                 l = local.liked();
-            } else if (page <= 1 && b.equals("owned") && !mine) {
-                l = embedded(tiktok.creatorVideos(h), ctx);
+            } else if (page <= 1 && b.equals("owned")) {
+                String of = mine ? account(ctx) : h;
+                l = of == null ? l : embedded(tiktok.creatorVideos(of), ctx);
             }
             return Translate.ok(Translate.page(l, page, Math.max(size, l.length()), false));
         }
@@ -385,7 +396,13 @@ public final class MusicallyTweak extends AbstractTweak {
                 }
             }
         }
-        JSONArray more = explore(ctx, 1, before);
+        String session = session(ctx);
+        if (session != null) {
+            following(ctx, session, first, before, out);
+        } else if (ctx.settings().isSet("session_cookie")) {
+            ctx.log().warn("the TikTok session cookie setting does not hold a session id");
+        }
+        JSONArray more = out.length() >= ENOUGH ? new JSONArray() : explore(ctx, 1, before);
         for (int i = 0; i < more.length(); i++) {
             out.put(more.getJSONObject(i));
         }
@@ -394,6 +411,48 @@ public final class MusicallyTweak extends AbstractTweak {
             out.getJSONObject(i).put("indexTime", before - 1000L * (i + 1));
         }
         return Translate.ok(Translate.page(out, 1, Math.max(size, out.length()), true));
+    }
+
+    /** Adds the next videos of the accounts the user follows on TikTok; a refused session leaves the list as it is. */
+    private void following(TweakContext ctx, String session, boolean first, long before, JSONArray out) {
+        synchronized (followingLock) {
+            if (first) {
+                followingCursor = "0";
+                followingSeen.clear();
+            }
+            try {
+                // Long videos and photo posts are left out, so one page can be nearly empty.
+                for (int i = 0; i < 2 && followingCursor != null && out.length() < ENOUGH; i++) {
+                    JSONObject page = tiktok.following(session, local.device(), followingCursor,
+                            followingSeen.isEmpty());
+                    JSONArray items = page.optJSONArray("itemList");
+                    int kept = 0;
+                    int fresh = 0;
+                    for (JSONObject item : TikTok.objects(items == null ? new JSONArray() : items)) {
+                        if (!followingSeen.add(item.optString("id"))) {
+                            continue;
+                        }
+                        fresh++;
+                        JSONObject m = keep(item, before);
+                        if (m != null) {
+                            // The links of this list only work with the session cookie, which the video servers do
+                            // not get, so playing asks the video's own page for a link.
+                            local.forgetPlayUrl(item.optString("id"));
+                            out.put(m);
+                            kept++;
+                        }
+                    }
+                    String next = fresh == 0 ? null : TikTok.next(page, followingCursor);
+                    ctx.log().info("TikTok following: " + fresh + " new videos, " + kept + " usable, "
+                            + (next == null ? "no more" : next.equals(followingCursor) ? "more, same position"
+                            : "more, new position"));
+                    followingCursor = next;
+                }
+            } catch (Exception e) {
+                ctx.log().warn("could not load the TikTok following list; the cookie may have expired", e);
+                followingCursor = null;
+            }
+        }
     }
 
     private JSONArray explore(TweakContext ctx, int lists, long before) throws Exception {
@@ -534,7 +593,7 @@ public final class MusicallyTweak extends AbstractTweak {
                     }
                 }
             }
-            return Translate.ok(me());
+            return Translate.ok(me(ctx));
         }
         if (b.equals("featured") || b.equals("find")) {
             JSONArray out = new JSONArray();
@@ -595,7 +654,7 @@ public final class MusicallyTweak extends AbstractTweak {
         }
         if (c.length() == 0 && b.length() > 0 && "GET".equals(r.method()) && !b.equals("duetable")) {
             String h = local.handle(decode(b));
-            JSONObject u = h == null ? null : h.equals(local.me()) ? me() : person(h);
+            JSONObject u = h == null ? null : h.equals(local.me()) ? me(ctx) : person(h);
             return u == null ? Translate.fail("User", "There is no such user.") : Translate.ok(u);
         }
         ctx.log().info("not carried: " + r.method() + " " + r.path());
@@ -613,7 +672,57 @@ public final class MusicallyTweak extends AbstractTweak {
         return u;
     }
 
-    private JSONObject me() throws JSONException {
+    private static String session(TweakContext ctx) {
+        return TikTok.session(ctx.settings().getString("session_cookie"));
+    }
+
+    /** TikTok user name of the user's own account; null without a session cookie or when TikTok refuses it. */
+    private String account(TweakContext ctx) {
+        String session = session(ctx);
+        if (session == null) {
+            return null;
+        }
+        synchronized (accountLock) {
+            if (!session.equals(accountSession)) {
+                try {
+                    account = tiktok.account(session);
+                    accountSession = session;
+                } catch (Exception e) {
+                    ctx.log().warn("could not read the TikTok account; the cookie may have expired", e);
+                    return null;
+                }
+            }
+            return account;
+        }
+    }
+
+    /**
+     * The signed-in user. With a session cookie the profile is the TikTok one, but the number and the name the app
+     * signed in with stay: the app looks its own user up by them.
+     */
+    private JSONObject me(TweakContext ctx) throws JSONException {
+        JSONObject u = localMe();
+        String name = account(ctx);
+        if (name != null) {
+            try {
+                JSONObject p = person(name);
+                if (p != null) {
+                    for (String k : new String[] {"nickName", "icon", "userDesc", "introduction", "verified", "fansNum",
+                        "followNum", "likesNum", "musicalNum"}) {
+                        if (p.has(k)) {
+                            u.put(k, p.get(k));
+                        }
+                    }
+                    u.put("handle", name);
+                }
+            } catch (Exception e) {
+                ctx.log().warn("could not load the profile of the TikTok account", e);
+            }
+        }
+        return u;
+    }
+
+    private JSONObject localMe() throws JSONException {
         JSONObject u = new JSONObject().put("uniqueId", local.me()).put("nickname", local.nick());
         int likes = local.liked().length();
         return Translate.user(u, null, false).put("followNum", local.follows().size()).put("fansNum", 0)

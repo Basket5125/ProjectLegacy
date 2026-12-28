@@ -65,6 +65,16 @@ final class Local {
         return n == null ? me() : n;
     }
 
+    /** A made-up device number that stays the same, as a browser's does. */
+    synchronized String device() {
+        String d = store.get("device");
+        if (d == null) {
+            d = String.valueOf(7000000000000000000L + (long) (Math.random() * 999999999999999L));
+            store.put("device", d);
+        }
+        return d;
+    }
+
     // ---- users ----
 
     synchronized void sawUser(String handle) {
@@ -153,6 +163,10 @@ final class Local {
 
     synchronized JSONObject video(String id) {
         return seen.get(id);
+    }
+
+    synchronized void keepPlayUrl(String id, String url) {
+        playUrls.put(id, url);
     }
 
     synchronized String playUrl(String id) {
