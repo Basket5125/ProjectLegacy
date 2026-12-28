@@ -25,7 +25,7 @@ final class FunXmppServer implements RawStreamHandler {
     static final String SERVER = "s.whatsapp.net";
     /** GETs answered with a bare result (a pong / ack): echoing their element is unnecessary. */
     static final java.util.Set<String> NO_BODY = new java.util.HashSet<String>(java.util.Arrays.asList(
-            "w:p", "urn:xmpp:ping", "w:stats", "urn:xmpp:whatsapp:dirty", "w:g"));
+            "w:p", "urn:xmpp:ping", "w:stats", "urn:xmpp:whatsapp:dirty", "w:g", "w:g2"));
     static final String GROUP_SUFFIX = "@g.us";
     static final String USER_SUFFIX = "@" + SERVER;
 
@@ -121,6 +121,7 @@ final class FunXmppServer implements RawStreamHandler {
 
         boolean login() throws IOException {
             reader.readStreamStart(true);
+            writer.useDictionary(reader.dictionary());
             Node auth = null;
             Node n;
             while (auth == null && (n = reader.readNode()) != null) {
@@ -197,6 +198,20 @@ final class FunXmppServer implements RawStreamHandler {
                     onIq(n);
                 } else if (tag.equals("message")) {
                     onMessage(n);
+                } else if (tag.equals("receipt") && modern() && n.attr("id") != null) {
+                    // 2.12 keeps a receipt in its job queue until the server acknowledges it.
+                    Node ack = Node.of("ack");
+                    ack.setAttr("class", "receipt");
+                    ack.setAttr("from", n.attr("to") != null ? n.attr("to") : SERVER);
+                    ack.setAttr("id", n.attr("id"));
+                    if (n.attr("type") != null) {
+                        ack.setAttr("type", n.attr("type"));
+                    }
+                    if (n.attr("participant") != null) {
+                        ack.setAttr("participant", n.attr("participant"));
+                    }
+                    ack.setAttr("t", Long.toString(appNow()));
+                    send(ack);
                 } else if (tag.equals("presence") && n.attr("to") == null) {
                     String t = n.attr("type");
                     if ("unavailable".equals(t)) {
@@ -258,6 +273,25 @@ final class FunXmppServer implements RawStreamHandler {
                     error.setAttr("text", "item-not-found");
                     reply.addChild(error);
                 }
+            } else if ("features".equals(xmlns) && first != null && first.child("list") != null) {
+                reply.addChild(capabilities(first.child("list")));
+            } else if ("w:g2".equals(xmlns) && "get".equals(type) && first != null) {
+                // Every member list may need a call to the linked device: not on the thread that answers pings.
+                final Node answer = reply;
+                final String group = iq.attr("to") != null && iq.attr("to").endsWith(GROUP_SUFFIX) ? iq.attr("to") : null;
+                Thread t = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            sendGroups(answer, group);
+                        } catch (IOException e) {
+                            backend.log("whatsapp: group list not delivered: " + e.getMessage());
+                        }
+                    }
+                }, "ple-whatsapp-groups");
+                t.setDaemon(true);
+                t.start();
+                return;
             } else if ("w:g".equals(xmlns) && "get".equals(type) && first != null && first.tag().equals("query")
                     && iq.attr("to") != null && iq.attr("to").endsWith(GROUP_SUFFIX)) {
                 // Group info screen: one <group> with the same attributes as in the group list.
@@ -311,7 +345,11 @@ final class FunXmppServer implements RawStreamHandler {
             } else if (first != null && !NO_BODY.contains(xmlns)) {
                 // Most GETs (privacy list, push config, server props, status...) require the asked-for element
                 // back in the result; 2.11 throws "failed require" without it. An empty copy is enough.
-                reply.addChild(shell(first));
+                Node copy = shell(first);
+                if (modern() && "w".equals(xmlns) && first.tag().equals("props")) {
+                    copy.setAttr("version", "1");
+                }
+                reply.addChild(copy);
             }
             if ("w:g".equals(xmlns)) {
                 backend.log("whatsapp: w:g reply id=" + reply.attr("id") + " to=" + iq.attr("to") + " children="
@@ -319,6 +357,80 @@ final class FunXmppServer implements RawStreamHandler {
                         : reply.children().get(0).attributes().keySet()));
             }
             send(reply);
+        }
+
+        /** True for 2.12 and later, which speak dictionary 5. */
+        private boolean modern() {
+            return reader.dictionary() >= 5;
+        }
+
+        /** What each asked-for contact can do: calls yes, encryption no (the linked device does that part). */
+        private Node capabilities(Node list) {
+            Node feature = Node.of("feature");
+            for (Node u : list.children()) {
+                if (u.attr("jid") != null) {
+                    Node user = Node.of("user").setAttr("jid", u.attr("jid"));
+                    user.addChild(Node.of("voip").setAttr("value", "allow"));
+                    feature.addChild(user);
+                }
+            }
+            return feature;
+        }
+
+        /** 2.12's group list (all groups, or the one asked for), which carries the members. */
+        private void sendGroups(Node reply, String only) throws IOException {
+            Node groups = Node.of("groups");
+            for (String[] g : backend.groups()) {
+                if (only != null && !only.equals(g[0] + GROUP_SUFFIX)) {
+                    continue;
+                }
+                Node node = groupNode(g);
+                if (g[2] != null) {
+                    node.setAttr("creator", g[2]);
+                }
+                for (String p : backend.participants(g[0] + GROUP_SUFFIX)) {
+                    Node member = Node.of("participant").setAttr("jid", p);
+                    if (p.equals(g[2])) {
+                        member.setAttr("type", "admin");
+                    }
+                    node.addChild(member);
+                }
+                if (only != null) {
+                    send(reply.addChild(node));
+                    return;
+                }
+                groups.addChild(node);
+            }
+            if (only != null) {
+                reply.setAttr("type", "error");
+                reply.addChild(Node.of("error").setAttr("code", "404").setAttr("text", "item-not-found"));
+            } else {
+                reply.addChild(groups);
+            }
+            send(reply);
+        }
+
+        /**
+         * Announces a voice call from {@code jid}. The app only needs a well-formed offer to ring: its own media
+         * code never runs (see native/call), so the addresses and keys here are placeholders.
+         */
+        void deliverCall(String callId, String jid, long realSeconds, long lateSeconds) throws IOException {
+            Node call = Node.of("call").setAttr("from", jid).setAttr("id", "call-" + callId);
+            call.setAttr("t", Long.toString(realSeconds - backend.clockOffset()));
+            call.setAttr("e", Long.toString(Math.max(0, lateSeconds)));
+            call.setAttr("platform", "android").setAttr("version", "2.12.146");
+            Node offer = Node.of("offer").setAttr("call-id", callId);
+            offer.addChild(Node.of("audio").setAttr("enc", "opus").setAttr("rate", "16000"));
+            byte[] address = {127, 0, 0, 1, 0, 9};
+            offer.addChild(new Node("te", null, null, address).setAttr("priority", "1"));
+            Node relay = Node.of("relay");
+            relay.addChild(new Node("te", null, null, address).setAttr("priority", "1"));
+            relay.addChild(new Node("token", null, null, new byte[16]));
+            offer.addChild(relay);
+            offer.addChild(new Node("p2p", null, null, new byte[30]));
+            offer.addChild(new Node("srtp", null, null, new byte[30]));
+            call.addChild(offer);
+            send(call);
         }
 
         private Node groupNode(String[] g) {

@@ -1,5 +1,5 @@
 /*
- * Per-app clock shift for WhatsApp 2.11 (ADR-0018). Loaded only into com.whatsapp through the root-set system
+ * Per-app clock shift for WhatsApp 2.11 and 2.12 (ADR-0018). Loaded only into com.whatsapp through the root-set system
  * property wrap.com.whatsapp="LD_PRELOAD=<this .so>". Subtracts an offset (seconds, decimal, read once from
  * /data/data/com.whatsapp/files/pleclock) from the wall clock: gettimeofday, clock_gettime(CLOCK_REALTIME*), time.
  * Monotonic clocks are untouched. No offset file -> no shift.
@@ -31,6 +31,9 @@ static volatile int g_busy; /* guards re-entry: stdio inside init may itself cal
 /* Resolves the real libc functions and reads the offset. Called from the constructor and, because the Android 4.1
  * linker does not run DT_INIT_ARRAY of LD_PRELOAD libraries (issue #6), lazily from every wrapper too: without it the
  * pointers stayed NULL, gettimeofday() failed and ioctl() broke binder, so the app died before showing anything. */
+void plecall_start(void); /* call/plecall.c */
+void plecall_binder(void);
+
 static void pleclock_init(void) {
     if (g_ready || g_busy) {
         return;
@@ -51,6 +54,7 @@ static void pleclock_init(void) {
         fclose(f);
     }
     g_ready = 1;
+    plecall_start();
 }
 
 __attribute__((constructor)) static void pleclock_ctor(void) {
@@ -187,6 +191,9 @@ int ioctl(int fd, int request, ...) {
     pleclock_init();
     if (real_ioctl == NULL) {
         return -1;
+    }
+    if ((unsigned) request == PLE_BINDER_WRITE_READ) {
+        plecall_binder();
     }
     if (g_offset != 0 && (unsigned) request == PLE_BINDER_WRITE_READ && arg != NULL) {
         fix_alarm_writes((struct ple_binder_write_read *) arg);

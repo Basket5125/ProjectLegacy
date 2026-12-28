@@ -61,13 +61,24 @@ class OldAppSetupTest {
     @Test
     void clockOffsetLandsInsideTheWindowInWholeWeeks() {
         long now = 1796947200L; // 2026-12-12
-        long offset = OldAppSetup.chooseOffset(now, 0);
+        long offset = OldAppSetup.chooseOffset(now, 0, OldAppSetup.expiry(48446));
         long fake = now - offset;
         assertEquals(0, offset % (7 * OldAppSetup.DAY));
         assertTrue(fake < OldAppSetup.BUILD_EXPIRY_SECONDS - 3 * OldAppSetup.DAY);
         assertTrue(fake > OldAppSetup.BUILD_EXPIRY_SECONDS - 90 * OldAppSetup.DAY);
-        assertEquals(offset, OldAppSetup.chooseOffset(now + 30 * OldAppSetup.DAY, offset));
-        assertTrue(OldAppSetup.chooseOffset(now + 120 * OldAppSetup.DAY, offset) > offset);
+        assertEquals(offset, OldAppSetup.chooseOffset(now + 30 * OldAppSetup.DAY, offset, OldAppSetup.expiry(48446)));
+        assertTrue(OldAppSetup.chooseOffset(now + 120 * OldAppSetup.DAY, offset, OldAppSetup.expiry(48446)) > offset);
+    }
+
+    @Test
+    void theNewerAppLivesIn2015() {
+        long now = 1796947200L; // 2026-12-12
+        long expiry = OldAppSetup.expiry(OldAppSetup.VERSION_2015);
+        long offset = OldAppSetup.chooseOffset(now, OldAppSetup.chooseOffset(now, 0, OldAppSetup.expiry(48446)), expiry);
+        assertEquals(0, offset % (7 * OldAppSetup.DAY));
+        assertTrue(now - offset < expiry - 3 * OldAppSetup.DAY);
+        assertTrue(now - offset > expiry - 120 * OldAppSetup.DAY);
+        assertEquals(OldAppSetup.BUILD_EXPIRY_SECONDS, OldAppSetup.expiry(0));
     }
 
     @Test

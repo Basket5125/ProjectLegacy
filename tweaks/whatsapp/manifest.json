@@ -1,12 +1,12 @@
 {
   "formatVersion": 1,
   "id": "net.ple.whatsapp",
-  "name": "WhatsApp 2.11 Revival",
-  "version": "0.1.61",
+  "name": "WhatsApp Revival",
+  "version": "0.2.0",
   "author": {
     "name": "PLE"
   },
-  "description": "Brings the original WhatsApp 2.11.234 (2014) back to life. PLE runs WhatsappLegacy's engine, packed into this tweak and unmodified, as a linked device (you link it from your main phone with a pairing code shown in a notification) and answers the old app on e1..e16.whatsapp.net locally, so chats, groups, photos, voice notes and videos work. Root mode only. Calls are not supported.",
+  "description": "Brings the original WhatsApp 2.11.234 (2014) or 2.12.146 (2015) back to life. PLE runs WhatsappLegacy's engine, packed into this tweak and unmodified, as a linked device (you link it from your main phone with a pairing code shown in a notification) and answers the old app on e1..e16.whatsapp.net locally, so chats, groups, photos, voice notes and videos work. WhatsApp 2.12.146 can also make and take voice calls (one to one). Root mode only. Video and group calls are not supported.",
   "sdkVersion": 1,
   "android": {
     "minSdk": 14,
@@ -17,7 +17,7 @@
       "package": "com.whatsapp",
       "versionCodes": {
         "min": 48446,
-        "max": 48446
+        "max": 450522
       }
     }
   ],
@@ -211,8 +211,8 @@
   "features": [
     {
       "id": "clock-shift",
-      "label": "Run WhatsApp 2.11 on a 2014 clock",
-      "description": "WhatsApp 2.11.234 stops working after July 2014. With root, PLE sets the system property wrap.com.whatsapp so only WhatsApp starts with a small library that moves its clock back by whole weeks. Message times are corrected by the same amount. Disabling the tweak clears the property.",
+      "label": "Run WhatsApp on the clock of its time",
+      "description": "WhatsApp 2.11.234 stops working after July 2014 and 2.12.146 after October 2015. With root, PLE sets the system property wrap.com.whatsapp so only WhatsApp starts with a small library that moves its clock back by whole weeks. In 2.12.146 the same library passes voice calls to PLE. Message times are corrected by the same amount. Disabling the tweak clears the property.",
       "requires": [
         "root"
       ],
@@ -220,7 +220,7 @@
     },
     {
       "id": "registration",
-      "label": "Sign WhatsApp 2.11 in without SMS",
+      "label": "Sign WhatsApp in without SMS",
       "description": "With root, PLE writes the old app's own registration files (number and a password only PLE knows) into its data folder, so it skips the sign-up that can no longer work. Your real account stays on your main phone.",
       "requires": [
         "root"

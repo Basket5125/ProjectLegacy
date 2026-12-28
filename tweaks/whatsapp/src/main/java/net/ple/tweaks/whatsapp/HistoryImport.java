@@ -328,6 +328,25 @@ final class HistoryImport {
         }
     }
 
+    /** Texts stored before the numbers they mention had names, also those the server no longer returns. */
+    private static void nameMentions(SQLiteDatabase db, Map<String, String> names) {
+        Cursor c = db.rawQuery("SELECT _id, data FROM messages WHERE status<>6 "
+                + "AND media_wa_type='0' AND data LIKE '%@%'", null);
+        try {
+            while (c.moveToNext()) {
+                String text = c.getString(1);
+                String named = Mentions.show(text, names);
+                if (!named.equals(text)) {
+                    ContentValues v = new ContentValues();
+                    v.put("data", named);
+                    db.update("messages", v, "_id=?", new String[] {Long.toString(c.getLong(0))});
+                }
+            }
+        } finally {
+            c.close();
+        }
+    }
+
     static String textOf(Map<?, ?> m) {
         Object t = m.get("text");
         String text = t instanceof String ? ((String) t).trim() : "";
@@ -435,12 +454,58 @@ final class HistoryImport {
     }
 
     /**
+     * Moves every stored message {@code ms} forward. Needed once when WhatsApp 2.11 is updated to 2.12: the newer
+     * app lives in 2015, so rows stored on the 2014 clock would look a year older than they are. The app is stopped
+     * first and must not run before this is done. Returns false when there is no database yet.
+     */
+    static boolean moveTimes(RootAccess root, File work, long ms) throws IOException {
+        File copy = new File(work, "msgstore.db");
+        clean(copy);
+        try {
+            RootAccess.Result r = root.run(OldAppSetup.subshell("am force-stop " + OldAppSetup.PACKAGE + "\n"
+                    + "[ -f " + DB + " ] || exit 3\n" + fetch(DB, copy) + "|| exit 6\n"), TIMEOUT);
+            if (r.exitCode == 3) {
+                return false;
+            }
+            if (r.exitCode != 0) {
+                throw new IOException("cannot copy msgstore.db (exit " + r.exitCode + ")");
+            }
+            SQLiteDatabase db = openFlat(copy);
+            try {
+                db.beginTransaction();
+                try {
+                    for (String c : new String[] {"timestamp", "received_timestamp", "send_timestamp",
+                        "receipt_server_timestamp", "receipt_device_timestamp"}) {
+                        db.execSQL("UPDATE messages SET " + c + " = " + c + " + " + ms + " WHERE " + c + " > 0");
+                    }
+                    db.setTransactionSuccessful();
+                } finally {
+                    db.endTransaction();
+                }
+            } finally {
+                db.close();
+            }
+            r = root.run(OldAppSetup.subshell("set -- $(ls -l " + DB + "); O=$2\n"
+                    + "am force-stop " + OldAppSetup.PACKAGE + "\n"
+                    + "cat '" + copy.getAbsolutePath() + "' > " + DB + " || exit 6\n"
+                    + OldAppSetup.removeFiles(DB + "-journal", DB + "-wal", DB + "-shm")
+                    + "chown $O:$O " + DB + " && chmod 660 " + DB + "\n"), TIMEOUT);
+            if (r.exitCode != 0) {
+                throw new IOException("cannot write msgstore.db back (exit " + r.exitCode + ")");
+            }
+            return true;
+        } finally {
+            clean(copy);
+        }
+    }
+
+    /**
      * Writes {@code chats} (jid to messages, oldest first) into the app's database. Returns the number of rows
      * inserted. {@code offsetSeconds} is the app's clock shift.
      */
     static int run(RootAccess root, File work, Map<String, List<Msg>> chats, Map<String, String> subjects,
-            Map<String, String[]> groupInfo, Map<String, String> names, Map<String, String> lidPhones, String selfJid,
-            long offsetSeconds) throws IOException {
+            Map<String, String[]> groupInfo, Map<String, String> names, Map<String, String> lidPhones,
+            Map<String, String> mentionNames, String selfJid, long offsetSeconds) throws IOException {
         File copy = new File(work, "msgstore.db");
         File contacts = new File(work, "wa.db");
         File prefs = new File(work, "prefs.xml");
@@ -594,6 +659,7 @@ final class HistoryImport {
                         }
                     }
                 }
+                nameMentions(db, mentionNames);
                 db.setTransactionSuccessful();
             } finally {
                 db.endTransaction();

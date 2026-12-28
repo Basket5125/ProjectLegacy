@@ -24,22 +24,29 @@ public final class FunXmppWriter {
     static final int FLAG_ENCRYPTED = 0x8;
 
     private final OutputStream out;
-    private final Map<String, Integer> tokens;
+    private Map<String, Integer> tokens;
     private MessageCipher cipher;
 
     public FunXmppWriter(OutputStream out) {
         this.out = out;
-        this.tokens = buildTokenMap();
+        this.tokens = buildTokenMap(MAGIC[3]);
     }
 
-    private static Map<String, Integer> buildTokenMap() {
+    /** Switches to the dictionary {@code version} the client named in its magic. Call before the first stanza. */
+    public void useDictionary(int version) {
+        tokens = buildTokenMap(version);
+    }
+
+    private static Map<String, Integer> buildTokenMap(int version) {
+        String[] primary = FunXmppTokens.primary(version);
+        String[] secondary = FunXmppTokens.secondary(version);
         Map<String, Integer> m = new HashMap<String, Integer>();
-        for (int i = 3; i < FunXmppTokens.PRIMARY.length; i++) {
-            m.put(FunXmppTokens.PRIMARY[i], i);
+        for (int i = 3; i < primary.length; i++) {
+            m.put(primary[i], i);
         }
-        for (int i = 0; i < FunXmppTokens.SECONDARY.length; i++) {
+        for (int i = 0; i < secondary.length; i++) {
             // The client stores secondary words as 0x100 + index; writeToken splits that back out.
-            m.put(FunXmppTokens.SECONDARY[i], 0x100 + i);
+            m.put(secondary[i], 0x100 + i);
         }
         return m;
     }

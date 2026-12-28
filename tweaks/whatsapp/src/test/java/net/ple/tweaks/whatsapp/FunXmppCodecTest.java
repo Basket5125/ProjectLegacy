@@ -129,4 +129,63 @@ class FunXmppCodecTest {
         FunXmppReader r = new FunXmppReader(new ByteArrayInputStream(frame));
         assertThrows(FunXmppException.class, r::readNode);
     }
+
+    @Test
+    void theClientsMagicChoosesTheDictionary() throws Exception {
+        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+        bos.write(new byte[] {0x57, 0x41, 1, 5});
+        FunXmppWriter w = new FunXmppWriter(bos);
+        w.useDictionary(5);
+        w.writeStreamStart(new java.util.LinkedHashMap<String, String>(), false);
+        w.writeNode(Node.of("call").setAttr("call-id", "1").setAttr("type", "relayelection"));
+        FunXmppReader r = new FunXmppReader(new ByteArrayInputStream(bos.toByteArray()));
+        r.readStreamStart();
+        assertEquals(5, r.dictionary());
+        Node n = r.readNode();
+        assertEquals("call", n.tag());
+        assertEquals("1", n.attr("call-id"));
+        assertEquals("relayelection", n.attr("type"));
+    }
+
+    @Test
+    void readsPackedNumbers() throws Exception {
+        // <iq id="123-4"/>: list of 3, "iq" and "id" as plain words, then five characters in three bytes.
+        byte[] body = {(byte) 0xF8, 3, (byte) 0xFC, 2, 'i', 'q', (byte) 0xFC, 2, 'i', 'd', (byte) 0xFF, (byte) 0x83, 0x12,
+            0x3A, 0x4F};
+        byte[] frame = new byte[body.length + 3];
+        frame[2] = (byte) body.length;
+        System.arraycopy(body, 0, frame, 3, body.length);
+        assertEquals("123-4", new FunXmppReader(new ByteArrayInputStream(frame)).readNode().attr("id"));
+    }
+
+    private static void frame(ByteArrayOutputStream out, int flags, byte[] body) {
+        out.write(flags << 4);
+        out.write(body.length >> 8);
+        out.write(body.length);
+        out.write(body, 0, body.length);
+    }
+
+    private static byte[] deflate(byte[] b, int from, int to) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        java.util.zip.DeflaterOutputStream d = new java.util.zip.DeflaterOutputStream(out);
+        d.write(b, from, to - from);
+        d.close();
+        return out.toByteArray();
+    }
+
+    @Test
+    void readsCompressedAndSplitFrames() throws Exception {
+        byte[] body = {(byte) 0xF8, 3, (byte) 0xFC, 2, 'i', 'q', (byte) 0xFC, 2, 'i', 'd', (byte) 0xFC, 2, 'a', 'b'};
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        frame(out, 4, deflate(body, 0, body.length));
+        // Two parts, each compressed on its own, and the empty one that ends them (it says "encrypted" as well).
+        frame(out, 5, deflate(body, 0, 6));
+        frame(out, 5, deflate(body, 6, body.length));
+        frame(out, 9, new byte[0]);
+        frame(out, 4, new byte[] {'x', 1, 2, 3});
+        FunXmppReader r = new FunXmppReader(new ByteArrayInputStream(out.toByteArray()));
+        assertEquals("ab", r.readNode().attr("id"));
+        assertEquals("ab", r.readNode().attr("id"));
+        assertThrows(FunXmppException.class, r::readNode);
+    }
 }

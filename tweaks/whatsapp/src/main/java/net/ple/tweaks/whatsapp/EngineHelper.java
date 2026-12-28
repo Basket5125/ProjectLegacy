@@ -38,6 +38,12 @@ final class EngineHelper {
 
         /** One {@code NEW_MESSAGE} event; {@code json} is the raw object (contains message text: never log it). */
         void onNewMessage(String json);
+
+        /** One {@code CALL_EVENT}: somebody calls, or called ({@code answerable} false). Holds a number and a name. */
+        void onCall(String json);
+
+        /** One {@code CALL_UPDATE}: a call changed its state. */
+        void onCallUpdate(String json);
     }
 
     interface PathLookup {
@@ -212,8 +218,12 @@ final class EngineHelper {
                     listener.onReady();
                 } else if (line.startsWith("NEW_MESSAGE ")) {
                     listener.onNewMessage(line.substring("NEW_MESSAGE ".length()));
+                } else if (line.startsWith("CALL_EVENT ")) {
+                    listener.onCall(line.substring("CALL_EVENT ".length()));
+                } else if (line.startsWith("CALL_UPDATE ")) {
+                    listener.onCallUpdate(line.substring("CALL_UPDATE ".length()));
                 }
-                // Other lines (Go logs, call events) may contain numbers or text: never copied to PLE's log.
+                // Other lines (Go logs) may contain numbers or text: never copied to PLE's log.
             }
         } finally {
             p.destroy();
@@ -308,6 +318,45 @@ final class EngineHelper {
         }
     }
 
+    /** Opens the sound stream of a call: frames of type, length and data, both ways. */
+    java.net.Socket openCallMedia(String callId) throws IOException {
+        if (!ready) {
+            throw new IOException("engine helper not ready");
+        }
+        if (!callId.matches("[A-Za-z0-9%._-]{1,128}")) {
+            throw new IOException("bad call id");
+        }
+        java.net.Socket s = new java.net.Socket();
+        boolean ok = false;
+        try {
+            s.connect(new java.net.InetSocketAddress("127.0.0.1", port), 5000);
+            s.setTcpNoDelay(true);
+            s.setSoTimeout(15000);
+            s.getOutputStream().write(("GET /call-media?id=" + callId + " HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer "
+                    + token + "\r\nConnection: Upgrade\r\nUpgrade: legacy-call\r\n\r\n").getBytes("US-ASCII"));
+            // Byte by byte: the first sound may follow the header at once and must stay in the stream.
+            StringBuilder head = new StringBuilder();
+            InputStream in = s.getInputStream();
+            while (head.indexOf("\r\n\r\n") < 0) {
+                int c = in.read();
+                if (c < 0 || head.length() > 8192) {
+                    throw new IOException("engine closed the call stream");
+                }
+                head.append((char) c);
+            }
+            if (!head.toString().startsWith("HTTP/1.1 101")) {
+                throw new IOException("engine /call-media -> " + head.substring(0, head.indexOf("\r\n")));
+            }
+            s.setSoTimeout(0);
+            ok = true;
+            return s;
+        } finally {
+            if (!ok) {
+                s.close();
+            }
+        }
+    }
+
     /** GETs raw bytes (an image) from the engine's local API; null on 404 / no content. */
     byte[] callBytes(String path) throws IOException {
         if (!ready) {
@@ -378,12 +427,16 @@ final class EngineHelper {
 
     /** Calls the engine's local API; a non-null {@code jsonBody} makes it a POST. Returns the response body. */
     String call(String path, String jsonBody) throws IOException {
+        return call(path, jsonBody, 30000);
+    }
+
+    String call(String path, String jsonBody, int timeoutMs) throws IOException {
         if (!ready) {
             throw new IOException("engine helper not ready");
         }
         HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + port + path).openConnection();
         c.setConnectTimeout(5000);
-        c.setReadTimeout(30000);
+        c.setReadTimeout(timeoutMs);
         c.setRequestProperty("Authorization", "Bearer " + token);
         try {
             if (jsonBody != null) {

@@ -20,10 +20,22 @@ final class OldAppSetup {
     /** {@code com.whatsapp.i.b}: the build's expiry (ms), after which 2.11.234 refuses to connect. */
     static final long BUILD_EXPIRY_SECONDS = 0x1477f587790L / 1000;
     static final long DAY = 86400L;
-    /** {@code App.Ub()} reports a wrong clock before {@code i.b - 92 d}; keep a margin on both sides. */
-    private static final long WINDOW_LOW = BUILD_EXPIRY_SECONDS - 90 * DAY;
-    private static final long WINDOW_HIGH = BUILD_EXPIRY_SECONDS - 3 * DAY;
-    private static final long TARGET = BUILD_EXPIRY_SECONDS - 80 * DAY;
+    /** WhatsApp 2.12.146 (June 2015), the version with calls; {@code com.whatsapp.jr.a} is its expiry. */
+    static final int VERSION_2015 = 450522;
+    static final long BUILD_EXPIRY_2015_SECONDS = 0x1508b6dfa60L / 1000;
+
+    /**
+     * The app reports a wrong clock before its expiry minus 92 days (2.11.234, {@code App.Ub()}) or 122 days
+     * (2.12.146); the days here keep a margin on both sides for both.
+     */
+    private static final long LOW_DAYS = 90;
+    private static final long HIGH_DAYS = 3;
+    private static final long TARGET_DAYS = 80;
+
+    /** Expiry (seconds) of the installed build; an unknown one counts as 2.11.234. */
+    static long expiry(int versionCode) {
+        return versionCode >= VERSION_2015 ? BUILD_EXPIRY_2015_SECONDS : BUILD_EXPIRY_SECONDS;
+    }
 
     private static final String APP_DIR = "/data/data/" + PACKAGE;
     private static final String FILES = APP_DIR + "/files";
@@ -36,15 +48,15 @@ final class OldAppSetup {
      * Seconds to subtract from the real clock so the app sees a date inside its window. Whole weeks, so the
      * weekday and the time of day stay right. Keeps {@code current} while it still lands inside the window.
      */
-    static long chooseOffset(long realNowSeconds, long current) {
+    static long chooseOffset(long realNowSeconds, long current, long expirySeconds) {
         if (current > 0) {
             long fake = realNowSeconds - current;
-            if (fake >= WINDOW_LOW && fake <= WINDOW_HIGH) {
+            if (fake >= expirySeconds - LOW_DAYS * DAY && fake <= expirySeconds - HIGH_DAYS * DAY) {
                 return current;
             }
         }
         long week = 7 * DAY;
-        long weeks = (realNowSeconds - TARGET + week - 1) / week;
+        long weeks = (realNowSeconds - (expirySeconds - TARGET_DAYS * DAY) + week - 1) / week;
         return Math.max(0, weeks) * week;
     }
 
@@ -79,8 +91,21 @@ final class OldAppSetup {
         return weeksOffset + (fakeOffset - realOffset);
     }
 
+    /** {@code versionCode} of the installed WhatsApp, or 0 when it cannot be read. */
+    static int installedVersion(RootAccess root) throws IOException {
+        RootAccess.Result r = root.run("dumpsys package " + PACKAGE + " | grep versionCode=", TIMEOUT);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("versionCode=(\\d{1,9})").matcher(
+                r.stdout == null ? "" : r.stdout);
+        return m.find() ? Integer.parseInt(m.group(1)) : 0;
+    }
+
     /** Installs the clock shim and points {@code wrap.com.whatsapp} at it; the app restarts on its next launch. */
     static void installClockShift(RootAccess root, File work, long offsetSeconds) throws IOException {
+        installClockShift(root, work, offsetSeconds, null);
+    }
+
+    /** {@code calls}: how the call code finds the tweak (see {@link CallBridge#address}), or null without calls. */
+    static void installClockShift(RootAccess root, File work, long offsetSeconds, String calls) throws IOException {
         File so = new File(work, "libpleclock.so");
         write(so, B64.decode(ClockShim.SO_BASE64));
         File offset = new File(work, "pleclock");
@@ -88,6 +113,7 @@ final class OldAppSetup {
         String script = prologue()
                 + copy(so, FILES + "/libpleclock.so", "755")
                 + copy(offset, FILES + "/pleclock", "644")
+                + callFiles(work, calls)
                 + "setprop " + WRAP_PROPERTY + " \"LD_PRELOAD=" + FILES + "/libpleclock.so\" || exit 5\n"
                 + "am force-stop " + PACKAGE + "\n"
                 + "getprop " + WRAP_PROPERTY + "\n";
@@ -194,6 +220,22 @@ final class OldAppSetup {
             sb.append(" '").append(p).append('\'');
         }
         return sb.append("; do [ -e \"$f\" ] && rm \"$f\"; done; true\n").toString();
+    }
+
+    private static String callFiles(File work, String calls) throws IOException {
+        if (calls == null) {
+            return "rm " + FILES + "/plecall.dex " + FILES + "/plecall 2>/dev/null\n";
+        }
+        File dex = new File(work, "plecall.dex");
+        write(dex, B64.decode(CallShim.DEX_BASE64));
+        File address = new File(work, "plecall");
+        write(address, calls.getBytes("US-ASCII"));
+        // The mode is set before the secret goes in.
+        return copy(dex, FILES + "/plecall.dex", "644")
+                + "mkdir -p " + FILES + "/plecall.opt; chown $O:$O " + FILES + "/plecall.opt && chmod 700 " + FILES
+                + "/plecall.opt || exit 7\n"
+                + "echo > " + FILES + "/plecall && chmod 600 " + FILES + "/plecall\n"
+                + copy(address, FILES + "/plecall", "600");
     }
 
     private static String prologue() {
