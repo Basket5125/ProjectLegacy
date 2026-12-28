@@ -76,6 +76,11 @@ public final class PleCall {
 
     public static void init(Context context) {
         app = context;
+        try {
+            MediaUrls.install();
+        } catch (Throwable t) {
+            Log.w(TAG, "pictures will not download", t);
+        }
         Log.i(TAG, "ready");
     }
 

@@ -155,6 +155,20 @@ class FunXmppServerTest {
         }
 
         @Override
+        public String sentIds() {
+            return null;
+        }
+
+        @Override
+        public void storeSentIds(String ids) {
+        }
+
+        @Override
+        public boolean wasSent(String jid, String text, long sinceMillis) {
+            return false;
+        }
+
+        @Override
         public void storeResumeNonce(byte[] n) {
             nonce = n;
         }
@@ -268,6 +282,13 @@ class FunXmppServerTest {
         Node res = result.child("sync");
         assertEquals("48600700800@s.whatsapp.net", res.child("in").children().get(0).attr("jid"));
         assertEquals(1, res.child("out").children().size());
+
+        // 2.12 drops the connection over a key answer without a list.
+        w.writeNode(Node.of("iq").setAttr("id", "k1").setAttr("type", "get").setAttr("xmlns", "encrypt")
+                .addChild(Node.of("key")));
+        Node keys = r.readNode();
+        assertEquals("k1", keys.attr("id"));
+        assertEquals(0, keys.child("list").children().size());
 
         w.writeNode(Node.of("iq").setAttr("id", "p1").setAttr("type", "get").setAttr("xmlns", "w:p"));
         assertEquals("p1", r.readNode().attr("id"));

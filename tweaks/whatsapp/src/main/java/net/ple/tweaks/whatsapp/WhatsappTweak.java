@@ -475,6 +475,9 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             boolean answerable = Json.bool(c, "answerable");
             boolean video = Json.bool(c, "video");
             context().log().info("whatsapp: incoming call" + (video ? " (video)" : "") + (answerable ? "" : ", over"));
+            if (video || !answerable) {
+                markHistoryDirty(); // The old app never rings for it: the import adds it to the call log.
+            }
             if (calls == null || id == null || jid == null || video || !answerable) {
                 return; // The old app has no video, and what is over was answered or missed on the main phone.
             }
@@ -499,6 +502,9 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             if (r != null && r[0].equals(Json.string(c, "id")) && (Json.number(c, "ended") > 0
                     || !("ringing".equals(state) || "connecting".equals(state)))) {
                 ringing = null; // Over before the old app could connect: nothing to ring for.
+                markHistoryDirty();
+            } else if ("answered_elsewhere".equals(state)) {
+                markHistoryDirty(); // The old app rang and logged a missed call.
             }
         } catch (IOException e) {
             context().log().debug("whatsapp: unreadable call update");
@@ -1489,6 +1495,35 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     }
 
     @Override
+    public String sentIds() {
+        return context().storage().get("sentIds");
+    }
+
+    @Override
+    public void storeSentIds(String ids) {
+        context().storage().put("sentIds", ids);
+    }
+
+    @Override
+    public boolean wasSent(String jid, String text, long sinceMillis) throws IOException {
+        EngineHelper e = engine;
+        if (e == null) {
+            throw new IOException("engine helper not running");
+        }
+        Object list = Json.parse(e.call("/messages?chat=" + java.net.URLEncoder.encode(toEngineJid(jid), "UTF-8")
+                + "&limit=30", null));
+        if (list instanceof List) {
+            for (Object m : (List<?>) list) {
+                if (Json.bool(m, "mine") && text.equals(Json.string(m, "text"))
+                        && Json.number(m, "ts") >= sinceMillis / 1000 - 1) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    @Override
     public void storeResumeNonce(byte[] nonce) {
         context().storage().put("resumeNonce", B64.encode(nonce));
     }
@@ -1702,6 +1737,29 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         return out;
     }
 
+    /** Start (seconds) of the newest call already synced: older ones are not added again after the user clears them. */
+    private static final String CALLS_SYNCED = "callsSynced";
+
+    /** Finished one-to-one calls the linked device saw since the last sync; none if it cannot say. */
+    private List<HistoryImport.Call> newCalls(EngineHelper e) {
+        List<HistoryImport.Call> out = new ArrayList<HistoryImport.Call>();
+        try {
+            long since = parseLong(context().storage().get(CALLS_SYNCED));
+            Object list = Json.parse(e.call("/calls", null));
+            if (list instanceof List) {
+                for (Object c : (List<?>) list) {
+                    HistoryImport.Call call = HistoryImport.Call.from(c, oldJid(Json.string(c, "jid")));
+                    if (call != null && call.realSeconds > since) {
+                        out.add(call);
+                    }
+                }
+            }
+        } catch (IOException ex) {
+            context().log().warn("whatsapp: call log not read: " + ex.getMessage());
+        }
+        return out;
+    }
+
     /**
      * Copies recent history (one-to-one and groups) from the linked device into the old app's database. The
      * import is idempotent; it stops the old app, so the messaging service is started again afterwards.
@@ -1787,6 +1845,8 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
                     }
                 }
             }
+            List<HistoryImport.Call> log = version >= OldAppSetup.VERSION_2015 ? newCalls(e)
+                    : new ArrayList<HistoryImport.Call>(); // 2.11 has no calls.
             attachPhotos(e, photos);
             attachPhotos(e, stickers); // Counted on their own, so that they do not push photos out.
             java.util.Map<String, String> names;
@@ -1802,11 +1862,19 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             }
             RootAccess root = ctx.root(FEATURE_REGISTRATION);
             int n = HistoryImport.run(root, ctx.dataDir(), all, subjects, groupInfo, names, lidJidsToPhones(), allNames(),
-                    ctx.storage().get("seededJid") + FunXmppServer.USER_SUFFIX, offset);
+                    log, ctx.storage().get("seededJid") + FunXmppServer.USER_SUFFIX, offset);
             ctx.log().info("whatsapp: history imported (" + n + " of " + total + " messages in " + all.size()
                     + " chats)");
             root.run(START_SERVICE, 15000L);
             KeyValueStore store = ctx.storage();
+            if (!log.isEmpty()) {
+                long newest = parseLong(store.get(CALLS_SYNCED));
+                for (HistoryImport.Call call : log) {
+                    newest = Math.max(newest, call.realSeconds);
+                }
+                store.put(CALLS_SYNCED, Long.toString(newest));
+                ctx.log().info("whatsapp: call log synced (" + log.size() + " calls checked)");
+            }
             if (announce && store.get("historyAnnounced") == null) {
                 store.put("historyAnnounced", "1");
                 ctx.notifyUser("WhatsApp: chat history ready",

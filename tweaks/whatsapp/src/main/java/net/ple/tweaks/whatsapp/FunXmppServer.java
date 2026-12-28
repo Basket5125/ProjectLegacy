@@ -41,6 +41,14 @@ final class FunXmppServer implements RawStreamHandler {
 
         void storeResumeNonce(byte[] nonce);
 
+        /** Ids of the messages already handed to the linked device, as {@link #storeSentIds} got them, or null. */
+        String sentIds();
+
+        void storeSentIds(String ids);
+
+        /** True if the linked device sent {@code text} to {@code jid} after {@code sinceMillis}. */
+        boolean wasSent(String jid, String text, long sinceMillis) throws IOException;
+
         void sessionStarted(Session session);
 
         void sessionEnded(Session session);
@@ -83,9 +91,21 @@ final class FunXmppServer implements RawStreamHandler {
 
     private final Backend backend;
     private final SecureRandom random = new SecureRandom();
+    private final SendOnce once;
 
-    FunXmppServer(Backend backend) {
+    FunXmppServer(final Backend backend) {
         this.backend = backend;
+        once = new SendOnce(new SendOnce.Store() {
+            @Override
+            public String load() {
+                return backend.sentIds();
+            }
+
+            @Override
+            public void save(String ids) {
+                backend.storeSentIds(ids);
+            }
+        });
     }
 
     @Override
@@ -273,6 +293,10 @@ final class FunXmppServer implements RawStreamHandler {
                     error.setAttr("text", "item-not-found");
                     reply.addChild(error);
                 }
+            } else if ("encrypt".equals(xmlns) && "get".equals(type)) {
+                // 2.12 asks for a contact's keys. A list without that contact means "no keys", so it sends plain
+                // messages; a reply with no list at all is a corrupt stream to it: it reconnects and asks again.
+                reply.addChild(Node.of("list"));
             } else if ("features".equals(xmlns) && first != null && first.child("list") != null) {
                 reply.addChild(capabilities(first.child("list")));
             } else if ("w:g2".equals(xmlns) && "get".equals(type) && first != null) {
@@ -519,21 +543,46 @@ final class FunXmppServer implements RawStreamHandler {
                 send(ack);
                 return;
             }
-            String text = new String(body.data(), utf8());
+            final String text = new String(body.data(), utf8());
+            final String jid = to;
+            boolean first;
             try {
-                backend.sendText(to, text);
+                first = once.run(to + "/" + id, new SendOnce.Send() {
+                    @Override
+                    public void run() throws IOException {
+                        backend.sendText(jid, text);
+                    }
+                }, new SendOnce.Check() {
+                    @Override
+                    public boolean left(long since) throws IOException {
+                        return backend.wasSent(jid, text, since);
+                    }
+                });
             } catch (IOException e) {
                 backend.log("whatsapp: send failed: " + e.getMessage());
                 return; // No ack: the old app keeps the clock icon and retries after reconnecting.
             }
-            send(ack);
-            backend.sent(id, to, text);
+            if (!first) {
+                backend.log("whatsapp: repeated message acknowledged, not sent again");
+            }
+            try {
+                send(ack);
+            } finally {
+                if (first) {
+                    backend.sent(id, to, text);
+                }
+            }
         }
 
-        private void onMedia(Node m, String to, String id, Node media) throws IOException {
+        private void onMedia(Node m, final String to, final String id, final Node media) throws IOException {
             backend.log("whatsapp: media message " + media.attributes());
             try {
-                backend.sendMedia(id, to, media.attr("type"), media.attr("url"));
+                once.run(to + "/" + id, new SendOnce.Send() {
+                    @Override
+                    public void run() throws IOException {
+                        backend.sendMedia(id, to, media.attr("type"), media.attr("url"));
+                    }
+                }, null);
             } catch (IOException e) {
                 backend.log("whatsapp: media send failed: " + e.getMessage());
                 return;

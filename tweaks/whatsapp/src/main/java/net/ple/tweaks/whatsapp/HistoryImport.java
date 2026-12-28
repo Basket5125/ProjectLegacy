@@ -47,7 +47,113 @@ final class HistoryImport {
         }
     }
 
+    /** One finished call as the engine's {@code /calls} returns it. */
+    static final class Call {
+        /** Two records of one outgoing call are at most this far apart: the app and the engine name it differently. */
+        static final long SAME_CALL_MS = 120 * 1000L;
+
+        final String id;
+        final String jid;
+        final boolean mine;
+        final long realSeconds;
+        /** Seconds talked; 0 makes an incoming call a missed one. */
+        final long duration;
+        final boolean endedByMe;
+
+        private Call(String id, String jid, boolean mine, long realSeconds, long duration, boolean endedByMe) {
+            this.id = id;
+            this.jid = jid;
+            this.mine = mine;
+            this.realSeconds = realSeconds;
+            this.duration = duration;
+            this.endedByMe = endedByMe;
+        }
+
+        /** The call in {@code c} with the person {@code jid}, or null if it is incomplete or still going on. */
+        static Call from(Object c, String jid) {
+            String id = Json.string(c, "id");
+            String state = Json.string(c, "state");
+            long ts = Json.number(c, "ts");
+            if (id == null || jid == null || ts <= 0 || state == null || "ringing".equals(state)
+                    || "calling".equals(state) || "connecting".equals(state) || "active".equals(state)) {
+                return null;
+            }
+            long connected = Json.number(c, "connected");
+            long ended = Json.number(c, "ended");
+            if (connected > 0 && ended <= 0) {
+                return null;
+            }
+            long duration = 0;
+            if (connected > 0) {
+                duration = Math.max(1, ended - connected);
+            } else if ("answered_elsewhere".equals(state)) {
+                duration = 1; // Its length stays on the other device; 0 would show the call as missed.
+            }
+            String reason = Json.string(c, "reason");
+            return new Call(id, jid, "outgoing".equals(Json.string(c, "direction")), ts, duration,
+                    reason != null && reason.startsWith("local"));
+        }
+    }
+
     private HistoryImport() {
+    }
+
+    /**
+     * Adds calls to the call log of 2.12, which keeps them as messages of type 8. Calls the app logged itself are
+     * left alone, except that one answered on another device is no longer a missed one. Returns the number added.
+     */
+    private static int addCalls(SQLiteDatabase db, List<Call> calls, long offsetSeconds) {
+        int added = 0;
+        for (Call call : calls) {
+            long at = (call.realSeconds - offsetSeconds) * 1000L;
+            String key = "call:" + call.id;
+            if (call.mine) {
+                Cursor c = db.rawQuery("SELECT 1 FROM messages WHERE key_remote_jid=? AND key_from_me=1 "
+                        + "AND media_wa_type='8' AND timestamp BETWEEN ? AND ? LIMIT 1", new String[] {call.jid,
+                        Long.toString(at - Call.SAME_CALL_MS), Long.toString(at + Call.SAME_CALL_MS)});
+                try {
+                    if (c.moveToFirst()) {
+                        continue;
+                    }
+                } finally {
+                    c.close();
+                }
+            }
+            ContentValues v = new ContentValues();
+            v.put("key_remote_jid", call.jid);
+            v.put("key_from_me", call.mine ? 1 : 0);
+            v.put("key_id", key);
+            v.put("status", 6);
+            v.put("needs_push", 0);
+            v.put("timestamp", at);
+            v.put("media_wa_type", "8");
+            v.put("media_size", call.endedByMe ? 1 : 0);
+            v.put("media_duration", call.duration);
+            v.put("origin", 0);
+            v.put("latitude", 0.0);
+            v.put("longitude", 0.0);
+            v.put("received_timestamp", at);
+            v.put("send_timestamp", -1);
+            v.put("receipt_server_timestamp", -1);
+            v.put("receipt_device_timestamp", -1);
+            if (db.insertWithOnConflict("messages", null, v, SQLiteDatabase.CONFLICT_IGNORE) > 0) {
+                added++;
+            } else if (call.duration > 0) {
+                ContentValues answered = new ContentValues();
+                answered.put("media_duration", call.duration);
+                db.update("messages", answered, "key_remote_jid=? AND key_from_me=? AND key_id=? AND media_duration=0",
+                        new String[] {call.jid, call.mine ? "1" : "0", key});
+            }
+        }
+        return added;
+    }
+
+    /** Puts a chat that only gained calls in time order; its entry in the chat list, if any, follows. */
+    private static void settleCalls(SQLiteDatabase db, String jid) {
+        if (reorder(db, jid)) {
+            db.execSQL("UPDATE chat_list SET message_table_id = (SELECT _id FROM messages WHERE key_remote_jid=? "
+                    + "ORDER BY timestamp DESC, _id DESC LIMIT 1) WHERE key_remote_jid=?", new Object[] {jid, jid});
+        }
     }
 
     /** Shell lines copying {@code db} and its WAL side files (when present) to {@code to}, readable by us. */
@@ -501,11 +607,11 @@ final class HistoryImport {
 
     /**
      * Writes {@code chats} (jid to messages, oldest first) into the app's database. Returns the number of rows
-     * inserted. {@code offsetSeconds} is the app's clock shift.
+     * inserted, calls included. {@code offsetSeconds} is the app's clock shift.
      */
     static int run(RootAccess root, File work, Map<String, List<Msg>> chats, Map<String, String> subjects,
             Map<String, String[]> groupInfo, Map<String, String> names, Map<String, String> lidPhones,
-            Map<String, String> mentionNames, String selfJid, long offsetSeconds) throws IOException {
+            Map<String, String> mentionNames, List<Call> calls, String selfJid, long offsetSeconds) throws IOException {
         File copy = new File(work, "msgstore.db");
         File contacts = new File(work, "wa.db");
         File prefs = new File(work, "prefs.xml");
@@ -580,6 +686,12 @@ final class HistoryImport {
                     }
                 } finally {
                     first.close();
+                }
+                inserted += addCalls(db, calls, offsetSeconds);
+                for (Call call : calls) {
+                    if (!chats.containsKey(call.jid)) {
+                        settleCalls(db, call.jid);
+                    }
                 }
                 for (Map.Entry<String, List<Msg>> chat : chats.entrySet()) {
                     String jid = chat.getKey();
