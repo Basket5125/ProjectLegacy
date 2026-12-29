@@ -6,7 +6,7 @@
 
 ## Context
 
-Spotify 1.2.0.534 (August 2014) speaks the old access point protocol: a Diffie-Hellman handshake signed by the server,
+Spotify 1.2.0.534 (2014) speaks the old access point protocol: a Diffie-Hellman handshake signed by the server,
 then packets encrypted with Shannon. The app checks the signature against a public key inside its native library.
 Today's Spotify no longer serves this client, so the original app stops at the sign-in screen.
 
