@@ -160,5 +160,4 @@ This replaces the decision to reuse WhatsappLegacy's binary (above and in the up
   chats does not send a burst. The account's own privacy setting for read receipts is respected.
 - **Versions:** calls, blue ticks and message info need 2.12.146. 2.11.234 shows delivery ticks outside groups.
 - **Verified** on the Galaxy S4 (4.4.2): login without pairing again, history, messages, media, voice and video
-  calls (calls with the 0.3.0 test build); receipts passed in both directions according to the log. **Not verified by a person yet:** blue ticks on
-  the other phone, last seen, the message info screen, and receipts in groups.
+  calls, and receipts in both directions. The user checked the 0.4.0 features on the phone on 2026-12-29.

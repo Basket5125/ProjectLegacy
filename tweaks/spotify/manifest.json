@@ -1,0 +1,103 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.spotify",
+  "name": "Spotify Revival",
+  "version": "0.3.0",
+  "author": {
+    "name": "PLE"
+  },
+  "description": "Brings Spotify 1.2.0.534 (August 2014) back to life with the music of YouTube Music. PLE plays Spotify's server on the phone, so any user name and password signs you in. Search, artists, albums, radio, What's New, playlists, saved music and playback work. Root mode only.",
+  "sdkVersion": 1,
+  "android": {
+    "minSdk": 14,
+    "maxSdk": 19
+  },
+  "targets": [
+    {
+      "package": "com.spotify.music",
+      "versionCodes": {
+        "min": 1312323,
+        "max": 1312323
+      }
+    }
+  ],
+  "intercept": [
+    {
+      "host": "mobile-ap.spotify.com",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "apresolve.spotify.com",
+      "schemes": [
+        "http"
+      ],
+      "ports": [
+        80
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "o.scdn.co",
+      "schemes": [
+        "http"
+      ],
+      "ports": [
+        80
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "api.tunigo.com",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "d3rt1990lpmkn.cloudfront.net",
+      "schemes": [
+        "https"
+      ],
+      "ports": [
+        443
+      ],
+      "mode": "handle"
+    }
+  ],
+  "entryPoint": "net.ple.tweaks.spotify.SpotifyTweak",
+  "requires": [
+    "root",
+    "iptables_redirect"
+  ],
+  "settings": [
+    {
+      "key": "cacheMb",
+      "type": "int",
+      "label": "Music kept on the phone (MB)",
+      "min": 100,
+      "max": 2000,
+      "default": 300,
+      "description": "Songs you play are converted once and kept until this much space is used."
+    }
+  ],
+  "features": [
+    {
+      "id": "server-key",
+      "label": "Let Spotify trust this phone",
+      "description": "With root, PLE replaces Spotify's public key in the installed app's library with one made on this phone, so the app accepts PLE as its server. Turning the tweak off puts Spotify's key back.",
+      "requires": [
+        "root"
+      ],
+      "withoutNote": "Without root, Spotify cannot sign in."
+    }
+  ]
+}

@@ -39,6 +39,7 @@ the old format.
 | Instagram 6.x | Instagram Revival |
 | Pinterest | Pinterest Revival |
 | WhatsApp 2.11 and 2.12 | WhatsApp Revival |
+| Spotify 1.2.0 (2014), with music from YouTube Music | Spotify Revival |
 | Google News & Weather | Google News & Weather |
 | AccuWeather, Samsung weather widget | AccuWeather Revival |
 | Allegro | Allegro Revival |

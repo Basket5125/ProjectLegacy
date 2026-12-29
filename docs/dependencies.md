@@ -15,6 +15,13 @@ method count after d8 `--min-api 9`, licence, justification. See ADR-0008 (DEX b
 | Mozilla CA bundle (curl.se `cacert.pem`) | 2026-11-05 (SHA-256 `427c0642…7285`, 118 certificates) | engine-core (resource `cacert.pem`; update: `scripts/update-ca-bundle.sh`) | — | 0 | MPL-2.0 | upstream trust — ADR-0004 |
 | Gson `com.google.gson.stream` (vendored → `net.ple.sdk.json`) | 2.15.0 (sources jar SHA-1 `e7b8e6617ee5eca3b23ff03b94486bd3ad642223`) | sdk | 9 (animal-sniffer API 9 ✅ after patches: `Objects`, `Character.isSurrogate`) | 172 (d8 `--min-api 9`, 30 KB DEX) | Apache-2.0 (`sdk/NOTICE`) | streaming JSON — ADR-0007; strict mode, nesting limit 32, string length limit |
 
+## Programs packed into tweaks (never in the APK)
+
+| Program | Version | Tweak | Licence | Use |
+|---|---|---|---|---|
+| FFmpeg with libvorbis 1.3.7 and libogg 1.3.5 | 7.1.1 | `net.ple.spotify` | LGPL-2.1+ (libraries: BSD) | MP4/AAC to Ogg Vorbis — ADR-0020 |
+| PLE WhatsApp engine (Go) | in `tweaks/whatsapp/engine` | `net.ple.whatsapp` | GPL-3 | linked device — ADR-0018 |
+
 ## Build tools (never shipped in the APK)
 
 | Artifact | Version | Use | Licence |
