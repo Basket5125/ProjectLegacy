@@ -38,7 +38,7 @@ the old format.
 | YouTube 4.x – 5.x and 10.x – 12.x | YouTube (GData) Revival |
 | Instagram 6.x | Instagram Revival |
 | Pinterest | Pinterest Revival |
-| WhatsApp 2.11 | WhatsApp 2.11 Revival |
+| WhatsApp 2.11 and 2.12 | WhatsApp Revival |
 | Google News & Weather | Google News & Weather |
 | AccuWeather, Samsung weather widget | AccuWeather Revival |
 | Allegro | Allegro Revival |

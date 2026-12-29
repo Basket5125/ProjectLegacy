@@ -37,9 +37,14 @@ final class HistoryImport {
         final String participant;
         /** A photo the old app can download, or null for a text (or a media placeholder). */
         Media media;
+        /** The id of its row: the old app's own one for a message sent there, so that the row stays as it is. */
+        String rowId;
+        /** Sent by the user and read by the other person. */
+        boolean read;
 
         Msg(String id, boolean mine, String text, long realSeconds, String participant) {
             this.id = id;
+            this.rowId = id;
             this.mine = mine;
             this.text = text;
             this.realSeconds = realSeconds;
@@ -698,7 +703,7 @@ final class HistoryImport {
                     long last = -1;
                     java.util.Set<String> linkedIds = new java.util.HashSet<String>();
                     for (Msg m : chat.getValue()) {
-                        linkedIds.add(m.id);
+                        linkedIds.add(m.rowId);
                     }
                     for (Msg m : chat.getValue()) {
                         long appMillis = (m.realSeconds - offsetSeconds) * 1000L;
@@ -708,8 +713,8 @@ final class HistoryImport {
                         ContentValues v = new ContentValues();
                         v.put("key_remote_jid", jid);
                         v.put("key_from_me", m.mine ? 1 : 0);
-                        v.put("key_id", m.id);
-                        v.put("status", m.mine ? 5 : 0); // 5 = delivered, 0 = received
+                        v.put("key_id", m.rowId);
+                        v.put("status", !m.mine ? 0 : m.read ? 13 : 5); // Received, read, delivered.
                         v.put("needs_push", 0);
                         v.put("data", m.text);
                         if (m.participant != null && !m.mine) {
@@ -738,14 +743,14 @@ final class HistoryImport {
                             time.put("timestamp", appMillis);
                             time.put("received_timestamp", appMillis);
                             db.update("messages", time, "key_remote_jid=? AND key_from_me=? AND key_id=?",
-                                    new String[] {jid, m.mine ? "1" : "0", m.id});
+                                    new String[] {jid, m.mine ? "1" : "0", m.rowId});
                         }
                         if (row <= 0 && m.media != null) {
                             // Imported earlier as a "[Photo]" placeholder: turn it into the image.
                             ContentValues up = new ContentValues();
                             m.media.into(up);
                             db.update("messages", up, "key_remote_jid=? AND key_from_me=? AND key_id=? AND (media_url IS NULL OR media_url LIKE 'http%://e1.whatsapp.net/ple/%')",
-                                    new String[] {jid, m.mine ? "1" : "0", m.id});
+                                    new String[] {jid, m.mine ? "1" : "0", m.rowId});
                         }
                     }
                     dropUnknown(db, jid, chat.getValue(), linkedIds, offsetSeconds);

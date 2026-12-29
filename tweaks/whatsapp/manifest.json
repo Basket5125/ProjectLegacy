@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "id": "net.ple.whatsapp",
   "name": "WhatsApp Revival",
-  "version": "0.2.1",
+  "version": "0.4.0",
   "author": {
     "name": "PLE"
   },
-  "description": "Brings the original WhatsApp 2.11.234 (2014) or 2.12.146 (2015) back to life. PLE runs WhatsappLegacy's engine, packed into this tweak and unmodified, as a linked device (you link it from your main phone with a pairing code shown in a notification) and answers the old app on e1..e16.whatsapp.net locally, so chats, groups, photos, voice notes and videos work. WhatsApp 2.12.146 can also make and take voice calls (one to one). Root mode only. Video and group calls are not supported.",
+  "description": "Brings the original WhatsApp 2.11.234 (2014) or 2.12.146 (2015) back to life. PLE runs its own engine, packed into this tweak, as a linked device (you link it from your main phone with a pairing code shown in a notification) and answers the old app on e1..e16.whatsapp.net locally, so chats, groups, photos, voice notes and videos work. WhatsApp 2.12.146 also has voice and video calls (one to one), blue ticks, last seen and message info. Root mode only. Group calls are not supported.",
   "sdkVersion": 1,
   "android": {
     "minSdk": 14,

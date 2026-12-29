@@ -1,6 +1,6 @@
 # ADR-0018: WhatsApp 2.11 revival via a FunXMPP ↔ linked-device bridge
 
-- **Status:** accepted; milestone 1 implemented (0.1.0), end-to-end pending the user's pairing
+- **Status:** accepted; implemented. The engine was replaced by PLE's own in 0.4.0 (see the last update)
 - **Date:** 2026-12-11
 - **Phase:** 5
 
@@ -143,3 +143,22 @@ in time order, because WhatsApp 2.11 shows rows by `_id`.
   before its first frame (black screen, Galaxy S3 mini 4.1.2, issue #6). `pleclock.c` now initialises lazily from
   every wrapper (constructor kept for 4.4). Verified on the x86 4.1.2 emulator with an x86 build of the same source:
   `date` shows the offset and a wrapped app starts normally.
+
+## Update 2026-12-29: PLE's own engine (0.4.0)
+
+This replaces the decision to reuse WhatsappLegacy's binary (above and in the update of 2026-12-12).
+
+- **Why:** the binary could not be changed. It had no video calls, and it gave the tweak no way to pass on
+  receipts under the old app's own message ids.
+- **What:** `tweaks/whatsapp/engine/` is a Go program with a local HTTP API, built on hypermeow (linked device) and a
+  modified copy of meowcaller (calls). `native/build-engine.sh` builds it and collects the licences of the linked
+  modules; it replaces `fetch-engine.sh`. The binary stays out of git and ships in the `.ple`.
+- **Licence:** the engine links a GPL-3 library, so the engine is GPL-3 and its source is in this repository. It
+  runs as a separate process and talks to the tweak over HTTP.
+- **Receipts:** the old app's message id is stored before a message is sent. The tweak long-polls `GET /updates`
+  for receipts and presence. Read receipts go out only for messages that arrived live since 0.4.0, so opening old
+  chats does not send a burst. The account's own privacy setting for read receipts is respected.
+- **Versions:** calls, blue ticks and message info need 2.12.146. 2.11.234 shows delivery ticks outside groups.
+- **Verified** on the Galaxy S4 (4.4.2): login without pairing again, history, messages, media, voice and video
+  calls (calls with the 0.3.0 test build); receipts passed in both directions according to the log. **Not verified by a person yet:** blue ticks on
+  the other phone, last seen, the message info screen, and receipts in groups.

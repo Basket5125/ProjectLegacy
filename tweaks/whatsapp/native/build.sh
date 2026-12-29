@@ -39,9 +39,13 @@ J=../src/main/java/net/ple/tweaks/whatsapp/CallShim.java
   echo '    private CallShim() {'
   echo '    }'
   echo
-  echo '    static final String DEX_BASE64 ='
-  base64 < "$OUT/classes.dex" | tr -d '\n' | fold -w 100 | sed 's/^/            "/; s/$/" +/'
-  echo '            "";'
+  echo '    /** In parts: a class file holds no constant longer than 65535 bytes. */'
+  echo '    static final String DEX_BASE64 = new StringBuilder()'
+  base64 < "$OUT/classes.dex" | tr -d '\n' | fold -w 100 | awk '
+      NR % 500 == 1 { if (NR > 1) print "\"\")"; print "            .append(" }
+      { print "            \"" $0 "\" +" }
+      END { print "            \"\")" }'
+  echo '            .toString();'
   echo '}'
 } > "$J"
 echo "plecall.dex: $(wc -c < "$OUT/classes.dex") bytes -> $J"

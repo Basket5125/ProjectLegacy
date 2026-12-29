@@ -39,7 +39,7 @@ public final class FunXmppReader {
         return dictionary;
     }
 
-    void useDictionary(int version) {
+    public void useDictionary(int version) {
         dictionary = version;
         primary = FunXmppTokens.primary(version);
         secondary = FunXmppTokens.secondary(version);

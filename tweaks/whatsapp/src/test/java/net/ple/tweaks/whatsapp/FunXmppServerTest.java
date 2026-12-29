@@ -3,6 +3,7 @@ package net.ple.tweaks.whatsapp;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.io.IOException;
 import java.io.PipedInputStream;
@@ -123,7 +124,13 @@ class FunXmppServerTest {
         }
 
         @Override
-        public void sent(String id, String jid, String text) {
+        public void watch(String jid) {
+            sent.add("watch " + jid);
+        }
+
+        @Override
+        public void read(String jid, List<String> ids, boolean played) {
+            sent.add((played ? "played " : "read ") + jid + " " + ids);
         }
 
         @Override
@@ -132,7 +139,8 @@ class FunXmppServerTest {
         }
 
         @Override
-        public void sendMedia(String id, String jid, String type, String url) {
+        public void sendMedia(String id, String jid, String type, String url, String caption) {
+            sent.add("media " + type + " " + caption);
         }
 
         final BlockingQueue<FunXmppServer.Session> sessions = new ArrayBlockingQueue<FunXmppServer.Session>(2);
@@ -164,7 +172,7 @@ class FunXmppServerTest {
         }
 
         @Override
-        public boolean wasSent(String jid, String text, long sinceMillis) {
+        public boolean wasSent(String id, String jid) {
             return false;
         }
 
@@ -183,7 +191,7 @@ class FunXmppServerTest {
         }
 
         @Override
-        public synchronized void sendText(String jid, String text) {
+        public synchronized void sendText(String id, String jid, String text) {
             sent.add(jid + ":" + text);
         }
 
@@ -204,6 +212,15 @@ class FunXmppServerTest {
 
     @Test
     void loginSendReceiveAndSync() throws Exception {
+        session(4);
+    }
+
+    @Test
+    void sameWithDictionary5AndItsReceipts() throws Exception {
+        session(5);
+    }
+
+    private void session(final int dictionary) throws Exception {
         final FakeBackend backend = new FakeBackend();
         final FunXmppServer server = new FunXmppServer(backend);
         final PipedOutputStream toServer = new PipedOutputStream();
@@ -224,8 +241,16 @@ class FunXmppServerTest {
         t.setDaemon(true);
         t.start();
 
-        FunXmppWriter w = new FunXmppWriter(toServer);
+        final int[] at = {0};
+        FunXmppWriter w = new FunXmppWriter(new java.io.FilterOutputStream(toServer) {
+            @Override
+            public void write(int b) throws IOException {
+                out.write(at[0]++ == 3 ? dictionary : b); // The version is the last byte of the magic.
+            }
+        });
         FunXmppReader r = new FunXmppReader(fromServer);
+        w.useDictionary(dictionary);
+        r.useDictionary(dictionary);
         Map<String, String> start = new LinkedHashMap<String, String>();
         start.put("to", "s.whatsapp.net");
         start.put("resource", "Android-2.11.234-443");
@@ -264,6 +289,16 @@ class FunXmppServerTest {
             assertEquals(Arrays.asList("48600700800@s.whatsapp.net:zażółć"), backend.sent);
         }
 
+        Node photo = Node.of("message").setAttr("to", "48600700800@s.whatsapp.net").setAttr("id", "m2")
+                .setAttr("type", "media");
+        photo.addChild(Node.of("media").setAttr("type", "image").setAttr("url", "http://x/1.jpg")
+                .setAttr("caption", "żółty kot"));
+        w.writeNode(photo);
+        assertEquals("m2", r.readNode().attr("id"));
+        synchronized (backend) {
+            assertEquals("media image żółty kot", backend.sent.get(1));
+        }
+
         session.deliverText("x1", "48600700800@s.whatsapp.net", "Ala", "hej", 1796947200L);
         Node in = r.readNode();
         assertEquals("message", in.tag());
@@ -290,8 +325,48 @@ class FunXmppServerTest {
         assertEquals("k1", keys.attr("id"));
         assertEquals(0, keys.child("list").children().size());
 
+        w.writeNode(Node.of("presence").setAttr("type", "subscribe").setAttr("to", "48600700800@s.whatsapp.net"));
+        Node read = Node.of("receipt").setAttr("to", "1-2@g.us").setAttr("id", "r1").setAttr("type", "read")
+                .setAttr("participant", "48600700800@s.whatsapp.net");
+        read.addChild(Node.of("list").addChild(Node.of("item").setAttr("id", "r1-c"))
+                .addChild(Node.of("item").setAttr("id", "r2")));
+        w.writeNode(read);
+        w.writeNode(Node.of("receipt").setAttr("to", "48600700800@s.whatsapp.net").setAttr("id", "d1"));
+        if (dictionary == 5) {
+            Node done = r.readNode();
+            assertEquals("ack", done.tag());
+            assertEquals("r1", done.attr("id"));
+            assertEquals("read", done.attr("type"));
+            assertEquals("d1", r.readNode().attr("id"));
+        }
+        session.deliverPresence("48600700800@s.whatsapp.net", true, 0);
+        Node online = r.readNode();
+        assertEquals("presence", online.tag());
+        assertNull(online.attr("type"));
+        session.deliverPresence("48600700800@s.whatsapp.net", false, 1796947200L);
+        assertEquals(Long.toString(1796947200L - OFFSET), r.readNode().attr("last"));
+        session.deliverPresence("48600700800@s.whatsapp.net", false, 0);
+        assertEquals("deny", r.readNode().attr("last"));
+
+        session.deliverReceipt("m1", "1-2@g.us", "48600700800@s.whatsapp.net", "read", 1796947200L); // Not in 2.11.
+        session.deliverReceipt("m1", "48600700800@s.whatsapp.net", null, "read", 1796947200L);
+        Node tick = r.readNode();
+        if (dictionary == 5) {
+            assertEquals("48600700800@s.whatsapp.net", tick.attr("participant"));
+            assertEquals("read", tick.attr("type"));
+            tick = r.readNode();
+        }
+        assertEquals("48600700800@s.whatsapp.net", tick.attr("from"));
+        assertEquals(dictionary == 5 ? "read" : null, tick.attr("type"));
+        assertEquals(Long.toString(1796947200L - OFFSET), tick.attr("t"));
+
         w.writeNode(Node.of("iq").setAttr("id", "p1").setAttr("type", "get").setAttr("xmlns", "w:p"));
         assertEquals("p1", r.readNode().attr("id"));
+        synchronized (backend) {
+            assertEquals(Arrays.asList("watch 48600700800@s.whatsapp.net", "read 1-2@g.us [r1, r2]"),
+                    backend.sent.subList(2, 4));
+            assertEquals(4, backend.sent.size());
+        }
         toServer.close();
     }
 }

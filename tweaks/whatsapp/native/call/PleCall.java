@@ -32,8 +32,9 @@ import org.json.JSONObject;
  * understands any more, is never used. pleclock.c loads this class and points Voip's native methods here.
  *
  * <p>Signalling and sound go to the tweak on 127.0.0.1 ("files/plecall": port and secret), which passes them to the
- * linked device. Sound is PCM, 16 kHz, mono, 16 bit, in frames of 60 ms: a type byte (1 sound, 4 keep-alive), a
- * length and the data. Nothing here logs numbers, names or keys.
+ * linked device. Sound is PCM, 16 kHz, mono, 16 bit, in frames of 60 ms: a type byte, a length and the data. Types:
+ * 1 sound, 2 an H.264 picture, 3 "send a complete picture", 4 keep-alive, 5 how the other side's picture is turned.
+ * Pictures are the business of {@link VideoPart}. Nothing here logs numbers, names or keys.
  */
 public final class PleCall {
     private static final String TAG = "PleCall";
@@ -45,6 +46,8 @@ public final class PleCall {
     private static Context app;
     private static Object events;
     private static volatile Call call;
+    /** Null below Android 4.1. */
+    private static VideoPart video;
 
     private PleCall() {
     }
@@ -80,6 +83,13 @@ public final class PleCall {
             MediaUrls.install();
         } catch (Throwable t) {
             Log.w(TAG, "pictures will not download", t);
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 16) {
+                video = new VideoPart(context);
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "calls without pictures", t);
         }
         Log.i(TAG, "ready");
     }
@@ -245,6 +255,9 @@ public final class PleCall {
                 }
                 String state = s.optString("state");
                 boolean active = state.equals("active");
+                if (video != null) {
+                    video.status(active && c.sound != null, s.optBoolean("receivingVideo"));
+                }
                 if (c.outgoing) {
                     // The linked device says "connecting" from dialling until the answer, also while it rings there.
                     boolean answered = active || s.optBoolean("accepted") || s.optLong("accepted") > 0;
@@ -324,6 +337,9 @@ public final class PleCall {
             c.sound = null;
         }
         if (s != null) {
+            if (video != null) {
+                video.end();
+            }
             s.close();
         }
         fire("callEnding");
@@ -500,10 +516,43 @@ public final class PleCall {
         synchronized (c) {
             if (!c.over && c.sound == null) {
                 c.sound = s;
+                if (video != null) {
+                    video.begin(new Pictures(c, s));
+                }
                 return;
             }
         }
         s.close();
+    }
+
+    /** Takes the camera's pictures to the linked device. */
+    private static final class Pictures implements VideoPart.Line {
+        private final Call call;
+        private final Sound sound;
+
+        Pictures(Call call, Sound sound) {
+            this.call = call;
+            this.sound = sound;
+        }
+
+        @Override
+        public void picture(byte[] h264) throws IOException {
+            if (!sound.closed) {
+                sound.send(2, h264);
+            }
+        }
+
+        @Override
+        public void camera(boolean on) {
+            if (call.over) {
+                return;
+            }
+            try {
+                request("/call-action", action(call.engineId, "video").put("value", on));
+            } catch (Exception e) {
+                Log.w(TAG, "camera " + (on ? "on" : "off") + ": " + e);
+            }
+        }
     }
 
     private static void run(Runnable r) {
@@ -742,7 +791,7 @@ public final class PleCall {
                 while (!closed) {
                     int type = in.readUnsignedByte();
                     int length = in.readInt();
-                    if (length < 0 || length > 64000) {
+                    if (length < 0 || length > 1 << 20) {
                         throw new IOException("bad frame of " + length);
                     }
                     byte[] data = new byte[length];
@@ -753,6 +802,12 @@ public final class PleCall {
                             queue.poll();
                             dropped++;
                         }
+                    } else if (video != null && type == 2) {
+                        video.received(data);
+                    } else if (video != null && type == 3) {
+                        video.keyPicture();
+                    } else if (video != null && type == 5 && length == 1) {
+                        video.orientation(data[0]);
                     }
                 }
             } catch (Exception e) {

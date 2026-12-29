@@ -46,15 +46,15 @@ final class FunXmppServer implements RawStreamHandler {
 
         void storeSentIds(String ids);
 
-        /** True if the linked device sent {@code text} to {@code jid} after {@code sinceMillis}. */
-        boolean wasSent(String jid, String text, long sinceMillis) throws IOException;
+        /** True if the linked device did send the old app's message {@code id} to {@code jid}. */
+        boolean wasSent(String id, String jid) throws IOException;
 
         void sessionStarted(Session session);
 
         void sessionEnded(Session session);
 
-        /** Sends one text to {@code jid} through the linked device. */
-        void sendText(String jid, String text) throws IOException;
+        /** Sends the old app's text {@code id} to {@code jid} through the linked device. */
+        void sendText(String id, String jid, String text) throws IOException;
 
         /** For contact sync: which of these (full international digit) numbers are on WhatsApp. */
         List<String> registered(List<String> numbers);
@@ -74,14 +74,17 @@ final class FunXmppServer implements RawStreamHandler {
         /** The old app went to the foreground ({@code true}) or the background. */
         void presence(boolean available);
 
-        /** A text from the old app ({@code id}, to {@code jid}) was handed to the linked device. */
-        void sent(String id, String jid, String text);
+        /** The old app shows the chat with {@code jid} and wants to know when that person is online. */
+        void watch(String jid);
+
+        /** The user read (or, for voice messages, played) these messages of the chat {@code jid}. */
+        void read(String jid, List<String> ids, boolean played);
 
         /** Where the old app should upload a file it wants to send (an https URL on a handled host). */
         String uploadUrl(String hash, String type, long size);
 
         /** The old app sends a media message whose file it uploaded to {@code url}. */
-        void sendMedia(String id, String jid, String type, String url) throws IOException;
+        void sendMedia(String id, String jid, String type, String url, String caption) throws IOException;
 
         /** Country calling code of the account, for numbers saved without one. */
         String countryCode();
@@ -218,7 +221,11 @@ final class FunXmppServer implements RawStreamHandler {
                     onIq(n);
                 } else if (tag.equals("message")) {
                     onMessage(n);
-                } else if (tag.equals("receipt") && modern() && n.attr("id") != null) {
+                } else if (tag.equals("receipt") && n.attr("id") != null) {
+                    onReceipt(n);
+                    if (!modern()) {
+                        continue;
+                    }
                     // 2.12 keeps a receipt in its job queue until the server acknowledges it.
                     Node ack = Node.of("ack");
                     ack.setAttr("class", "receipt");
@@ -232,7 +239,11 @@ final class FunXmppServer implements RawStreamHandler {
                     }
                     ack.setAttr("t", Long.toString(appNow()));
                     send(ack);
-                } else if (tag.equals("presence") && n.attr("to") == null) {
+                } else if (tag.equals("presence") && n.attr("to") != null) {
+                    if ("subscribe".equals(n.attr("type")) && n.attr("to").endsWith(USER_SUFFIX)) {
+                        backend.watch(n.attr("to"));
+                    }
+                } else if (tag.equals("presence")) {
                     String t = n.attr("type");
                     if ("unavailable".equals(t)) {
                         backend.presence(false);
@@ -240,8 +251,27 @@ final class FunXmppServer implements RawStreamHandler {
                         backend.presence(true);
                     }
                 }
-                // receipt, ack, chatstate: nothing to answer.
+                // ack, chatstate: nothing to answer.
             }
+        }
+
+        /** Delivery receipts the linked device sends itself; what the user read only the old app knows. */
+        private void onReceipt(Node n) {
+            boolean played = "played".equals(n.attr("type"));
+            if (n.attr("to") == null || !played && !"read".equals(n.attr("type"))) {
+                return;
+            }
+            java.util.Set<String> ids = new java.util.LinkedHashSet<String>();
+            ids.add(realId(n.attr("id")));
+            Node list = n.child("list");
+            if (list != null) {
+                for (Node item : list.children()) {
+                    if (item.attr("id") != null) {
+                        ids.add(realId(item.attr("id")));
+                    }
+                }
+            }
+            backend.read(n.attr("to"), new ArrayList<String>(ids), played);
         }
 
         private void onIq(Node iq) throws IOException {
@@ -519,7 +549,7 @@ final class FunXmppServer implements RawStreamHandler {
 
         private void onMessage(Node m) throws IOException {
             String to = m.attr("to");
-            String id = m.attr("id");
+            final String id = m.attr("id");
             Node body = m.child("body");
             Node media = m.child("media");
             if (to == null || id == null) {
@@ -550,12 +580,12 @@ final class FunXmppServer implements RawStreamHandler {
                 first = once.run(to + "/" + id, new SendOnce.Send() {
                     @Override
                     public void run() throws IOException {
-                        backend.sendText(jid, text);
+                        backend.sendText(id, jid, text);
                     }
                 }, new SendOnce.Check() {
                     @Override
                     public boolean left(long since) throws IOException {
-                        return backend.wasSent(jid, text, since);
+                        return backend.wasSent(id, jid);
                     }
                 });
             } catch (IOException e) {
@@ -565,24 +595,25 @@ final class FunXmppServer implements RawStreamHandler {
             if (!first) {
                 backend.log("whatsapp: repeated message acknowledged, not sent again");
             }
-            try {
-                send(ack);
-            } finally {
-                if (first) {
-                    backend.sent(id, to, text);
-                }
-            }
+            send(ack);
         }
 
         private void onMedia(Node m, final String to, final String id, final Node media) throws IOException {
-            backend.log("whatsapp: media message " + media.attributes());
+            // Never the attributes themselves: the caption is what the user wrote.
+            backend.log("whatsapp: media message, " + media.attr("type")
+                    + (media.attr("caption") == null ? "" : " with a caption"));
             try {
                 once.run(to + "/" + id, new SendOnce.Send() {
                     @Override
                     public void run() throws IOException {
-                        backend.sendMedia(id, to, media.attr("type"), media.attr("url"));
+                        backend.sendMedia(id, to, media.attr("type"), media.attr("url"), media.attr("caption"));
                     }
-                }, null);
+                }, new SendOnce.Check() {
+                    @Override
+                    public boolean left(long since) throws IOException {
+                        return backend.wasSent(id, to);
+                    }
+                });
             } catch (IOException e) {
                 backend.log("whatsapp: media send failed: " + e.getMessage());
                 return;
@@ -666,13 +697,41 @@ final class FunXmppServer implements RawStreamHandler {
             send(m);
         }
 
-        /** Tells the old app that {@code jid} received the message {@code id} (two ticks). */
-        void deliverReceipt(String id, String jid, long realSeconds) throws IOException {
+        /**
+         * Tells the old app that a message it sent to {@code jid} was delivered ({@code type} null), "read" or
+         * "played", in a group by {@code participant}. 2.11 only knows delivery, and only outside groups.
+         */
+        void deliverReceipt(String id, String jid, String participant, String type, long realSeconds)
+                throws IOException {
+            if (!modern()) {
+                if (participant != null) {
+                    return;
+                }
+                type = null;
+            }
             Node r = Node.of("receipt");
             r.setAttr("from", jid);
             r.setAttr("id", id);
+            if (type != null) {
+                r.setAttr("type", type);
+            }
+            if (participant != null) {
+                r.setAttr("participant", participant);
+            }
             r.setAttr("t", Long.toString(realSeconds - backend.clockOffset()));
             send(r);
+        }
+
+        /** Tells the old app that {@code jid} is online, or since when not; 0 when that person hides it. */
+        void deliverPresence(String jid, boolean online, long lastRealSeconds) throws IOException {
+            Node p = Node.of("presence");
+            p.setAttr("from", jid);
+            if (!online) {
+                p.setAttr("type", "unavailable");
+                p.setAttr("last", lastRealSeconds > 0 ? Long.toString(lastRealSeconds - backend.clockOffset())
+                        : "deny");
+            }
+            send(p);
         }
 
         synchronized void send(Node n) throws IOException {
@@ -682,6 +741,13 @@ final class FunXmppServer implements RawStreamHandler {
         private long appNow() {
             return System.currentTimeMillis() / 1000 - backend.clockOffset();
         }
+    }
+
+    /** A caption is delivered as its own message, "-c" after the picture's id. */
+    static final String CAPTION = "-c";
+
+    private static String realId(String id) {
+        return id.endsWith(CAPTION) ? id.substring(0, id.length() - CAPTION.length()) : id;
     }
 
     private static Node failure() {

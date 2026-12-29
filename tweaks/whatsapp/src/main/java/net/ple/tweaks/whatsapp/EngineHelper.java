@@ -81,7 +81,7 @@ final class EngineHelper {
 
     /**
      * The zip that holds {@code assets/engine-armv7}: the tweak's own package when the engine was packed into it
-     * (tweaks/whatsapp/native/fetch-engine.sh), else the installed WhatsappLegacy APK, else null.
+     * (tweaks/whatsapp/native/build-engine.sh), else the installed WhatsappLegacy APK, else null.
      */
     String engineSource() {
         java.net.URL url = EngineHelper.class.getClassLoader().getResource("assets/engine-armv7");
@@ -318,7 +318,7 @@ final class EngineHelper {
         }
     }
 
-    /** Opens the sound stream of a call: frames of type, length and data, both ways. */
+    /** Opens the sound and video stream of a call: frames of type, length and data, both ways. */
     java.net.Socket openCallMedia(String callId) throws IOException {
         if (!ready) {
             throw new IOException("engine helper not ready");
@@ -332,7 +332,7 @@ final class EngineHelper {
             s.connect(new java.net.InetSocketAddress("127.0.0.1", port), 5000);
             s.setTcpNoDelay(true);
             s.setSoTimeout(15000);
-            s.getOutputStream().write(("GET /call-media?id=" + callId + " HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer "
+            s.getOutputStream().write(("GET /call-media?id=" + callId + "&video=1 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer "
                     + token + "\r\nConnection: Upgrade\r\nUpgrade: legacy-call\r\n\r\n").getBytes("US-ASCII"));
             // Byte by byte: the first sound may follow the header at once and must stay in the stream.
             StringBuilder head = new StringBuilder();
