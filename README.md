@@ -35,7 +35,7 @@ the old format.
 
 | App | Tweak |
 |---|---|
-| YouTube 4.x – 5.x and 10.x – 12.x | YouTube (GData) Revival |
+| YouTube 4.x – 5.x, 10.x – 14.x and 15.33 – 17.39 with Shorts | YouTube (GData) Revival |
 | Instagram 6.x | Instagram Revival |
 | Pinterest | Pinterest Revival |
 | WhatsApp 2.11 and 2.12 | WhatsApp Revival |

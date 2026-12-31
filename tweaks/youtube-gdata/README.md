@@ -14,6 +14,20 @@ progressive 1080p itag), subtitles use the older captions renderer, and comments
 (`~/Downloads/viitube-proxy`, MIT, same author); `NanoHTTPD`, `Log`, `Base64`, `HttpClient`, `Config` and
 `DiskCache` are small shims over the PLE SDK (router, engine upstream client, settings, logger).
 
+The 2020-2022 apps (15.33.34-17.34.36) are answered by a separate package, `net.ple.tweaks.ytmodern`: Explore, the
+Shorts tab and player, community posts on Home, channel Shorts, dislike counts and a Download button. `LegacyTweak`
+is the entry point; it sends requests of those versions there (by the app version in the request) and leaves every
+older version to `net.ple.tweaks.ytgdata`.
+
+## Thanks
+
+Huge thanks to [u/PwnedByTelamonXD](https://www.reddit.com/user/PwnedByTelamonXD) on Reddit for working out the
+Shorts support.
+
+The 15.33-17.34 part was added to this tweak by Bloxxer and is based on
+[youtubelocalproxy-v15](https://github.com/userunknown358/youtubelocalproxy-v15) (MIT, licence in
+`assets/LICENSE-youtubelocalproxy-v15.txt`).
+
 ## Hosts and routes
 
 | Host | Paths | Mode |
@@ -22,6 +36,7 @@ progressive 1080p itag), subtitles use the older captions renderer, and comments
 | `gdatav2.truehosting.net` | whole host (re-hosted 4.x builds point here) | handle |
 | `www.google.com` | `/youtube/accounts/registerDevice` (the app does not start without it) | handle; other paths go to Google |
 | `www.youtube.com` | `/get_video`, `/channel_fh264_getvideo`, `/get_480`, `/exp_hd`, `/api/timedtext`, `/timedtext` | handle; the rest passes through |
+| `s.youtube.com` | `/api/stats/playback`, `/api/stats/watchtime` (watch history of 15.33 and newer) | handle; the rest passes through |
 
 GData routes (same table as the proxy's `ProxyServer`): standard feeds (`most_popular` and friends), video
 categories, search (`/feeds/api/videos?q=`), related videos, comments, captions, single video entries
@@ -47,6 +62,13 @@ tweak ships one DEX and has no `android.graphics`.
 | Key | Meaning |
 |---|---|
 | `hl`, `gl` | language and region for InnerTube (default `en` / `PL`) |
+| `shorts_tab`, `shorts_tab_old` | the Shorts tab on 17.33 and newer (default on) / on 15.33-17.32 in place of Explore (default off) |
+| `explore_style` | Explore buttons: `tiles` (default) or `list` |
+| `bar_icons` | bottom bar icons on 16.x: `auto` (default), `filled`, `thin` |
+| `home_community_posts` | community posts on Home, 12.x and newer (default on) |
+| `shorts_buttons`, `shorts_dislikes_title` | buttons on Shorts: `full` (default) or `basic`; dislike count in the title (default on) |
+| `channel_shorts_layout` | Shorts tab on channels: `grid` (default) or `list` |
+| `record_history` | add what is played to the account's watch history, needs sign-in (default on) |
 | `playback_mode` | `360p` (default), `select`, `mux1080` |
 | `youtube_streams` | play from YouTube's own streams (default on); off = Invidious first |
 | `audio_quality` | `high` (default), `normal` (~128 kbps), `low` (~48 kbps) |
@@ -67,9 +89,10 @@ API) the tweak encrypts a fresh 20-byte key with that app's secret; unknown keys
 
 YouTube 4.4.x and 5.x compare their version with `youtube:min_app_version` (and `youtube:main:min_app_version`) from
 **Gservices** — settings Google pushes to the phone through Play services check-in (on the test S4: `101756000` /
-`115199999`). The app reads them locally and makes no network request, so no traffic tweak (nor the proxy) can answer
-it. Workarounds need a device-side change, e.g. a root capability writing `youtube:min_app_version=0` into the
-`overrides` table of `/data/data/com.google.android.gsf/databases/gservices.db`; not done by this tweak. YouTube 2.x
+`115199999`). The app reads them locally. `bypass-update-check` sets
+them to 0 in the reply to Google's check-in, without root; it applies at the next check-in (dial `*#*#2432546#*#*`).
+`update-check-root` also writes them at once into the `overrides` table of
+`/data/data/com.google.android.gsf/databases/gservices.db`. YouTube 2.x
 and the re-hosted 4.1.23 build do not have this check.
 
 ## Crash when opening a video (YouTube 4.x, signed in)

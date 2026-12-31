@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "id": "net.ple.youtube-gdata",
   "name": "YouTube (GData) Revival",
-  "version": "0.5.9",
+  "version": "0.6.0",
   "author": {
     "name": "PLE"
   },
-  "description": "Brings back the old YouTube apps: 2.x-5.x, which use the GData v2 API (gdata.youtube.com, or the gdatav2.truehosting.net server some re-hosted builds point to): popular feeds, search, channels, playlists, related videos, comments, captions and playback, from today's YouTube (InnerTube), played from YouTube's own streams (Invidious instances only as a fallback), like the viitube proxy it is ported from. The 2015-2019 apps (10.x-14.x, including the 14.38.53 interface) get the protobuf InnerTube API (youtubei.googleapis.com/youtubei/v1: home, trending, search, channels, playlists, watch pages and playback) answered the same way.",
+  "description": "Brings back the old YouTube apps: 2.x-5.x, which use the GData v2 API (gdata.youtube.com, or the gdatav2.truehosting.net server some re-hosted builds point to): popular feeds, search, channels, playlists, related videos, comments, captions and playback, from today's YouTube (InnerTube), played from YouTube's own streams (Invidious instances only as a fallback), like the viitube proxy it is ported from. The 2015-2019 apps (10.x-14.x, including the 14.38.53 interface) get the protobuf InnerTube API (youtubei.googleapis.com/youtubei/v1: home, trending, search, channels, playlists, watch pages and playback) answered the same way. The 2020-2022 apps (15.33.34-17.34.36) get Explore, the Shorts tab, community posts on Home, channel Shorts and a Download button; that part was added by Bloxxer and is based on youtubelocalproxy-v15 (MIT).",
   "sdkVersion": 1,
   "android": {
     "minSdk": 9
@@ -152,18 +152,46 @@
         "com.google.android.gsf",
         "com.google.android.gms"
       ]
+    },
+    {
+      "host": "s.youtube.com",
+      "schemes": [
+        "http",
+        "https"
+      ],
+      "paths": [
+        "/api/stats/playback",
+        "/api/stats/watchtime"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "s.youtube.com",
+      "schemes": [
+        "http",
+        "https"
+      ],
+      "paths": [
+        "/"
+      ],
+      "mode": "passthrough"
     }
   ],
-  "entryPoint": "net.ple.tweaks.ytgdata.YouTubeGDataTweak",
+  "entryPoint": "net.ple.tweaks.ytgdata.LegacyTweak",
   "features": [
     {
       "id": "bypass-update-check",
       "label": "Skip the 'new version available' screen",
-      "description": "Sets YouTube's minimum app version in Google Play services to 0 (Gservices overrides), so YouTube 4.4 and newer open instead of asking for an update. Turning the tweak off removes the overrides.",
+      "description": "No root needed: sets YouTube's minimum version to 0 in the reply to Google's background check-in. It applies at the next check-in: dial *#*#2432546#*#* (or wait), then close and reopen YouTube. The tweak's log shows a 'Checkin' line when it has worked."
+    },
+    {
+      "id": "update-check-root",
+      "label": "Apply the update skip at once (root)",
+      "description": "With the switch above on, also writes the same values through root, so there is no wait for a check-in.",
       "requires": [
         "root"
       ],
-      "withoutNote": "Without root, YouTube 4.4 and newer shows 'A new version is available' and won't open. YouTube 2.x works normally."
+      "withoutNote": "Not needed: the switch without root does the same at Google's next check-in."
     },
     {
       "id": "disable-gms-plus",
@@ -201,6 +229,85 @@
       "label": "Region (gl)",
       "default": "PL",
       "maxLength": 8
+    },
+    {
+      "key": "shorts_tab",
+      "type": "bool",
+      "label": "Shorts tab (17.33 and newer)",
+      "default": true,
+      "description": "The Shorts button in the bottom bar. Off shows Explore in its place."
+    },
+    {
+      "key": "shorts_tab_old",
+      "type": "bool",
+      "label": "Shorts tab on 15.33 to 17.32",
+      "default": false,
+      "description": "These versions show Explore. Turn this on to get a Shorts button in its place."
+    },
+    {
+      "key": "explore_style",
+      "type": "enum",
+      "label": "Explore page buttons",
+      "values": [
+        "tiles",
+        "list"
+      ],
+      "default": "tiles",
+      "description": "Pick list if the coloured tiles do not show properly."
+    },
+    {
+      "key": "bar_icons",
+      "type": "enum",
+      "label": "Bottom bar icons (16.x)",
+      "values": [
+        "auto",
+        "filled",
+        "thin"
+      ],
+      "default": "auto",
+      "description": "auto = filled below 16.20, thin outlines from 16.20. Restart YouTube twice after changing it."
+    },
+    {
+      "key": "home_community_posts",
+      "type": "bool",
+      "label": "Community posts on Home",
+      "default": true
+    },
+    {
+      "key": "shorts_buttons",
+      "type": "enum",
+      "label": "Shorts buttons",
+      "values": [
+        "full",
+        "basic"
+      ],
+      "default": "full",
+      "description": "full = like, dislike, comments, share, subscribe and the rest. Pick basic if a Short crashes YouTube."
+    },
+    {
+      "key": "shorts_dislikes_title",
+      "type": "bool",
+      "label": "Dislike count in the Shorts title",
+      "default": true,
+      "description": "Also writes the count before the title, for apps whose dislike button only says Dislike."
+    },
+    {
+      "key": "channel_shorts_layout",
+      "type": "enum",
+      "label": "Shorts tab on channels",
+      "values": [
+        "grid",
+        "list"
+      ],
+      "default": "grid",
+      "description": "Pick list if the grid does not show properly. List rows open in the normal player."
+    },
+    {
+      "key": "record_history",
+      "type": "bool",
+      "label": "Save views to watch history",
+      "default": true,
+      "description": "Adds what you play to your YouTube account's watch history, which is what recommendations and the Shorts feed learn from. Needs sign-in."
     },
     {
       "key": "device_account",
@@ -245,7 +352,7 @@
       "type": "bool",
       "label": "Dislike counts (Return YouTube Dislike)",
       "default": true,
-      "description": "Shows dislike counts from returnyoutubedislikeapi.com (the video ID is sent there)"
+      "description": "Shows dislike counts on videos and Shorts, from returnyoutubedislikeapi.com (the video ID is sent there). They are estimates."
     },
     {
       "key": "show_captions",
