@@ -151,6 +151,13 @@ public final class EngineService extends Service {
         engine.log().addListener(forwarder);
         messenger = new Messenger(new IncomingHandler(Looper.getMainLooper()));
         Notifications.applyOngoing(this, "Engine running");
+        final java.io.File bootMarker = BootReceiver.marker(getFilesDir());
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                bootMarker.delete();
+            }
+        }, BootReceiver.SETTLED_MS);
         engine.restore(new Engine.Callback() {
             @Override
             public void done(boolean ok, String message) {

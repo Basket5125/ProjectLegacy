@@ -92,7 +92,7 @@ public final class SystemFiles {
             if (!r.isSuccess()) {
                 shell.run("rm " + Shell.quote(next), TIMEOUT);
                 throw new RootShellException(RootShellException.Kind.COMMAND_FAILED,
-                        "Cannot write " + path + ": " + r.stderrText(), r, null);
+                        "Cannot write " + path + ": " + r.stderrText() + hint(r.stderrText()), r, null);
             }
             if (!Arrays.equals(read(path), data)) {
                 throw new IOException("Verification failed: " + path + " differs from what was written");
@@ -101,6 +101,14 @@ public final class SystemFiles {
             deleteStaging(tmp);
             remount.restore();
         }
+    }
+
+    /** What the user can do about a system partition that refuses writes even to root (S-ON, dm-verity, full). */
+    static String hint(String error) {
+        return error.contains("I/O error") || error.contains("No space left") || error.contains("Read-only")
+                || error.contains("Operation not permitted")
+                ? " (this phone does not let PLE write to the system partition: turn on \"Use VPN mode even with"
+                        + " root\" in Settings)" : "";
     }
 
     /** Deletes {@code path} if it exists (remounting if needed). */
