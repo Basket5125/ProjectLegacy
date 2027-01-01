@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.whatsapp",
   "name": "WhatsApp Revival",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "author": {
     "name": "PLE"
   },
@@ -206,6 +206,13 @@
       "maxLength": 20,
       "default": "",
       "description": "The number of the WhatsApp account on your main phone, without the country code, digits only."
+    },
+    {
+      "key": "sync_now",
+      "type": "bool",
+      "label": "Synchronize now",
+      "default": false,
+      "description": "Turn on and save to fetch the latest messages of your 40 newest chats from the main phone again. Keep that phone online. The chats appear in WhatsApp a few minutes after you leave it. To do it again, turn this off, save, and turn it on again."
     }
   ],
   "features": [

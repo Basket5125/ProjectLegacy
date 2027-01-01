@@ -42,6 +42,7 @@ type engine struct {
 	listed  time.Time
 	avatarM sync.Mutex
 	live    *live
+	sync    syncState
 }
 
 func (e *engine) open(path string) (err error) {
@@ -425,6 +426,8 @@ func (e *engine) change(ev *waevents.Message, p *waE2E.ProtocolMessage) {
 // history stores what the main phone sends after linking, in pieces so that little of it is in memory twice.
 func (e *engine) history(ev *waevents.HistorySync) {
 	wa := e.client()
+	added := 0
+	defer func() { e.synced(ev.Data.GetSyncType(), added) }()
 	for _, c := range ev.Data.GetConversations() {
 		jid, err := types.ParseJID(c.GetID())
 		if err != nil {
@@ -432,8 +435,14 @@ func (e *engine) history(ev *waevents.HistorySync) {
 		}
 		var list []message
 		flush := func() {
-			if _, err := e.db.save(list); err != nil {
+			fresh, err := e.db.save(list)
+			if err != nil {
 				e.log.Error().Err(err).Msg("history not stored")
+			}
+			for _, new := range fresh {
+				if new {
+					added++
+				}
 			}
 			list = list[:0]
 		}

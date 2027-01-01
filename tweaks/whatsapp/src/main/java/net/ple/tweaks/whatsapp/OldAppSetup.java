@@ -244,9 +244,11 @@ final class OldAppSetup {
                 + "mkdir -p " + FILES + " && chown $O:$O " + FILES + " && chmod 771 " + FILES + " || exit 4\n";
     }
 
+    /** Beside its place and then renamed: written over, a library crashes the app that is running with it. */
     private static String copy(File from, String to, String mode) {
-        return "cat '" + from.getAbsolutePath() + "' > " + to + " && chown $O:$O " + to + " && chmod " + mode + " "
-                + to + " || exit 6\n";
+        String t = to + ".new";
+        return "cat '" + from.getAbsolutePath() + "' > " + t + " && chown $O:$O " + t + " && chmod " + mode + " "
+                + t + " && mv " + t + " " + to + " || exit 6\n";
     }
 
     private static void run(RootAccess root, String script, String what) throws IOException {

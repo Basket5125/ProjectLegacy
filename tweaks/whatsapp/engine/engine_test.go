@@ -207,3 +207,15 @@ func TestVideoResumesAtACompletePicture(t *testing.T) {
 		t.Fatal(head, err)
 	}
 }
+
+func TestNewestMessageOfEachChat(t *testing.T) {
+	s := testStore(t)
+	if _, err := s.save([]message{{Chat: "1@s.whatsapp.net", ID: "B", Time: 20, Mine: true}, {Chat: "1@s.whatsapp.net", ID: "A", Time: 10},
+		{Chat: "2@g.us", ID: "C", Time: 30}, {Chat: "3@s.whatsapp.net", ID: "D", Time: 5}}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.newest(2)
+	if err != nil || len(list) != 2 || list[0].ID != "C" || list[1].ID != "B" || !list[1].Mine {
+		t.Fatal(list, err)
+	}
+}

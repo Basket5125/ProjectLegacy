@@ -23,6 +23,8 @@ func (e *engine) handler(token string) http.Handler {
 	mux.HandleFunc("GET /status", e.getStatus)
 	mux.HandleFunc("POST /pair", e.postPair)
 	mux.HandleFunc("POST /activity", e.postActivity)
+	mux.HandleFunc("POST /sync", e.linked(e.postSync))
+	mux.HandleFunc("GET /sync", e.getSync)
 	mux.HandleFunc("GET /chats", e.getChats)
 	mux.HandleFunc("GET /contacts", e.getContacts)
 	mux.HandleFunc("GET /messages", e.getMessages)

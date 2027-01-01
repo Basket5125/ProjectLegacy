@@ -104,6 +104,13 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     private volatile long lastWake;
     /** Something the old app cannot receive live (sent from the main phone) is waiting for a history import. */
     private volatile boolean historyDirty;
+    /** The setting that works as a button, and the note that it was done. */
+    private static final String SETTING_SYNC = "sync_now";
+    private static final String KEY_SYNCED = "syncNowDone";
+    /** Messages per chat of a usual import, and of the one after "Synchronize now". */
+    private static final int IMPORT_LIMIT = 60;
+    private static final int SYNC_NOW_LIMIT = 200;
+    private volatile int importLimit = IMPORT_LIMIT;
     private volatile long lastImport;
     /** The old app said it is in the foreground ("available") and has not said otherwise since. */
     private volatile boolean appActive;
@@ -164,6 +171,63 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         }
         engine.start();
         startPairingWatch(cc + number);
+        if (!ctx.settings().getBoolean(SETTING_SYNC)) {
+            ctx.storage().remove(KEY_SYNCED);
+        } else if (ctx.storage().get(KEY_SYNCED) == null) {
+            Thread t = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    synchronizeNow();
+                }
+            }, "ple-whatsapp-sync-now");
+            t.setDaemon(true);
+            t.start();
+        }
+    }
+
+    /**
+     * The switch "Synchronize now": asks the main phone for the last messages of the newest chats, then has them
+     * imported. Turning the switch on saves the settings, which starts the tweak again; that is when this runs. It
+     * runs once per switch: {@link #KEY_SYNCED} remembers it until the switch is off.
+     */
+    private void synchronizeNow() {
+        TweakContext ctx = context();
+        boolean asked = false;
+        try {
+            while (enabled) {
+                Thread.sleep(3000);
+                EngineHelper e = engine;
+                if (e == null || !e.isReady()) {
+                    continue;
+                }
+                if (!asked) {
+                    if (!Json.bool(Json.parse(e.call("/status", null)), "connected")) {
+                        continue;
+                    }
+                    e.call("/sync", "{}");
+                    asked = true;
+                    ctx.log().info("whatsapp: synchronizing; keep the main phone online");
+                    continue;
+                }
+                Object state = Json.parse(e.call("/sync", null));
+                if (Json.bool(state, "running")) {
+                    continue;
+                }
+                ctx.storage().put(KEY_SYNCED, "1");
+                String problem = Json.string(state, "problem");
+                ctx.log().info("whatsapp: synchronized " + Json.number(state, "done") + " of "
+                        + Json.number(state, "chats") + " chats, " + Json.number(state, "added") + " new messages"
+                        + (problem == null || problem.length() == 0 ? "" : "; stopped: " + problem));
+                importLimit = SYNC_NOW_LIMIT;
+                lastImport = 0;
+                markHistoryDirty();
+                return;
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ex) {
+            ctx.log().warn("whatsapp: synchronizing failed: " + ex.getMessage());
+        }
     }
 
     @Override
@@ -1795,6 +1859,8 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             return;
         }
         lastImport = System.currentTimeMillis();
+        int limit = importLimit;
+        importLimit = IMPORT_LIMIT;
         try {
             Object chats = Json.parse(e.call("/chats", null));
             java.util.Map<String, List<HistoryImport.Msg>> all =
@@ -1818,7 +1884,8 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
                         }
                         participants(jid); // Learns LIDs and the names the group shows.
                     }
-                    Object msgs = Json.parse(e.call("/messages?chat=" + java.net.URLEncoder.encode(jid, "UTF-8"), null));
+                    Object msgs = Json.parse(e.call("/messages?limit=" + limit + "&chat="
+                            + java.net.URLEncoder.encode(jid, "UTF-8"), null));
                     List<HistoryImport.Msg> list = new ArrayList<HistoryImport.Msg>();
                     if (msgs instanceof List) {
                         for (Object m : (List<?>) msgs) {
