@@ -118,7 +118,8 @@
         </activity>
         <activity android:name=".LogActivity" />
         <activity android:name=".CrashReportActivity" />
-        <activity android:name=".YouTubeLoginActivity" />
+        <activity android:name=".WebLoginActivity" />
+        <activity android:name=".VpnResumeActivity" android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity android:name=".AppPickerActivity" android:windowSoftInputMode="stateHidden" />
         <!-- `ple install` over adb: callable by the adb shell and root only (checked in code by calling uid). -->
         <provider

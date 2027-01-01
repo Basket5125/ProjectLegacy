@@ -321,8 +321,8 @@ public final class TweakDetailsActivity extends BaseActivity {
 
     private View input(final Model.SettingValue s) {
         String current = s.value != null ? s.value : s.defaultValue;
-        if ("secret".equals(s.type) && YouTubeLoginActivity.SETTING.equals(s.key)) {
-            return youtubeSession(s);
+        if ("secret".equals(s.type) && tweak != null && WebLoginActivity.handles(tweak.id, s.key)) {
+            return webSession(s);
         }
         if ((s.key.equals("ple.scopeApps") || "includedApps".equals(s.key)) && tweak != null
                 && (s.key.equals("ple.scopeApps") || tweak.requires.contains("intercept_all_tls"))) {
@@ -357,6 +357,10 @@ public final class TweakDetailsActivity extends BaseActivity {
             });
             return spinner;
         }
+        return typed(s, current);
+    }
+
+    private View typed(final Model.SettingValue s, String current) {
         final EditText edit = new EditText(this);
         final boolean secret = "secret".equals(s.type);
         if (secret) {
@@ -386,10 +390,11 @@ public final class TweakDetailsActivity extends BaseActivity {
         return edit;
     }
 
-    /** The youtube_session secret is never typed: a button opens the WebView sign-in, or clears the session. */
-    private View youtubeSession(final Model.SettingValue s) {
+    /** A button opens the sign-in page, or clears the session. */
+    private View webSession(final Model.SettingValue s) {
+        final boolean instagram = WebLoginActivity.INSTAGRAM.equals(s.key);
         if (s.secretSet) {
-            return Ui.secondaryButton(this, R.string.youtube_sign_out, new View.OnClickListener() {
+            return Ui.secondaryButton(this, instagram ? R.string.instagram_sign_out : R.string.youtube_sign_out, new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     Map<String, String> values = new HashMap<String, String>();
@@ -397,20 +402,33 @@ public final class TweakDetailsActivity extends BaseActivity {
                     engine.setSettings(tweak.id, values, result(new Ok<String>() {
                         @Override
                         public void run(String m) {
-                            Ui.toast(TweakDetailsActivity.this, getString(R.string.youtube_signed_out));
+                            Ui.toast(TweakDetailsActivity.this, getString(instagram
+                                    ? R.string.instagram_signed_out : R.string.youtube_signed_out));
                             reload();
                         }
                     }));
                 }
             });
         }
-        return Ui.button(this, R.string.youtube_sign_in, new View.OnClickListener() {
+        View button = Ui.button(this, instagram ? R.string.instagram_sign_in : R.string.youtube_sign_in, new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                startActivityForResult(new Intent(TweakDetailsActivity.this, YouTubeLoginActivity.class)
-                        .putExtra(YouTubeLoginActivity.EXTRA_TWEAK, tweak.id), 1);
+                startActivityForResult(new Intent(TweakDetailsActivity.this, WebLoginActivity.class)
+                        .putExtra(WebLoginActivity.EXTRA_SETTING, s.key)
+                        .putExtra(WebLoginActivity.EXTRA_TWEAK, tweak.id), 1);
             }
         });
+        if (!instagram) {
+            return button;
+        }
+        // The page does not open in the WebView of Android 2 to 4; then the cookie of another browser helps.
+        LinearLayout both = new LinearLayout(this);
+        both.setOrientation(LinearLayout.VERTICAL);
+        both.addView(button);
+        View cookie = typed(s, null);
+        ((EditText) cookie).setHint(R.string.instagram_cookie);
+        both.addView(cookie);
+        return both;
     }
 
     /** A package-list setting is edited in the app picker, which saves it itself. */

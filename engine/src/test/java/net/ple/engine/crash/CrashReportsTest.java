@@ -34,6 +34,30 @@ class CrashReportsTest {
     }
 
     @Test
+    void appCrashesNamesOnlyAppsOfTweaks() {
+        List<String> log = Arrays.asList(
+                "12-13 10:00:00.000  500  500 I Chat    : private message",
+                "12-13 10:00:00.100  500  500 E AndroidRuntime: FATAL EXCEPTION: main",
+                "12-13 10:00:00.100  500  500 E AndroidRuntime: java.lang.NullPointerException",
+                "12-13 10:00:00.100  501  501 E AndroidRuntime: of another process",
+                "12-13 10:00:00.100  500  500 E AndroidRuntime: \tat com.whatsapp.VoiceService.a(SourceFile:12)",
+                "12-13 10:00:02.100  600  600 E AndroidRuntime: FATAL EXCEPTION: main",
+                "12-13 10:00:02.100  600  600 E AndroidRuntime: \tat com.bank.Main.a(SourceFile:12)",
+                "12-13 10:00:03.100  120  120 I DEBUG   : pid: 2222, tid: 2222, name: x  >>> com.whatsapp <<<",
+                "12-13 10:00:03.100  120  120 I DEBUG   :     r0 deadbeef  r1 00000001",
+                "12-13 10:00:03.100  120  120 I DEBUG   :     #00  pc 0008f67c  /system/lib/libc.so");
+        List<String> found = CrashReports.appCrashes(log, Arrays.asList("com.whatsapp"));
+        assertEquals(2, found.size());
+        String all = found.toString();
+        assertTrue(all.contains("VoiceService"));
+        assertTrue(all.contains("libc.so"));
+        assertFalse(all.contains("private message"));
+        assertFalse(all.contains("another process"));
+        assertFalse(all.contains("com.bank"));
+        assertFalse(all.contains("deadbeef"));
+    }
+
+    @Test
     void ownLogcatCountsEveryFatalSignal() {
         List<String> own = Arrays.asList(ROOT_LOG.get(0));
         assertEquals(1, CrashReports.nativeCrashes(own, false).size());

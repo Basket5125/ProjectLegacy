@@ -187,6 +187,14 @@ public final class TweakManager {
         return new StringMapFile(new File(dataDir(id), "features.json"));
     }
 
+    /**
+     * Android keeps a jar open once getResourceAsStream has read from it, and finds it again by its path. An updated
+     * tweak has the same path, so it would get the files of the version before until PLE is started again.
+     */
+    private static void uncachedJars() throws IOException {
+        new java.net.URL("file:///").openConnection().setDefaultUseCaches(false);
+    }
+
     /** As {@link #load(Manifest)}, with the optional features the engine decided to enable. */
     public Loaded load(Manifest m, FeatureGate features) throws Exception {
         File code = new File(packageDir(m.id()), "code.jar");
@@ -204,6 +212,7 @@ public final class TweakManager {
             }
         }
         ClassLoader parent = new SdkOnlyClassLoader(TweakManager.class.getClassLoader());
+        uncachedJars();
         DexClassLoader loader = new DexClassLoader(code.getPath(), opt.getPath(), null, parent);
         Class<?> cls = loader.loadClass(m.entryPoint());
         if (!Tweak.class.isAssignableFrom(cls)) {

@@ -16,6 +16,7 @@ public final class Notifications {
     private static final int UPDATES_ID = 3;
     private static final int APP_UPDATE_ID = 4;
     private static final int CRASH_ID = 5;
+    private static final int VPN_ID = 6;
 
     private Notifications() {
     }
@@ -133,6 +134,20 @@ public final class Notifications {
         n.flags |= Notification.FLAG_AUTO_CANCEL;
         NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         nm.notify(CRASH_ID, n);
+    }
+
+    /** "The VPN is off": a tap asks for Android's permission again and starts it. */
+    static void allowVpn(Context context) {
+        Intent open = new Intent().setClassName(context.getPackageName(), "net.ple.manager.VpnResumeActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+        Notification n = build(context, "Tap to turn your tweaks on",
+                "Android turned PLE's VPN off when the phone restarted", false);
+        n.contentIntent = PendingIntent.getActivity(context, VPN_ID, open, flags);
+        n.flags |= Notification.FLAG_AUTO_CANCEL;
+        NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        nm.notify(VPN_ID, n);
     }
 
     /** Shows a dismissible alert (e.g. watchdog disabled a tweak). */

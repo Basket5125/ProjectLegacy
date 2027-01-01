@@ -27,4 +27,18 @@ class BootReceiverTest {
         assertTrue(marker.delete());
         assertTrue(BootReceiver.claimStart(marker));
     }
+
+    @Test
+    void onlyTheVpnNeedsNoProtection() throws Exception {
+        File file = new File(dir, "state.json");
+        net.ple.engine.state.EngineState state = net.ple.engine.state.EngineState.load(file);
+        state.save();
+        assertFalse(BootReceiver.vpnOnly(file));
+        state.setCapabilityActive("vpn", true);
+        state.save();
+        assertTrue(BootReceiver.vpnOnly(file));
+        state.setCapabilityActive("root", true);
+        state.save();
+        assertFalse(BootReceiver.vpnOnly(file));
+    }
 }

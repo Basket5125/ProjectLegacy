@@ -1899,6 +1899,12 @@ public final class Engine {
                 restoring = false;
             }
         }
+        if (MODE_VPN.equals(mode) && !loaded.isEmpty() && !VpnController.hasConsent(context)) {
+            // Android before 5.0 forgets at every restart that the user allowed the VPN, and only a screen can ask.
+            log.warn(SRC, "the VPN has to be allowed again; waiting for the user", null);
+            Notifications.allowVpn(context);
+            return;
+        }
         applySystem();
     }
 

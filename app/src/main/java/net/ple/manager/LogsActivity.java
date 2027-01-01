@@ -185,12 +185,27 @@ public final class LogsActivity extends BaseActivity {
     /** Writes a bug report ZIP (device info, PLE's logcat, the log shown here) and opens the send screen. */
     private void report() {
         final String log = text();
+        engine.systemInfo(new EngineClient.Result<Model.SystemInfo>() {
+            @Override
+            public void ok(Model.SystemInfo s) {
+                report(log, "root".equals(s.mode));
+            }
+
+            @Override
+            public void error(String message) {
+                report(log, false);
+            }
+        });
+    }
+
+    /** @param rooted PLE has root already, so the log of the apps can be read, too */
+    private void report(final String log, final boolean rooted) {
         final android.app.Activity self = this;
         new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    final File zip = net.ple.engine.crash.CrashReports.buildReport(self, log);
+                    final File zip = net.ple.engine.crash.CrashReports.buildReport(self, log, rooted);
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {

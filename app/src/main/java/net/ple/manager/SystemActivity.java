@@ -147,6 +147,9 @@ public final class SystemActivity extends BaseActivity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_VPN) {
             Ui.toast(this, getString(resultCode == RESULT_OK ? R.string.vpn_allowed : R.string.vpn_denied));
+            if (resultCode == RESULT_OK) {
+                VpnResumeActivity.apply(this); // Tweaks that are on have been waiting for this.
+            }
             reload();
         }
     }

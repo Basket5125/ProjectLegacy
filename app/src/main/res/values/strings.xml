@@ -349,6 +349,12 @@
     <string name="youtube_sign_out">Sign out of YouTube</string>
     <string name="youtube_signed_in">Signed in to YouTube</string>
     <string name="youtube_signed_out">Signed out of YouTube</string>
+    <string name="instagram_sign_in">Sign in to Instagram</string>
+    <string name="instagram_cookie">or paste the sessionid cookie of a browser</string>
+    <string name="instagram_sign_out">Sign out of Instagram</string>
+    <string name="instagram_signed_in">Signed in. Now open Instagram and sign in there with your user name and any password.</string>
+    <string name="instagram_signed_out">Signed out of Instagram</string>
+    <string name="instagram_needs_gecko">Instagram\'s sign-in page does not work in this phone\'s old WebView. Turn on the Gecko WebView tweak, restart the phone and try again.</string>
     <string name="pick_apps_title">Apps</string>
     <string name="pick_apps_open">Choose apps</string>
     <string name="pick_apps_open_count">Choose apps (%d selected)</string>

@@ -107,8 +107,69 @@ public final class CrashReports {
     }
 
     /** A user-requested report without a crash (Logs screen). */
-    public static File buildReport(Context context, String pleLog) throws IOException {
-        return buildReport(context, new ArrayList<String>(), null, pleLog);
+    public static File buildReport(Context context, String pleLog, boolean rooted) throws IOException {
+        List<String> ofApps = rooted ? appCrashes(run(new String[] {"su", "-c", "logcat -d -v threadtime"}), targets(context))
+                : new ArrayList<String>();
+        return buildReport(context, ofApps, null, pleLog);
+    }
+
+    /** The apps that the installed tweaks are for. */
+    private static List<String> targets(Context context) {
+        List<String> out = new ArrayList<String>();
+        File[] ids = new File(new File(context.getFilesDir(), "ple"), "tweaks").listFiles();
+        for (File t : ids == null ? new File[0] : ids) {
+            Matcher p = Pattern.compile("\"package\"\\s*:\\s*\"([^\"]*)\"").matcher(readFile(new File(t, "manifest.json")));
+            while (p.find()) {
+                out.add(p.group(1));
+            }
+        }
+        return out;
+    }
+
+    private static final Pattern THREADTIME = Pattern.compile("^\\S+ +\\S+ +(\\d+) +\\d+ [A-Z] ([^:]*): ?(.*)$");
+
+    /** Crashes of these apps in the log of the whole phone; nothing of any other app. */
+    static List<String> appCrashes(List<String> lines, List<String> packages) {
+        List<String> out = new ArrayList<String>();
+        for (int i = 0; i < lines.size(); i++) {
+            Matcher m = THREADTIME.matcher(lines.get(i));
+            if (!m.find()) {
+                continue;
+            }
+            boolean java = m.group(2).trim().equals("AndroidRuntime") && m.group(3).startsWith("FATAL EXCEPTION");
+            boolean nativ = m.group(2).trim().equals("DEBUG") && m.group(3).contains(">>> ");
+            if (!java && !nativ) {
+                continue;
+            }
+            String pid = m.group(1);
+            StringBuilder sb = new StringBuilder(java ? "App crash\n" : "Native app crash\n").append(lines.get(i).trim()).append('\n');
+            int end = i;
+            for (int j = i + 1; j < lines.size() && j < i + 400; j++) {
+                Matcher n = THREADTIME.matcher(lines.get(j));
+                if (!n.find() || !n.group(1).equals(pid) || !n.group(2).trim().equals(java ? "AndroidRuntime" : "DEBUG")) {
+                    continue;
+                }
+                if (n.group(3).contains(">>> ") || n.group(3).startsWith("FATAL EXCEPTION")) {
+                    break;
+                }
+                end = j;
+                // Registers and memory may hold private data.
+                if (java || n.group(3).startsWith("signal ") || n.group(3).startsWith("Abort message")
+                        || BACKTRACE.matcher(lines.get(j)).find()) {
+                    sb.append(n.group(3)).append('\n');
+                }
+            }
+            String text = sb.toString();
+            for (String p : packages) {
+                // Before Android 4.4 a Java crash does not name its app, but the classes in it mostly do.
+                if (java ? text.contains(p + ".") || text.contains("Process: " + p) : text.contains(">>> " + p)) {
+                    out.add(text);
+                    break;
+                }
+            }
+            i = end;
+        }
+        return out.size() > 10 ? out.subList(out.size() - 10, out.size()) : out;
     }
 
     /**
