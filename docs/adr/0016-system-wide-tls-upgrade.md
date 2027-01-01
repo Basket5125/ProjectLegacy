@@ -1,6 +1,6 @@
 # ADR-0016: System-wide TLS upgrade (TLSFix)
 
-- **Status:** accepted
+- **Status:** accepted; replaced on Android 4.1 to 4.4 by [ADR-0022](0022-system-tls.md)
 - **Date:** 2026-12-07
 - **Phase:** 5
 

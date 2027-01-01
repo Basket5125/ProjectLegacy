@@ -1,30 +1,49 @@
 {
   "formatVersion": 1,
   "id": "net.ple.tlsfix",
-  "name": "TLSFix: modern HTTPS for selected apps",
-  "version": "0.2.1",
+  "name": "TLSFix: modern HTTPS",
+  "version": "0.3.0",
   "author": {
     "name": "PLE"
   },
-  "description": "TLS upgrade for the apps you select (ADR-0016). Their HTTPS connections go through PLE, which opens a fresh TLS 1.2/1.3 connection to the real server and verifies its certificate strictly against an up-to-date set of root certificates. Sites that refuse the phone's old TLS 1.0, and certificates from newer root CAs, work again. A server with a bad certificate is never let through. Root mode only. Only the selected apps are touched; don't select apps with their own certificate list or pinning (e.g. Firefox, some banking apps), they fail through PLE. Select 'Media server' for streamed video and audio of old apps.",
+  "description": "Gives Android 4.1 to 4.4 TLS 1.3 and today's root certificates, for all apps at once. It replaces the TLS part of the system itself: apps connect to the servers directly, nothing goes through PLE, and each app goes on checking certificates as before. Needs root and one restart. It does not reach programs with TLS code of their own, such as some browsers and games, nor the web pages inside apps, for which there is the Gecko WebView tweak.",
   "sdkVersion": 1,
   "android": {
-    "minSdk": 9
+    "minSdk": 16,
+    "maxSdk": 19
   },
-  "intercept": [],
+  "intercept": [
+    {
+      "host": "tls.ple.test",
+      "schemes": [
+        "http"
+      ],
+      "mode": "handle"
+    }
+  ],
   "entryPoint": "net.ple.tweaks.tlsfix.TlsFixTweak",
   "requires": [
-    "ca_trust",
-    "intercept_all_tls"
+    "root"
   ],
   "settings": [
     {
-      "key": "includedApps",
+      "key": "except",
       "type": "string",
-      "label": "Apps that use TLSFix",
+      "label": "Apps that keep the phone's old TLS",
       "maxLength": 4096,
       "default": "",
-      "description": "Only the selected apps get TLSFix; nothing is touched until you select some. PLE itself never goes through it."
+      "description": "Package names with spaces between them, for apps that stop connecting. Google Play services and the Play Store always keep their own. Works after the app is closed and opened again."
+    }
+  ],
+  "features": [
+    {
+      "id": "system-tls",
+      "label": "TLS 1.3 and certificates in the system",
+      "description": "Adds root certificates and a current TLS library to /system and changes one library name in /system/bin/app_process. A copy of the original is kept and put back when the tweak is turned off. If Android keeps restarting, it starts without the change by itself.",
+      "requires": [
+        "root"
+      ],
+      "withoutNote": "Without root the system cannot be changed."
     }
   ]
 }

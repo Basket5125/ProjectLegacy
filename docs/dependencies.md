@@ -20,6 +20,9 @@ method count after d8 `--min-api 9`, licence, justification. See ADR-0008 (DEX b
 | Program | Version | Tweak | Licence | Use |
 |---|---|---|---|---|
 | FFmpeg with libvorbis 1.3.7 and libogg 1.3.5 | 7.1.1 | `net.ple.spotify` | LGPL-2.1+ (libraries: BSD) | MP4/AAC to Ogg Vorbis — ADR-0020 |
+| Conscrypt, with BoringSSL | 2.5.3 | `net.ple.tlsfix` | Apache-2.0 (BoringSSL: OpenSSL/ISC) | TLS 1.3 in Android — ADR-0022 |
+| Mozilla CA bundle | 2026-11-05 | `net.ple.tlsfix` | MPL-2.0 | root certificates — ADR-0022 |
+| GeckoView, as an app of its own beside the tweak | 162.0.2 | `net.ple.gecko-webview` | MPL-2.0 | WebView — ADR-0021 |
 | PLE WhatsApp engine (Go) | in `tweaks/whatsapp/engine` | `net.ple.whatsapp` | GPL-3 | linked device — ADR-0018 |
 
 ## Build tools (never shipped in the APK)

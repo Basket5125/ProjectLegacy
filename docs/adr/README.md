@@ -25,3 +25,5 @@ An accepted decision is not edited in substance — it is superseded by a new AD
 | [0018](0018-whatsapp-funxmpp-bridge.md) | WhatsApp 2.11 revival via a FunXMPP ↔ linked-device bridge | accepted |
 | [0019](0019-per-app-interception-scope.md) | Per-app interception scope (root, iptables mode) | accepted |
 | [0020](0020-spotify-local-access-point.md) | Spotify 2014 revival with a local access point and YouTube Music | accepted |
+| [0021](0021-gecko-webview.md) | Replacing the system WebView with GeckoView | accepted |
+| [0022](0022-system-tls.md) | TLS 1.3 and new root certificates in Android itself | accepted |
