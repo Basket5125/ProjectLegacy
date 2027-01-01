@@ -92,12 +92,33 @@ public final class TweakManager {
         return f.isFile() ? f : null;
     }
 
+    /** The version before, kept while a new one takes its place. */
+    private File previousDir(String id) {
+        return new File(packageDir(id).getPath() + ".old");
+    }
+
+    /** Puts the version before back if PLE was stopped in the middle of an update. */
+    private void recover(String id) {
+        File dir = packageDir(id);
+        File previous = previousDir(id);
+        if (!previous.isDirectory()) {
+            return;
+        }
+        if (new File(dir, "manifest.json").length() > 0) {
+            deleteTree(previous);
+            return;
+        }
+        deleteTree(dir);
+        log.warn("engine", "the update of " + id + " was interrupted; previous version back: "
+                + previous.renameTo(dir), null);
+    }
+
     private File dataDir(String id) {
         return new File(new File(root, "tweakdata"), id);
     }
 
     /** Stores a verified package, replacing a previous version. */
-    public void store(File ple, Manifest manifest) throws IOException {
+    public synchronized void store(File ple, Manifest manifest) throws IOException {
         File dir = packageDir(manifest.id());
         File staging = new File(dir.getPath() + ".new");
         deleteTree(staging);
@@ -121,6 +142,7 @@ public final class TweakManager {
                     OutputStream o = new FileOutputStream(out);
                     try {
                         c.extract(path, o);
+                        sync(o);
                     } finally {
                         o.close();
                     }
@@ -131,10 +153,22 @@ public final class TweakManager {
         } finally {
             c.close();
         }
-        deleteTree(dir);
+        recover(manifest.id());
+        File previous = previousDir(manifest.id());
+        if (dir.exists() && !dir.renameTo(previous)) {
+            throw new IOException("Cannot move " + dir + " to " + previous);
+        }
         if (!staging.renameTo(dir)) {
+            previous.renameTo(dir);
             throw new IOException("Cannot move " + staging + " to " + dir);
         }
+        deleteTree(previous);
+    }
+
+    /** A phone restarted right after an install must not find empty files: the list of tweaks is synced as well. */
+    private static void sync(OutputStream out) throws IOException {
+        out.flush();
+        ((FileOutputStream) out).getFD().sync();
     }
 
     /** User (non-secret) setting values of a tweak. */
@@ -153,7 +187,8 @@ public final class TweakManager {
     }
 
     /** Manifest of an installed package, or {@code null} if missing/corrupt. */
-    public Manifest manifest(String id) {
+    public synchronized Manifest manifest(String id) {
+        recover(id);
         File f = new File(packageDir(id), "manifest.json");
         if (!f.isFile()) {
             return null;
@@ -168,6 +203,7 @@ public final class TweakManager {
     }
 
     public void delete(String id) {
+        deleteTree(previousDir(id));
         deleteTree(packageDir(id));
         deleteTree(dataDir(id));
         for (File f : listOrEmpty(dexOptDir)) {
@@ -261,6 +297,7 @@ public final class TweakManager {
                 while ((n = in.read(buf)) >= 0) {
                     out.write(buf, 0, n);
                 }
+                sync(out);
             } finally {
                 out.close();
             }

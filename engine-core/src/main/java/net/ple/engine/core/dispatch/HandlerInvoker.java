@@ -1,6 +1,8 @@
 package net.ple.engine.core.dispatch;
 
+import java.io.InterruptedIOException;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -20,6 +22,10 @@ import net.ple.sdk.Response;
  * Runs tweak handlers in isolation (ADR-0011 §5): on a separate bounded pool with a timeout. An exception
  * becomes {@code 502}, a timeout {@code 504}, a saturated pool {@code 503}; failures are logged and reported to
  * the {@link TweakFailureListener}. A handler can never take down the server.
+ *
+ * <p>The timeout covers the handler's own work. Waiting for a free thread is not its fault: too long a wait gives
+ * {@code 503} and no failure. A timeout is reported with the place where the handler stood, and one that stood in
+ * the network is an {@link java.io.IOException}, like any other network failure.
  */
 public final class HandlerInvoker {
 
@@ -53,11 +59,15 @@ public final class HandlerInvoker {
 
     /** Invokes {@code handler} for {@code tweakId}; always returns a response. */
     public Response invoke(final String tweakId, final Handler handler, final Request request) {
+        final CountDownLatch started = new CountDownLatch(1);
+        final Thread[] runner = new Thread[1];
         Future<Response> future;
         try {
             future = pool.submit(new Callable<Response>() {
                 @Override
                 public Response call() throws Exception {
+                    runner[0] = Thread.currentThread();
+                    started.countDown();
                     return handler.handle(request);
                 }
             });
@@ -66,16 +76,23 @@ public final class HandlerInvoker {
             return ErrorResponses.of(503, "PLE engine busy");
         }
         try {
+            if (!started.await(timeoutMs, TimeUnit.MILLISECONDS)) {
+                future.cancel(true);
+                log.log(EngineLog.Level.WARN, tweakId, "No free handler thread for " + timeoutMs + " ms; "
+                        + describe(request) + " -> 503", null);
+                return ErrorResponses.of(503, "PLE engine busy");
+            }
             Response r = future.get(timeoutMs, TimeUnit.MILLISECONDS);
             if (r == null) {
                 throw new IllegalStateException("Handler returned null");
             }
             return r;
         } catch (TimeoutException e) {
+            StackTraceElement[] at = runner[0].getStackTrace();
             future.cancel(true);
             log.log(EngineLog.Level.ERROR, tweakId, "Handler timed out after " + timeoutMs + " ms: "
                     + describe(request), null);
-            failures.onHandlerFailure(tweakId, "timeout", e);
+            failures.onHandlerFailure(tweakId, "timeout", timeout(at));
             return ErrorResponses.of(504, "Tweak " + tweakId + " timed out");
         } catch (ExecutionException e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
@@ -91,6 +108,26 @@ public final class HandlerInvoker {
             failures.onHandlerFailure(tweakId, "exception", e);
             return ErrorResponses.of(502, "Tweak " + tweakId + " returned an invalid response");
         }
+    }
+
+    /** What to report for a handler that stood at {@code at} when its time ran out. */
+    static Exception timeout(StackTraceElement[] at) {
+        boolean network = false;
+        for (StackTraceElement e : at) {
+            String c = e.getClassName();
+            // OkHttp's names are shortened in release builds; below it there is always a socket or a name lookup.
+            if (c.startsWith("java.net.") || c.startsWith("libcore.io.") || c.startsWith("sun.nio.ch.")
+                    || c.startsWith("okhttp3.") || c.contains("conscrypt") || c.contains(".xnet.provider.jsse.")) {
+                network = true;
+                break;
+            }
+        }
+        Exception e = network ? new InterruptedIOException("timed out on the network")
+                : new TimeoutException("handler timed out");
+        if (at.length > 0) {
+            e.setStackTrace(at);
+        }
+        return e;
     }
 
     /** Stops accepting work and interrupts running handlers. */
