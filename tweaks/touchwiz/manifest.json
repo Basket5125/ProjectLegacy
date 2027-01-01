@@ -1,0 +1,38 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.touchwiz",
+  "name": "TouchWiz Diet",
+  "version": "0.1.0",
+  "author": { "name": "PLE" },
+  "description": "Makes Samsung phones with TouchWiz on Android 4.1 to 4.4 lighter. Turns off apps whose servers closed long ago, system updates that no longer come, KNOX and preinstalled adverts, and stops the task monitor that keeps the processor busy all day. The Home button answers at once, animations are shorter, and apps that wake the phone again and again do it together. Nothing is deleted: turning the tweak off brings everything back. Apps that you use, your launcher, your keyboard and apps with a widget on your home screen are left alone. Needs root.",
+  "sdkVersion": 1,
+  "android": { "minSdk": 16, "maxSdk": 19 },
+  "intercept": [
+    { "host": "touchwiz.ple.test", "schemes": ["http"], "mode": "handle" }
+  ],
+  "entryPoint": "net.ple.tweaks.touchwiz.TouchWizTweak",
+  "requires": ["root"],
+  "settings": [
+    { "key": "closed", "type": "bool", "label": "Turn off apps whose service has closed", "default": true, "description": "ChatON, S Voice, Samsung Hub, Game Hub, Learning Hub, Group Play, Samsung Link and the Yahoo and travel widgets." },
+    { "key": "updates", "type": "bool", "label": "Turn off Samsung's system updates", "default": true, "description": "They no longer come, and one would remove root." },
+    { "key": "knox", "type": "bool", "label": "Turn off KNOX", "default": true, "description": "Leave this off if your company manages the phone or you use a KNOX container." },
+    { "key": "adverts", "type": "bool", "label": "Turn off preinstalled partner apps", "default": true, "description": "Such as Flipboard and TripAdvisor, and Samsung's tutorials." },
+    { "key": "sharing", "type": "bool", "label": "Turn off sharing to TVs and nearby devices", "default": false, "description": "AllShare Cast, nearby devices and their services." },
+    { "key": "gestures", "type": "bool", "label": "Turn off air gestures and smart suggestions", "default": false, "description": "Air gesture, the Glance view and the suggestions that appear with headphones or the S Pen." },
+    { "key": "cloud", "type": "bool", "label": "Turn off Samsung Cloud and push messages", "default": false, "description": "Leave this off if contacts or the calendar sync with your Samsung account." },
+    { "key": "monitor", "type": "bool", "label": "Stop the task monitor", "default": true, "description": "Samsung's task manager counts the running apps all the time, which took 7 % of a processor core on a Galaxy S4. The task manager still opens." },
+    { "key": "home", "type": "bool", "label": "Home button without a delay", "default": true, "description": "TouchWiz waits for a second press, which opens S Voice." },
+    { "key": "animations", "type": "enum", "label": "Animations", "values": ["Leave as they are", "Twice as fast", "None"], "default": "Twice as fast" },
+    { "key": "alarms", "type": "bool", "label": "Wake the phone less often", "default": true, "description": "Apps that wake the phone every few minutes wait for each other, up to five minutes. Alarm clocks, reminders and messages are not affected. Needs one restart." },
+    { "key": "keep", "type": "string", "label": "Apps to leave alone", "maxLength": 2048, "default": "", "description": "Package names with spaces between them." }
+  ],
+  "features": [
+    {
+      "id": "touchwiz",
+      "label": "Change TouchWiz",
+      "description": "Turns system apps off in Android's own app list, changes three system settings, and adds two files to /system and one changed library name to /system/bin/app_process. Everything is put back when the tweak is turned off.",
+      "requires": ["root"],
+      "withoutNote": "Without root TouchWiz cannot be changed."
+    }
+  ]
+}
