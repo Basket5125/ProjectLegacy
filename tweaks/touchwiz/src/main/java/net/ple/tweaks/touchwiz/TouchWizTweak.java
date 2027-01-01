@@ -48,7 +48,7 @@ public final class TouchWizTweak extends AbstractTweak {
             @Override
             public Response handle(Request request) throws Exception {
                 String off = storage.get("off");
-                return Response.bytes(200, "text/plain; charset=utf-8", ("Turned off by TouchWiz Diet:\n"
+                return Response.bytes(200, "text/plain; charset=utf-8", ("Turned off by TouchWiz Debloat:\n"
                         + (off == null ? "" : off.replace(' ', '\n')) + "\n").getBytes("UTF-8"));
             }
         });
@@ -268,7 +268,7 @@ public final class TouchWizTweak extends AbstractTweak {
         });
         if (restart) {
             ctx.log().info("restart the phone once, so that apps share their wake-ups");
-            ctx.notifyUser("TouchWiz Diet is on", "Restart the phone once, so that apps also wake it less often.", HELP);
+            ctx.notifyUser("TouchWiz Debloat is on", "Restart the phone once, so that apps also wake it less often.", HELP);
         }
     }
 

@@ -1,4 +1,4 @@
-# TouchWiz Diet
+# TouchWiz Debloat
 
 Makes Samsung phones with TouchWiz (Android 4.1 to 4.4, root) lighter. Every change is written down first and put back
 when the tweak is turned off.

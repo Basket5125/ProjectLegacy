@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "id": "net.ple.touchwiz",
-  "name": "TouchWiz Diet",
+  "name": "TouchWiz Debloat",
   "version": "0.1.0",
   "author": { "name": "PLE" },
   "description": "Makes Samsung phones with TouchWiz on Android 4.1 to 4.4 lighter. Turns off apps whose servers closed long ago, system updates that no longer come, KNOX and preinstalled adverts, and stops the task monitor that keeps the processor busy all day. The Home button answers at once, animations are shorter, and apps that wake the phone again and again do it together. Nothing is deleted: turning the tweak off brings everything back. Apps that you use, your launcher, your keyboard and apps with a widget on your home screen are left alone. Needs root.",
