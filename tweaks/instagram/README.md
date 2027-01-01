@@ -56,6 +56,7 @@ Most of today's home feed is suggested posts (`explore_story`); `suggested_posts
 `accounts/login/` answers `needs_upgrade` ("Your version of Instagram is out of date") for every app version
 (checked with 457 and 269; today's app signs in through a Bloks flow). The tweak still sends the password there
 (as `#PWD_INSTAGRAM:4`, RSA + AES-GCM built from AES/ECB, see `PasswordCrypto`) and shows a message pointing to
-the **session cookie** setting: sign in on instagram.com in a browser, copy the `sessionid` cookie, paste it into
-the tweak's settings, then sign in in the old app with the user name and any password.
+the **Instagram account** setting. Its button opens instagram.com in PLE (`WebLoginActivity`, PLE 0.1.7), which puts the
+`sessionid` cookie into `session_cookie`. Without a current WebView the cookie can be pasted there. Then sign in in the
+old app with the user name and any password.
 Two-factor and challenge answers get their own message.
