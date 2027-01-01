@@ -29,7 +29,8 @@ static int is_app(void) {
     ssize_t n = read(fd, buf, sizeof buf - 1);
     close(fd);
     buf[n > 0 ? n : 0] = 0;
-    return strstr(buf, "app_process") != NULL;
+    /* Android 4.1 does not run our constructor, so the first look comes after the process got the app's name. */
+    return strstr(buf, "app_process") != NULL || strncmp(buf, "com.whatsapp", 12) == 0;
 }
 
 /* PleCall's methods never let an exception out on purpose; one that does escape must not reach the app. */
@@ -157,23 +158,34 @@ static jclass load(JNIEnv *env, jobject loader, const char *name) {
     return r;
 }
 
-static void install(JNIEnv *env) {
+/* The Application, once there is one. Up to Android 4.2 only the main thread gets an answer. */
+static jobject application(JNIEnv *env) {
     jclass at = (*env)->FindClass(env, "android/app/ActivityThread");
     jmethodID current = at == NULL ? NULL
             : (*env)->GetStaticMethodID(env, at, "currentApplication", "()Landroid/app/Application;");
-    if (current == NULL) {
-        settle(env);
-        return;
+    jobject app = current == NULL ? NULL : (*env)->CallStaticObjectMethod(env, at, current);
+    settle(env);
+    if (at != NULL) {
+        (*env)->DeleteLocalRef(env, at);
     }
+    return app;
+}
+
+static volatile int g_ask_main;      /* the main thread is asked for it, see plecall_binder */
+static volatile jobject g_from_main; /* and this is what it said */
+
+static void install(JNIEnv *env) {
     jobject app = NULL;
+    g_ask_main = 1;
     for (int i = 0; i < 3000 && app == NULL; i++) {
-        app = (*env)->CallStaticObjectMethod(env, at, current);
-        settle(env);
+        app = g_from_main != NULL ? g_from_main : application(env);
         if (app == NULL) {
             usleep(10000);
         }
     }
+    g_ask_main = 0;
     if (app == NULL) {
+        LOG("the app has not started");
         return;
     }
     jmethodID getLoader = (*env)->GetMethodID(env, (*env)->GetObjectClass(env, app), "getClassLoader",
@@ -213,6 +225,18 @@ static volatile int g_waiting;
 /* Called by pleclock.c before every binder call. A thread that belongs to the runtime and talks to the system shows
  * that the runtime has started; joining it earlier is not safe, and the process name says nothing (it is set first). */
 void plecall_binder(void) {
+    if (g_ask_main && g_from_main == NULL && gettid() == getpid()) {
+        JNIEnv *env = NULL;
+        JavaVM *vm = g_vm;
+        if (vm != NULL && (*vm)->GetEnv(vm, (void **) &env, JNI_VERSION_1_4) == JNI_OK && !(*env)->ExceptionCheck(env)) {
+            jobject app = application(env);
+            if (app != NULL) {
+                g_from_main = (*env)->NewGlobalRef(env, app);
+                (*env)->DeleteLocalRef(env, app);
+            }
+        }
+        return;
+    }
     if (!g_waiting || g_vm != NULL) {
         return;
     }
