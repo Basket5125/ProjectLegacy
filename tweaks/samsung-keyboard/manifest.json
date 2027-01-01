@@ -1,0 +1,23 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.samsung-keyboard",
+  "name": "Samsung Keyboard: languages",
+  "version": "0.1.0",
+  "author": { "name": "PLE" },
+  "description": "Brings back downloadable languages with autocorrection in the Samsung keyboard of Android 4.x (SwiftKey engine). Its server no longer has the language list, so only the preinstalled languages work. PLE answers instead with 25 languages made from the word lists of the Android Open Source Project, converted to the keyboard's own format. Word completion, correction and missing accents work; the next word is suggested only from what the keyboard learns from you, because these lists hold no word pairs. No root needed.",
+  "sdkVersion": 1,
+  "android": { "minSdk": 14, "maxSdk": 22 },
+  "targets": [
+    { "package": "com.sec.android.inputmethod" }
+  ],
+  "intercept": [
+    { "host": "skslm.swiftkey.net", "schemes": ["http"], "paths": ["/samsung/downloads/"], "mode": "handle" },
+    { "host": "touchtype-fluency.com", "schemes": ["http"], "paths": ["/samsung/downloads/"], "mode": "handle" },
+    { "host": "www.touchtype-fluency.com", "schemes": ["http"], "paths": ["/samsung/downloads/"], "mode": "handle" }
+  ],
+  "entryPoint": "net.ple.tweaks.samsungkeyboard.SamsungKeyboardTweak",
+  "requires": [],
+  "settings": [
+    { "key": "replace", "type": "bool", "label": "Also replace languages already on the phone", "default": false }
+  ]
+}
