@@ -1,0 +1,12 @@
+{
+  "manifest_version": 2,
+  "name": "PLe WebView bridge",
+  "version": "1.0",
+  "description": "Connects web pages with the app that shows them.",
+  "browser_specific_settings": {"gecko": {"id": "bridge@webview.ple.net"}},
+  "permissions": ["nativeMessaging", "nativeMessagingFromContent", "geckoViewAddons", "webRequest", "webRequestBlocking", "<all_urls>"],
+  "background": {"scripts": ["background.js"]},
+  "content_scripts": [
+    {"matches": ["<all_urls>"], "js": ["page.js"], "run_at": "document_start", "all_frames": true, "match_about_blank": true}
+  ]
+}

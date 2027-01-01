@@ -1,0 +1,10 @@
+<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Images</title>
+<style>div{display:inline-block;width:64px;height:64px;margin:4px;outline:1px solid gray}</style>
+png <img src="sub/a.png" width=64 height=64> svg <img src="sub/a.svg" width=64 height=64><br>
+background <div style="background:url(sub/a.svg) center/48px no-repeat"></div>
+mask <div style="background:#a00;-webkit-mask:url(sub/a.svg) center/48px no-repeat;mask:url(sub/a.svg) center/48px no-repeat"></div><br>
+inline <svg viewBox="0 0 20 20" width="64" height="64"><path fill="#36c" d="M1 1h18v6H1zM4 10l6 9 6-9z"/></svg>
+canvas <canvas id=c width=64 height=64></canvas><br>
+rounded <div style="background:green;border-radius:20px"></div> gradient <div style="background:linear-gradient(45deg,red,blue)"></div>
+shadow <div style="box-shadow:0 4px 12px black"></div>
+<script>const x=c.getContext('2d');x.fillStyle='purple';x.arc(32,32,28,0,7);x.fill()</script>

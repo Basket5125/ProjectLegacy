@@ -1,0 +1,17 @@
+// An ordinary app with a WebView, to check what apps expect: start it, read "PLE-TEST" in the log.
+apply plugin: 'com.android.application'
+
+android {
+    namespace "net.ple.webviewtest"
+    compileSdkVersion 34
+    buildToolsVersion "34.0.0"
+    defaultConfig {
+        minSdkVersion 16
+        targetSdkVersion 19
+        versionCode 1
+        // A second app, to see what one may do to the other: -Psecond
+        if (project.hasProperty('second')) applicationIdSuffix 'second'
+        versionName "1"
+    }
+    lintOptions { checkReleaseBuilds false }
+}

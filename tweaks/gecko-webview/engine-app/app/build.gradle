@@ -1,0 +1,135 @@
+apply plugin: 'com.android.application'
+
+// Our build of GeckoView 162.0.2 for Android 4.1+ (sources and instructions in engine/). The
+// files are too big for GitHub, so local.properties names the directory they are in:
+//   gecko.engine.dir=/path/to/engine     with aar/arm.aar, arm/*.so, aar/x86.aar, x86/*.so
+def geckoArch = project.findProperty('gecko') == 'x86' ? 'x86' : 'arm' // -Pgecko=x86: emulator
+def geckoAbi = geckoArch == 'x86' ? 'x86' : 'armeabi-v7a'
+def localProperties = new Properties()
+if (rootProject.file("local.properties").exists()) {
+    rootProject.file("local.properties").withInputStream { localProperties.load(it) }
+}
+def engineDir = file(project.findProperty('geckoEngineDir')
+        ?: localProperties['gecko.engine.dir'] ?: rootProject.file("engine/files"))
+if (!new File(engineDir, "aar/${geckoArch}.aar").exists()) {
+    throw new GradleException("No GeckoView engine in ${engineDir}. "
+            + "Set gecko.engine.dir in local.properties, see README.md.")
+}
+
+android {
+    namespace "net.ple.webview"
+
+    compileSdkVersion 34
+    buildToolsVersion "34.0.0"
+
+    defaultConfig {
+        applicationId "net.ple.webview"
+        minSdkVersion 16
+        multiDexEnabled true
+        targetSdkVersion 33
+        versionCode 3
+        versionName "0.2.0-gecko162.0.2"
+        // It shows nothing itself, so translations inside the libraries are not needed.
+        resourceConfigurations += ['en']
+
+    }
+
+    // One architecture per build: the engine's Java part differs too.
+    splits {
+        abi {
+            enable true
+            reset()
+            include geckoAbi
+            universalApk false
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+        coreLibraryDesugaringEnabled true
+    }
+
+    buildTypes {
+        release {
+            // The tweak installs it: the key only has to stay the same between versions.
+            signingConfig signingConfigs.debug
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+// GeckoView 162 asks for androidx versions that no longer run below Android 6.
+configurations.configureEach {
+    resolutionStrategy {
+        force 'androidx.core:core:1.8.0', 'androidx.collection:collection:1.2.0',
+              'androidx.lifecycle:lifecycle-common:2.5.1', 'androidx.lifecycle:lifecycle-process:2.5.1',
+              'androidx.lifecycle:lifecycle-runtime:2.5.1', 'androidx.annotation:annotation-experimental:1.3.0',
+              'com.google.android.gms:play-services-fido:18.1.0'
+    }
+}
+tasks.matching { it.name ==~ /check\w*AarMetadata/ }.configureEach { enabled = false }
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.instrumentation.transformClassesWith(EngineFixes.class,
+                com.android.build.api.instrumentation.InstrumentationScope.ALL) {}
+        variant.instrumentation.setAsmFramesComputationMode(com.android.build.api.instrumentation
+                .FramesComputationMode.COMPUTE_FRAMES_FOR_INSTRUMENTED_METHODS)
+    }
+}
+
+dependencies {
+    implementation 'androidx.multidex:multidex:2.0.1'
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.0.4'
+
+    // An AAR file has no dependency list, so what the engine needs is named here.
+    implementation files("${engineDir}/aar/${geckoArch}.aar")
+    implementation 'androidx.core:core:1.8.0'
+    implementation 'androidx.collection:collection:1.2.0'
+    implementation 'androidx.lifecycle:lifecycle-common:2.5.1'
+    implementation 'androidx.lifecycle:lifecycle-process:2.5.1'
+    implementation 'com.google.android.gms:play-services-fido:18.1.0'
+}
+// The messages are the same on both sides.
+def sharedJava = file("$buildDir/generated/shared")
+task copyShared(type: Copy) {
+    from("../../client/src") { include '**/Wire.java' }
+    into sharedJava
+}
+android.sourceSets.main.java.srcDirs += sharedJava
+preBuild.dependsOn copyShared
+
+// The engine's libraries, checked against SHA256SUMS so that a half-copied file is noticed.
+def engineLibs = file("$buildDir/generated/engineLibs")
+
+task copyEngineLibs(type: Sync) {
+    from(new File(engineDir, geckoArch)) { include '*.so' }
+    into new File(engineLibs, geckoAbi)
+    // Switching between arm and x86 must not leave the other one behind.
+    doFirst { project.delete(engineLibs) }
+    doLast {
+        def sums = new File(engineDir, "SHA256SUMS")
+        if (!sums.exists()) return
+        sums.eachLine { line ->
+            def (sum, name) = line.trim().split(/\s+\*?/, 2)
+            name = name.replaceFirst(/^\.\//, '')
+            if (!name.startsWith("${geckoArch}/")) return
+            def copied = new File(engineLibs, "${geckoAbi}/${name.substring(geckoArch.length() + 1)}")
+            def digest = java.security.MessageDigest.getInstance("SHA-256")
+            copied.eachByte(1 << 20) { bytes, n -> digest.update(bytes, 0, n) }
+            if (digest.digest().encodeHex().toString() != sum) {
+                throw new GradleException("${name} does not match SHA256SUMS")
+            }
+        }
+    }
+}
+
+android.sourceSets.main.jniLibs.srcDirs = [engineLibs]
+preBuild.dependsOn copyEngineLibs

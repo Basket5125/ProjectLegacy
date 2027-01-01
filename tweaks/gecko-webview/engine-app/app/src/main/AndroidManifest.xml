@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-sdk tools:overrideLibrary="org.mozilla.geckoview" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Used only for apps that have it themselves, see Permissions. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
+    <application
+        android:name="androidx.multidex.MultiDexApplication"
+        android:allowBackup="false"
+        android:icon="@android:drawable/sym_def_app_icon"
+        android:label="Gecko WebView"
+        android:usesCleartextTraffic="true">
+        <!-- Any app with a WebView may use it. Each app reaches only its own pages and cookies. -->
+        <service android:name=".EngineService" android:exported="true" tools:ignore="ExportedService" />
+        <provider android:name=".CookieProvider" android:authorities="net.ple.webview.cookies" android:exported="true"
+            tools:ignore="ExportedContentProvider" />
+    </application>
+</manifest>

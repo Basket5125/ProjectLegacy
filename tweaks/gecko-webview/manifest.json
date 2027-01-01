@@ -1,0 +1,29 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.gecko-webview",
+  "name": "Gecko WebView",
+  "version": "0.2.0",
+  "author": { "name": "PLE" },
+  "description": "Gives the web pages inside apps a current browser engine. Apps show pages with Android's WebView, which on Android 4.x is from 2013 and fails on most of today's sites. This tweak puts GeckoView 162 (the engine of Firefox, built for old phones) in its place, for all apps or only for those you choose. Needs root, a restart, about 250 MB of storage and a phone with 1 GB of memory or more.",
+  "sdkVersion": 1,
+  "android": { "minSdk": 16, "maxSdk": 19 },
+  "intercept": [
+    { "host": "webview.ple.test", "schemes": ["http"], "mode": "handle" }
+  ],
+  "entryPoint": "net.ple.tweaks.geckowebview.GeckoWebViewTweak",
+  "requires": ["root"],
+  "settings": [
+    { "key": "mode", "type": "enum", "label": "Who gets the new engine", "values": ["All apps", "Only the listed apps"], "default": "All apps" },
+    { "key": "apps", "type": "string", "label": "List of apps", "maxLength": 4096, "default": "", "description": "Package names with spaces between them, for example com.example.news. With \"All apps\" these are the ones that keep the old WebView. Changes work after the app is closed and opened again." },
+    { "key": "gpu", "type": "bool", "label": "Draw pages with the graphics chip", "default": false, "description": "Smoother scrolling. On some phones, such as the Galaxy S4, icons can be drawn wrong." }
+  ],
+  "features": [
+    {
+      "id": "system-webview",
+      "label": "Replace the system WebView",
+      "description": "Adds the engine as an app, two files to /system and one changed library name to /system/bin/app_process. A copy of the original is kept and put back when the tweak is turned off. If Android keeps restarting, it starts without the change by itself.",
+      "requires": ["root"],
+      "withoutNote": "Without root the system WebView cannot be replaced."
+    }
+  ]
+}
