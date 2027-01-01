@@ -77,6 +77,9 @@ final class FunXmppServer implements RawStreamHandler {
         /** The old app shows the chat with {@code jid} and wants to know when that person is online. */
         void watch(String jid);
 
+        /** The user started ({@code active}) or stopped typing, or recording a voice message, in the chat {@code jid}. */
+        void typing(String jid, boolean active, boolean audio);
+
         /** The user read (or, for voice messages, played) these messages of the chat {@code jid}. */
         void read(String jid, List<String> ids, boolean played);
 
@@ -240,7 +243,8 @@ final class FunXmppServer implements RawStreamHandler {
                     ack.setAttr("t", Long.toString(appNow()));
                     send(ack);
                 } else if (tag.equals("presence") && n.attr("to") != null) {
-                    if ("subscribe".equals(n.attr("type")) && n.attr("to").endsWith(USER_SUFFIX)) {
+                    if ("subscribe".equals(n.attr("type"))
+                            && (n.attr("to").endsWith(USER_SUFFIX) || n.attr("to").endsWith(GROUP_SUFFIX))) {
                         backend.watch(n.attr("to"));
                     }
                 } else if (tag.equals("presence")) {
@@ -250,8 +254,14 @@ final class FunXmppServer implements RawStreamHandler {
                     } else if (t == null || "available".equals(t)) {
                         backend.presence(true);
                     }
+                } else if (tag.equals("chatstate") && n.attr("to") != null) {
+                    Node composing = n.child("composing");
+                    if (composing != null || n.child("paused") != null) {
+                        backend.typing(n.attr("to"), composing != null,
+                                composing != null && "audio".equals(composing.attr("media")));
+                    }
                 }
-                // ack, chatstate: nothing to answer.
+                // ack: nothing to answer.
             }
         }
 
@@ -595,6 +605,7 @@ final class FunXmppServer implements RawStreamHandler {
             if (!first) {
                 backend.log("whatsapp: repeated message acknowledged, not sent again");
             }
+            countRecipients(ack, to);
             send(ack);
         }
 
@@ -623,6 +634,7 @@ final class FunXmppServer implements RawStreamHandler {
             ack.setAttr("from", to);
             ack.setAttr("id", id);
             ack.setAttr("t", Long.toString(appNow()));
+            countRecipients(ack, to);
             send(ack);
         }
 
@@ -720,6 +732,39 @@ final class FunXmppServer implements RawStreamHandler {
             }
             r.setAttr("t", Long.toString(realSeconds - backend.clockOffset()));
             send(r);
+        }
+
+        /** Tells the old app that somebody ({@code participant} in a group, else null) types or records, or stopped. */
+        void deliverTyping(String jid, String participant, boolean active, boolean audio) throws IOException {
+            Node state = Node.of(active ? "composing" : "paused");
+            if (active && audio) {
+                state.setAttr("media", "audio");
+            }
+            Node c = Node.of("chatstate");
+            c.setAttr("from", jid);
+            if (participant != null) {
+                c.setAttr("participant", participant);
+            }
+            send(c.addChild(state));
+        }
+
+        /**
+         * The acknowledgement of a group message names how many people get it. The app shows a message as read when
+         * that many have read it, so without the number the first receipt of anybody turned the ticks blue.
+         */
+        private void countRecipients(Node ack, String to) {
+            if (!modern() || !to.endsWith(GROUP_SUFFIX)) {
+                return;
+            }
+            int n = 0;
+            for (String p : backend.participants(to)) {
+                if (!p.equals(user + USER_SUFFIX)) {
+                    n++;
+                }
+            }
+            if (n > 0) {
+                ack.setAttr("count", Integer.toString(n));
+            }
         }
 
         /** Tells the old app that {@code jid} is online, or since when not; 0 when that person hides it. */

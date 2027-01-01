@@ -116,7 +116,7 @@ class FunXmppServerTest {
 
         @Override
         public java.util.List<String> participants(String groupJid) {
-            return new java.util.ArrayList<String>();
+            return Arrays.asList("48500100200@s.whatsapp.net", "48600700800@s.whatsapp.net", "48600700801@s.whatsapp.net");
         }
 
         @Override
@@ -126,6 +126,11 @@ class FunXmppServerTest {
         @Override
         public void watch(String jid) {
             sent.add("watch " + jid);
+        }
+
+        @Override
+        public void typing(String jid, boolean active, boolean audio) {
+            sent.add("typing " + jid + " " + active + " " + audio);
         }
 
         @Override
@@ -367,6 +372,26 @@ class FunXmppServerTest {
                     backend.sent.subList(2, 4));
             assertEquals(4, backend.sent.size());
         }
+
+        // The app takes a group message as read once this many have read it.
+        Node toGroup = Node.of("message").setAttr("to", "1-2@g.us").setAttr("id", "g1").setAttr("type", "text");
+        w.writeNode(toGroup.addChild(new Node("body", null, null, FunXmppWriter.utf8("hej"))));
+        assertEquals(dictionary == 5 ? "2" : null, r.readNode().attr("count"));
+
+        w.writeNode(Node.of("chatstate").setAttr("to", "1-2@g.us")
+                .addChild(Node.of("composing").setAttr("media", "audio")));
+        w.writeNode(Node.of("chatstate").setAttr("to", "48600700800@s.whatsapp.net").addChild(Node.of("paused")));
+        w.writeNode(Node.of("iq").setAttr("id", "p2").setAttr("type", "get").setAttr("xmlns", "w:p"));
+        assertEquals("p2", r.readNode().attr("id"));
+        synchronized (backend) {
+            assertEquals(Arrays.asList("typing 1-2@g.us true true", "typing 48600700800@s.whatsapp.net false false"),
+                    backend.sent.subList(5, 7));
+        }
+        session.deliverTyping("1-2@g.us", "48600700800@s.whatsapp.net", true, true);
+        Node typing = r.readNode();
+        assertEquals("chatstate", typing.tag());
+        assertEquals("48600700800@s.whatsapp.net", typing.attr("participant"));
+        assertEquals("audio", typing.child("composing").attr("media"));
         toServer.close();
     }
 }

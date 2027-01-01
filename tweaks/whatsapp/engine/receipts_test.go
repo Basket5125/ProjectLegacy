@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -116,4 +117,56 @@ func TestUpdatesWaitForNews(t *testing.T) {
 func jsonInt(n int64) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+func TestTypingEndsByItself(t *testing.T) {
+	defer func(d time.Duration) { typingEnds = d }(typingEnds)
+	typingEnds = 100 * time.Millisecond
+	l := newLive()
+	from := l.seq
+	l.setTyping(typing{Chat: group, Who: alice, Active: true, Audio: true})
+	if list := l.typingAfter(from); len(list) != 1 || !list[0].Active || !list[0].Audio {
+		t.Fatalf("%+v", list)
+	}
+	_, seq, changed := l.after(0)
+	select {
+	case <-changed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("never stopped")
+	}
+	if list := l.typingAfter(seq); len(list) != 1 || list[0].Active {
+		t.Fatalf("%+v", list)
+	}
+	time.Sleep(150 * time.Millisecond)
+	if list := l.typingAfter(0); len(list) != 0 {
+		t.Fatalf("an old one is repeated: %+v", list)
+	}
+}
+
+func TestADeadTransferFailsAndIsTriedAgain(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls++; calls == 1 {
+			time.Sleep(600 * time.Millisecond) // Longer than a transfer may stand still.
+		}
+		for range 5 { // Slow, but alive.
+			_, _ = w.Write([]byte("x"))
+			w.(http.Flusher).Flush()
+			time.Sleep(80 * time.Millisecond)
+		}
+	}))
+	defer srv.Close()
+	c := mediaClient(200 * time.Millisecond)
+	err := tries(t.Context(), 3, func() error {
+		r, err := c.Get(srv.URL)
+		if err != nil {
+			return err
+		}
+		defer r.Body.Close()
+		_, err = io.ReadAll(r.Body)
+		return err
+	})
+	if err != nil || calls != 2 {
+		t.Fatal(err, calls)
+	}
 }

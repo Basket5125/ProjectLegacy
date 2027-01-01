@@ -168,6 +168,7 @@ type live struct {
 	mu      sync.Mutex
 	changed chan struct{}
 	people  map[string]online
+	typists map[string]typing
 	seq     int64
 
 	subM    sync.Mutex // One at a time: WhatsApp answers a subscription only after our own presence.
@@ -178,7 +179,7 @@ type live struct {
 
 func newLive() *live {
 	// Starting at the time keeps the numbers growing over a restart.
-	return &live{changed: make(chan struct{}), people: map[string]online{}, seq: time.Now().UnixMilli()}
+	return &live{changed: make(chan struct{}), people: map[string]online{}, typists: map[string]typing{}, seq: time.Now().UnixMilli()}
 }
 
 func (l *live) wake() {
@@ -199,6 +200,55 @@ func (l *live) set(o online) {
 	o.seq = l.seq
 	l.people[o.JID] = o
 	l.wakeLocked()
+}
+
+// typing says that somebody writes (or records) in a chat, or stopped.
+type typing struct {
+	Chat   string `json:"chat"`
+	Who    string `json:"who"`
+	Active bool   `json:"active"`
+	Audio  bool   `json:"audio"`
+	seq    int64
+	at     time.Time
+}
+
+// typingEnds is how long somebody counts as typing without a sign of it: whoever loses the connection never says
+// that they stopped.
+var typingEnds = 25 * time.Second
+
+func (l *live) setTyping(t typing) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	key := t.Chat + "|" + t.Who
+	l.seq++
+	t.seq, t.at = l.seq, time.Now()
+	l.typists[key] = t
+	l.wakeLocked()
+	if !t.Active {
+		return
+	}
+	time.AfterFunc(typingEnds, func() {
+		l.mu.Lock()
+		still := l.typists[key].seq == t.seq
+		l.mu.Unlock()
+		if still {
+			t.Active = false
+			l.setTyping(t)
+		}
+	})
+}
+
+// typingAfter leaves out what is too old to matter: a new session of the old app asks from the start.
+func (l *live) typingAfter(seq int64) []typing {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	list := []typing{}
+	for _, t := range l.typists {
+		if t.seq > seq && time.Since(t.at) < typingEnds {
+			list = append(list, t)
+		}
+	}
+	return list
 }
 
 func (l *live) after(seq int64) ([]online, int64, <-chan struct{}) {
@@ -308,7 +358,30 @@ func (e *engine) seen(ev *waevents.Presence) {
 	if !ev.LastSeen.IsZero() {
 		o.Last = ev.LastSeen.Unix()
 	}
+	e.log.Info().Bool("online", o.Online).Bool("last", o.Last > 0).Msg("presence")
 	e.live.set(o)
+}
+
+func (e *engine) typing(ev *waevents.ChatPresence) {
+	if ev.IsFromMe {
+		return
+	}
+	chat, who := ev.Chat.ToNonAD(), e.person(ev.Sender, ev.SenderAlt)
+	if chat.Server != types.GroupServer {
+		chat = who
+	}
+	e.live.setTyping(typing{Chat: chat.String(), Who: who.String(), Active: ev.State == types.ChatPresenceComposing,
+		Audio: ev.Media == types.ChatPresenceMediaAudio})
+}
+
+// address is where WhatsApp expects what is not a message: a subscription to a phone number gets no answer.
+func (e *engine) address(jid types.JID) types.JID {
+	if jid.Server == types.DefaultUserServer {
+		if lid, err := e.client().Store.LIDs.GetLIDForPN(e.ctx, jid); err == nil && !lid.IsEmpty() {
+			return lid.ToNonAD()
+		}
+	}
+	return jid
 }
 
 // watch asks for the presence of the person whose chat is open. The caller holds subM.
@@ -318,7 +391,7 @@ func (e *engine) watch() {
 	}
 	ctx, cancel := context.WithTimeout(e.ctx, 10*time.Second)
 	defer cancel()
-	if err := e.client().SubscribePresence(ctx, e.live.watched); err != nil {
+	if err := e.client().SubscribePresence(ctx, e.address(e.live.watched)); err != nil {
 		e.log.Info().Err(err).Msg("presence not asked for")
 	}
 }
@@ -336,13 +409,14 @@ func (e *engine) getUpdates(w http.ResponseWriter, r *http.Request) {
 	defer timeout.Stop()
 	for last := false; ; {
 		people, seen, changed := e.live.after(presence) // Before the receipts: one stored in between wakes us.
+		writing := e.live.typingAfter(presence)
 		receipts, next, err := e.db.receiptsAfter(after)
 		if err != nil {
 			e.fail(w, http.StatusInternalServerError, "receipts not read", err)
 			return
 		}
-		if last || len(people) > 0 || len(receipts) > 0 {
-			reply(w, map[string]any{"receipts": receipts, "after": next, "people": people, "presence": seen})
+		if last || len(people) > 0 || len(writing) > 0 || len(receipts) > 0 {
+			reply(w, map[string]any{"receipts": receipts, "after": next, "people": people, "typing": writing, "presence": seen})
 			return
 		}
 		select {
@@ -376,13 +450,42 @@ func (e *engine) postRead(w http.ResponseWriter, r *http.Request) {
 	reply(w, map[string]bool{"ok": true})
 }
 
+func (e *engine) postTyping(w http.ResponseWriter, r *http.Request) {
+	var q struct {
+		JID           string
+		Active, Audio bool
+	}
+	if !body(w, r, &q) {
+		return
+	}
+	jid, err := types.ParseJID(q.JID)
+	if err != nil || jid.Server != types.DefaultUserServer && jid.Server != types.HiddenUserServer && jid.Server != types.GroupServer {
+		http.Error(w, "no such chat", http.StatusBadRequest)
+		return
+	}
+	state, media := types.ChatPresencePaused, types.ChatPresenceMediaText
+	if q.Active {
+		state = types.ChatPresenceComposing
+		if q.Audio {
+			media = types.ChatPresenceMediaAudio
+		}
+	}
+	ctx, cancel := context.WithTimeout(e.ctx, 5*time.Second)
+	defer cancel()
+	if err = e.client().SendChatPresence(ctx, e.address(jid), state, media); err != nil {
+		e.fail(w, http.StatusBadGateway, "typing not sent", err)
+		return
+	}
+	reply(w, map[string]bool{"ok": true})
+}
+
 func (e *engine) postWatch(w http.ResponseWriter, r *http.Request) {
 	var q struct{ JID string }
 	if !body(w, r, &q) {
 		return
 	}
 	jid, err := types.ParseJID(strings.TrimSpace(q.JID))
-	if err != nil || jid.Server != types.DefaultUserServer && jid.Server != types.HiddenUserServer {
+	if err != nil || jid.Server != types.DefaultUserServer && jid.Server != types.HiddenUserServer && jid.Server != types.GroupServer {
 		http.Error(w, "no such person", http.StatusBadRequest)
 		return
 	}

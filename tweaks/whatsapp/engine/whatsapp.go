@@ -62,6 +62,7 @@ func (e *engine) newClient() error {
 		return fmt.Errorf("load session: %w", err)
 	}
 	wa := whatsmeow.NewClient(device, waLog.Zerolog(e.log).Sub("wa"))
+	wa.SetMediaHTTPClient(mediaClient(mediaStall))
 	wa.InitialAutoReconnect = true
 	wa.AutomaticMessageRerequestFromPhone = true
 	// The call library must see the connection before it opens: its handlers take part in the first exchange.
@@ -228,6 +229,8 @@ func (e *engine) event(raw any) {
 		e.receipt(ev)
 	case *waevents.Presence:
 		e.seen(ev)
+	case *waevents.ChatPresence:
+		e.typing(ev)
 	case *waevents.Connected:
 		go e.connected()
 	case *waevents.LoggedOut:

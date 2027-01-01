@@ -1102,6 +1102,7 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             throw new IOException("linked device not running");
         }
         boolean audio = "audio".equals(up[1]);
+        long started = System.currentTimeMillis();
         byte[] data = findSentFile("/WhatsApp/Media/" + (audio ? "WhatsApp Voice Notes" : "video".equals(up[1])
                 ? "WhatsApp Video" : "WhatsApp Images"), audio, parseLong(up[2]), up[0]);
         if (data == null && !audio) {
@@ -1110,6 +1111,7 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
         if (data == null) {
             throw new IOException("sent file not found on the SD card");
         }
+        long found = System.currentTimeMillis();
         String chat = java.net.URLEncoder.encode(toEngineJid(jid), "UTF-8") + "&local="
                 + java.net.URLEncoder.encode(id, "UTF-8");
         if (audio) {
@@ -1123,7 +1125,8 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             throw new IOException("unsupported media type " + up[1]);
         }
         uploads.remove(token);
-        context().log().info("whatsapp: sent " + up[1] + " (" + data.length + " bytes)");
+        context().log().info("whatsapp: sent " + up[1] + " (" + data.length + " bytes, found in "
+                + (found - started) + " ms, sent in " + (System.currentTimeMillis() - found) + " ms)");
     }
 
 
@@ -1209,6 +1212,11 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
     @Override
     public void watch(String jid) {
         post("/watch", "{\"jid\":" + Json.quote(toEngineJid(jid)) + "}");
+    }
+
+    @Override
+    public void typing(String jid, boolean active, boolean audio) {
+        post("/typing", "{\"jid\":" + Json.quote(toEngineJid(jid)) + ",\"active\":" + active + ",\"audio\":" + audio + "}");
     }
 
     @Override
@@ -1320,6 +1328,16 @@ public final class WhatsappTweak extends AbstractTweak implements EngineHelper.L
             String jid = oldJid(Json.string(p, "jid"));
             if (jid != null) {
                 s.deliverPresence(jid, Json.bool(p, "online"), Json.number(p, "last"));
+            }
+        }
+        Object typing = ((java.util.Map<?, ?>) news).get("typing");
+        for (Object t : typing instanceof List ? (List<?>) typing : new ArrayList<Object>()) {
+            String chat = Json.string(t, "chat");
+            boolean group = chat != null && group(chat);
+            String jid = group ? GroupIds.toOld(chat) : oldJid(chat);
+            String who = group ? oldJid(Json.string(t, "who")) : null;
+            if (jid != null && (!group || who != null)) {
+                s.deliverTyping(jid, who, Json.bool(t, "active"), Json.bool(t, "audio"));
             }
         }
         if (((List<?>) receipts).isEmpty()) {

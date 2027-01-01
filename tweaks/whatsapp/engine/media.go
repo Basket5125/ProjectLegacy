@@ -10,6 +10,7 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -143,21 +144,78 @@ func fetch(ctx context.Context, url string) ([]byte, error) {
 }
 
 // outgoing builds the message for a file of the given kind.
+// mediaStall is how long a file transfer may stand still before it counts as dead.
+const mediaStall = 20 * time.Second
+
+// mediaClient opens a new connection for every file. A phone's Wi-Fi sleeps, and a file sent over a connection that
+// died meanwhile hangs for minutes: nobody answers and nothing fails.
+func mediaClient(stall time.Duration) *http.Client {
+	d := &net.Dialer{Timeout: 10 * time.Second}
+	return &http.Client{Transport: &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		DisableKeepAlives:   true,
+		TLSHandshakeTimeout: 10 * time.Second,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			c, err := d.DialContext(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			return stallConn{c, stall}, nil
+		},
+	}}
+}
+
+// stallConn fails when nothing moves for a while, however long the whole transfer takes.
+type stallConn struct {
+	net.Conn
+	stall time.Duration
+}
+
+func (c stallConn) Read(b []byte) (int, error) {
+	_ = c.SetReadDeadline(time.Now().Add(c.stall))
+	return c.Conn.Read(b)
+}
+
+func (c stallConn) Write(b []byte) (int, error) {
+	_ = c.SetDeadline(time.Now().Add(c.stall)) // The answer is awaited from the start of an upload.
+	return c.Conn.Write(b)
+}
+
+// tries runs f again after a failure, as long as there is time.
+func tries(ctx context.Context, n int, f func() error) error {
+	for i := 1; ; i++ {
+		err := f()
+		if err == nil || i == n || ctx.Err() != nil {
+			return err
+		}
+	}
+}
+
 func (e *engine) outgoing(ctx context.Context, kind string, data []byte, caption string, seconds uint32) (*waE2E.Message, error) {
-	upload := func(t whatsmeow.MediaType) (whatsmeow.UploadResponse, error) { return e.client().Upload(ctx, data, t) }
+	upload := func(t whatsmeow.MediaType) (u whatsmeow.UploadResponse, err error) {
+		err = tries(ctx, 3, func() (err error) {
+			if u, err = e.client().Upload(ctx, data, t); err != nil {
+				e.log.Info().Err(err).Msg("upload failed")
+			}
+			return err
+		})
+		return u, err
+	}
 	switch kind {
 	case "photo":
 		size, _, err := image.DecodeConfig(bytes.NewReader(data))
 		if err != nil {
 			return nil, errors.New("not a picture")
 		}
+		small := make(chan []byte, 1)
+		go func() { small <- thumbnail(data, 100) }()
 		u, err := upload(whatsmeow.MediaImage)
 		if err != nil {
 			return nil, err
 		}
 		return &waE2E.Message{ImageMessage: &waE2E.ImageMessage{URL: &u.URL, DirectPath: &u.DirectPath, MediaKey: u.MediaKey,
 			FileEncSHA256: u.FileEncSHA256, FileSHA256: u.FileSHA256, FileLength: &u.FileLength, Mimetype: proto.String(http.DetectContentType(data)),
-			Width: proto.Uint32(uint32(size.Width)), Height: proto.Uint32(uint32(size.Height)), JPEGThumbnail: thumbnail(data, 100),
+			Width: proto.Uint32(uint32(size.Width)), Height: proto.Uint32(uint32(size.Height)), JPEGThumbnail: <-small,
 			Caption: optional(caption)}}, nil
 	case "video":
 		u, err := upload(whatsmeow.MediaVideo)

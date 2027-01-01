@@ -31,6 +31,7 @@ func (e *engine) handler(token string) http.Handler {
 	mux.HandleFunc("GET /updates", e.getUpdates)
 	mux.HandleFunc("POST /read", e.postRead)
 	mux.HandleFunc("POST /watch", e.linked(e.postWatch))
+	mux.HandleFunc("POST /typing", e.linked(e.postTyping))
 	mux.HandleFunc("POST /send", e.linked(e.postSend))
 	mux.HandleFunc("POST /send-media", e.linked(e.postMedia))
 	mux.HandleFunc("GET /photo", e.serveFile([]string{"photo", "sticker"}, false))
@@ -427,16 +428,20 @@ func (e *engine) postMedia(w http.ResponseWriter, r *http.Request) {
 	seconds, _ := strconv.ParseUint(q.Get("seconds"), 10, 32)
 	ctx, cancel := context.WithTimeout(e.ctx, 115*time.Second)
 	defer cancel()
+	start := time.Now()
 	m, err := e.outgoing(ctx, q.Get("kind"), data, q.Get("caption"), uint32(seconds))
 	if err != nil {
 		e.fail(w, http.StatusBadGateway, "file not prepared", err)
 		return
 	}
+	uploaded := time.Now()
 	s, err := e.send(ctx, q.Get("chat"), q.Get("local"), m)
 	if err != nil {
 		e.fail(w, http.StatusBadGateway, "file not sent", err)
 		return
 	}
+	e.log.Info().Str("kind", q.Get("kind")).Int("bytes", len(data)).Dur("upload_ms", uploaded.Sub(start)).
+		Dur("send_ms", time.Since(uploaded)).Msg("file sent")
 	reply(w, s)
 }
 

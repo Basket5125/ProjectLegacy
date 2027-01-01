@@ -507,6 +507,39 @@ final class HistoryImport {
         return dropped;
     }
 
+    /**
+     * Until 0.4.1 the app was never told how many people get a group message, and showed it as read after the first
+     * receipt. Fills the number in from the group's members and sets the ticks by the receipts the app has.
+     */
+    private static void settleGroupTicks(SQLiteDatabase db) {
+        if (!hasColumn(db, "messages", "recipient_count") || !hasColumn(db, "receipts", "read_device_timestamp")) {
+            return; // 2.11 shows no such ticks.
+        }
+        String mine = "key_from_me=1 AND key_remote_jid LIKE '%@g.us' AND ";
+        String others = "((SELECT COUNT(*) FROM group_participants g WHERE g.gjid=messages.key_remote_jid)-1)";
+        String readers = "(SELECT COUNT(*) FROM receipts r WHERE r.key_remote_jid=messages.key_remote_jid "
+                + "AND r.key_id=messages.key_id AND r.read_device_timestamp>0)";
+        db.execSQL("UPDATE messages SET recipient_count=" + others + " WHERE " + mine
+                + "status IN (4,5,8,13) AND COALESCE(recipient_count,0)<=0 AND " + others + ">0");
+        db.execSQL("UPDATE messages SET status=5 WHERE " + mine + "status IN (8,13) AND " + readers + "<recipient_count");
+        db.execSQL("UPDATE messages SET status=13 WHERE " + mine + "status IN (4,5) AND recipient_count>0 AND "
+                + readers + ">=recipient_count");
+    }
+
+    private static boolean hasColumn(SQLiteDatabase db, String table, String column) {
+        Cursor c = db.rawQuery("PRAGMA table_info(" + table + ")", null);
+        try {
+            while (c.moveToNext()) {
+                if (column.equals(c.getString(1))) {
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            c.close();
+        }
+    }
+
     /** See {@link OldAppSetup#staleWeeks}; returns the weeks moved. */
     static long shiftStale(SQLiteDatabase db, long offsetSeconds) {
         long appNow = (System.currentTimeMillis() / 1000 - offsetSeconds) * 1000L;
@@ -654,6 +687,7 @@ final class HistoryImport {
                 // shift and sit in the app's future: a chat then ends on them, new messages sort above them and
                 // the chat stays at the top of the list. Move them back by the whole weeks the shift changed.
                 shiftStale(db, offsetSeconds);
+                settleGroupTicks(db);
                 // The app's own "subject" notice rows without an author crash ConversationRowDivider.
                 db.delete("messages", "key_remote_jid LIKE '%@g.us' AND key_from_me=1 AND status=6 "
                         + "AND remote_resource IS NULL", null);
