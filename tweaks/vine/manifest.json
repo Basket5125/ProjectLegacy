@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "id": "net.ple.vine",
   "name": "Vine Revival",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": {
     "name": "PLE"
   },
-  "description": "Brings the old Vine app (2.0.2, 2014) back with the real Vines. Vine closed in 2017; the videos that were saved from it come from diVine (divine.video), with their authors, descriptions and likes. Home, Explore, channels, tags, profiles, search and comments work. Any e-mail address and password sign you in. Likes, revines and the people you follow are kept on the phone. Root only.",
+  "description": "Brings the old Vine app (2.0.2, 2014) back with the real Vines. Vine closed in 2017; the videos that were saved from it come from diVine (divine.video), with their authors, descriptions and likes. Home, Explore, channels, tags, profiles, search and comments work. YouTube Shorts can be the source too (see the settings). Any e-mail address and password sign you in. Likes, revines and the people you follow are kept on the phone. Root only.",
   "sdkVersion": 1,
   "android": {
     "minSdk": 14,
@@ -56,5 +56,18 @@
       "withoutNote": "Without root, Vine does not accept PLE as its server."
     }
   ],
-  "settings": []
+  "settings": [
+    {
+      "key": "source",
+      "type": "enum",
+      "label": "Videos from",
+      "values": [
+        "vine",
+        "shorts",
+        "both"
+      ],
+      "default": "vine",
+      "description": "vine = the saved Vines. shorts = YouTube Shorts of up to 90 seconds. both = one of each in turn. Pull the list down in Vine after changing it."
+    }
+  ]
 }

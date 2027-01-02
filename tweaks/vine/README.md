@@ -18,6 +18,23 @@ Revives the unmodified Vine 2.0.2 (2014, `co.vine.android`, version code 1400175
 The API is public and its guide (`https://api.divine.video/llms.txt`) invites other apps to use it. Answers are kept for
 five minutes, and only what the app asks for is fetched.
 
+## YouTube Shorts
+
+The setting `source` is `vine` (default), `shorts` or `both`. It decides what Home, Popular now, On the rise, Most loops,
+channels, tags and search show; `both` takes one of each in turn.
+
+- `Shorts` asks YouTube's own API: `reel/reel_watch_sequence` and `reel/reel_item_watch` for the lists, `search`, `browse`
+  for a channel, `next` for comments and `player` (VISIONOS client) for the files. Nobody is signed in. After "not a bot",
+  403 or 429 it asks nothing for ten minutes.
+- Shorts longer than 90 seconds are left out. The last 40 files are kept.
+- YouTube gives picture and sound as two fragmented MP4 files, which old Android does not play. `Remux` joins them into
+  one plain MP4 without encoding anything again.
+- The whole picture is shown, with black at the sides. Vine keeps the proportions of a video but stretches its picture, so
+  `Frame` puts that on a black square. Do not cut the video by changing the frame size in its H.264 header: the decoder of
+  the Galaxy S4 then stops with an error.
+- Vine sorts its lists by the number of the post. In lists with Shorts, `Order` gives every video a number that says where
+  it is in the list.
+
 ## Details the app insists on
 
 - **Numbers.** Vine's ids are 64-bit numbers, diVine's are 256-bit. `Ids` gives an old post its real Vine number (the

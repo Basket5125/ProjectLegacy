@@ -45,13 +45,21 @@ final class Shape {
         String name = name(v.optString("author_name"));
         String avatar = picture(v.optString("author_avatar"));
         String url = file(v.optString("video_url"), "video/", ".mp4");
+        String link = "https://vine.co/v/" + code;
+        String picture = file(v.optString("thumbnail"), "image/", ".jpg");
+        String tube = Ids.youTube(id);
+        if (tube != null) {
+            picture = FILES + "frame/" + tube + ".jpg";
+            url = FILES + "short/" + tube + ".mp4";
+            link = Shorts.LINK + tube;
+        }
         return new JSONObject().put("postId", post).put("postIdStr", String.valueOf(post))
                 .put("userId", ids.of(v.optString("pubkey"))).put("username", name).put("avatarUrl", avatar)
                 .put("description", text).put("entities", tags(text)).put("tags", new JSONArray())
                 .put("created", date(v.optLong("published_at", v.optLong("created_at"))))
                 .put("videoUrl", url).put("videoLowURL", url)
-                .put("thumbnailUrl", file(v.optString("thumbnail"), "image/", ".jpg"))
-                .put("shareUrl", "https://vine.co/v/" + code).put("permalinkUrl", "https://vine.co/v/" + code)
+                .put("thumbnailUrl", picture)
+                .put("shareUrl", link).put("permalinkUrl", link)
                 .put("liked", liked ? 1 : 0).put("myRepostId", revined ? post : 0)
                 .put("verified", 0).put("private", 0).put("promoted", 0).put("postVerified", 0)
                 .put("explicitContent", 0).put("location", "")

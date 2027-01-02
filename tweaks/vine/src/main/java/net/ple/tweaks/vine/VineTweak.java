@@ -42,8 +42,10 @@ public final class VineTweak extends AbstractTweak {
 
     private TweakContext ctx;
     private Ids ids;
+    private Order order;
     private Me me;
     private Divine divine;
+    private Shorts shorts;
     private Shape shape;
     private Certificates certificates;
 
@@ -51,8 +53,12 @@ public final class VineTweak extends AbstractTweak {
     public void onLoad(final TweakContext ctx) {
         this.ctx = ctx;
         ids = new Ids(new File(ctx.dataDir(), "ids.txt"));
+        order = new Order(new File(ctx.dataDir(), "order.txt"));
         me = new Me(ctx.storage());
         divine = new Divine(ctx.upstream());
+        String region = java.util.Locale.getDefault().getCountry();
+        shorts = new Shorts(ctx.upstream(), ctx.log(), new File(ctx.dataDir(), "shorts"),
+                region.length() == 2 ? region : "US");
         shape = new Shape(ids, me);
         certificates = new Certificates(ctx.dataDir(), ctx.log());
         Handler api = new Handler() {
@@ -95,6 +101,7 @@ public final class VineTweak extends AbstractTweak {
 
     @Override
     public void onDisable() {
+        shorts.stop();
         check(false);
     }
 
@@ -199,29 +206,30 @@ public final class VineTweak extends AbstractTweak {
         String kind = p.size() > 1 ? p.get(1) : "";
         String what = p.size() > 2 ? p.get(2) : "";
         List<JSONObject> v;
-        if ("graph".equals(kind)) {
-            List<String> follows = me.follows();
-            v = follows.isEmpty() ? divine.best(from, size) : divine.by(follows, from, size);
-        } else if ("popular".equals(kind)) {
-            v = divine.popular(from, size);
-        } else if ("users".equals(kind) && "trending".equals(what)) {
-            v = divine.rising(from, size);
+        boolean mine = "users".equals(kind) && !"trending".equals(what) && isMe(what);
+        if (mine) {
+            v = part(me.posts(p.size() > 3 ? "likes" : "revines"), from, size);
         } else if ("users".equals(kind) && p.size() > 3) {
-            v = isMe(what) ? part(me.posts("likes"), from, size) : new ArrayList<JSONObject>();
-        } else if ("users".equals(kind)) {
-            v = isMe(what) ? part(me.posts("revines"), from, size) : divine.by(person(what), from, size);
-        } else if ("tags".equals(kind)) {
-            v = divine.tagged(what, from, size);
-        } else if ("channels".equals(kind) && Explore.category(what) != null) {
-            v = divine.channel(Explore.category(what), p.size() > 3 && "recent".equals(p.get(3)), from, size);
+            v = new ArrayList<JSONObject>();
+        } else if ("users".equals(kind) && !"trending".equals(what)) {
+            String channel = Ids.youTube(person(what));
+            if (channel != null) {
+                v = shorts.by(channel, page);
+                return Shape.page(inOrder("by " + channel, "shorts", page, v), page, size, !v.isEmpty());
+            }
+            v = divine.by(person(what), from, size);
         } else if ("posts".equals(kind)) {
             JSONObject one = "s".equals(what) && p.size() > 3 ? divine.byShortId(p.get(3)) : find(what);
             if (one == null) {
                 throw new Refusal("This video was not saved.");
             }
-            return Shape.page(shape.videos(Arrays.asList(one)), 1, 1, false);
+            List<JSONObject> shown = shape.videos(Arrays.asList(one));
+            if (what.matches("[0-9]{1,19}")) {
+                shown.get(0).put("postId", Long.parseLong(what)).put("postIdStr", what);
+            }
+            return Shape.page(shown, 1, 1, false);
         } else {
-            v = divine.best(from, size);
+            return mixed(kind, what, p.size() > 3 && "recent".equals(p.get(3)), page, size);
         }
         // A list without the videos that were taken out is shorter than asked for, and still goes on.
         boolean more = v.size() >= size / 2 + 1 && v.size() > 1;
@@ -232,6 +240,94 @@ public final class VineTweak extends AbstractTweak {
             answer.put("count", Math.max(answer.getLong("count"), stats == null ? 0 : stats.optLong("video_count")));
         }
         return answer;
+    }
+
+    /** The lists that can come from Vine's archive, from YouTube Shorts or from both, as set by the user. */
+    private Object mixed(String kind, String what, boolean recent, int page, int size) throws JSONException, IOException {
+        String source = ctx.settings().getString("source");
+        boolean vines = !"shorts".equals(source);
+        boolean tube = "shorts".equals(source) || "both".equals(source);
+        int some = vines && tube ? Math.min(size, Shorts.PAGE) : size;
+        List<List<JSONObject>> lists = new ArrayList<List<JSONObject>>();
+        IOException problem = null;
+        boolean more = false;
+        if (vines) {
+            try {
+                List<JSONObject> v = vines(kind, what, recent, (page - 1) * some, some);
+                // A list without the videos that were taken out is shorter than asked for, and still goes on.
+                more = v.size() >= some / 2 + 1 && v.size() > 1;
+                lists.add(v);
+            } catch (IOException e) {
+                problem = e;
+            }
+        }
+        if (tube) {
+            try {
+                List<JSONObject> v = shorts(kind, what, page);
+                more |= !v.isEmpty();
+                lists.add(v);
+            } catch (IOException e) {
+                ctx.log().info("Shorts: " + e.getMessage());
+                problem = e;
+            }
+        }
+        if (lists.isEmpty() && problem != null) {
+            throw problem;
+        }
+        List<JSONObject> v = Shorts.inTurn(lists);
+        String list = kind + " " + what + (recent ? " recent" : "");
+        return Shape.page(tube || order.has(list) ? inOrder(list, source, page, v) : shape.videos(v), page, size, more);
+    }
+
+    private List<JSONObject> inOrder(String list, String source, int page, List<JSONObject> v) throws JSONException {
+        List<JSONObject> out = shape.videos(v);
+        order.number(list, source, page, out, Order.ids(v), System.currentTimeMillis() / 1000 - 1767225600L);
+        return out;
+    }
+
+    private List<JSONObject> vines(String kind, String what, boolean recent, int from, int size) throws IOException {
+        if ("graph".equals(kind)) {
+            List<String> follows = follows(false);
+            return follows.isEmpty() ? divine.best(from, size) : divine.by(follows, from, size);
+        }
+        if ("popular".equals(kind)) {
+            return divine.popular(from, size);
+        }
+        if ("users".equals(kind)) {
+            return divine.rising(from, size);
+        }
+        if ("tags".equals(kind)) {
+            return divine.tagged(what, from, size);
+        }
+        if ("channels".equals(kind) && Explore.category(what) != null) {
+            return divine.channel(Explore.category(what), recent, from, size);
+        }
+        return divine.best(from, size);
+    }
+
+    private List<JSONObject> shorts(String kind, String what, int page) throws IOException {
+        if ("graph".equals(kind) && !follows(true).isEmpty()) {
+            return shorts.by(follows(true), page);
+        }
+        if ("tags".equals(kind)) {
+            return shorts.search("#" + what, page);
+        }
+        if ("channels".equals(kind) && Explore.category(what) != null) {
+            return shorts.search("#" + Explore.category(what), page);
+        }
+        return shorts.feed(kind, page);
+    }
+
+    /** Whom the user follows, on YouTube (as names of channels) or on Vine. */
+    private List<String> follows(boolean tube) {
+        List<String> out = new ArrayList<String>();
+        for (String p : me.follows()) {
+            String channel = Ids.youTube(p);
+            if ((channel != null) == tube) {
+                out.add(tube ? channel : p);
+            }
+        }
+        return out;
     }
 
     private static List<JSONObject> part(List<JSONObject> all, int from, int size) {
@@ -263,7 +359,10 @@ public final class VineTweak extends AbstractTweak {
         } catch (NumberFormatException e) {
             return null;
         }
-        String hex = ids.hex(n);
+        String hex = order.hex(n) != null ? order.hex(n) : ids.hex(n);
+        if (Ids.youTube(hex) != null) {
+            return shorts.byId(Ids.youTube(hex));
+        }
         return hex != null ? divine.byId(hex) : divine.byShortId(Ids.encode(n));
     }
 
@@ -284,13 +383,20 @@ public final class VineTweak extends AbstractTweak {
         if ("likes".equals(action) && !get || "repost".equals(action)) {
             boolean on = "POST".equals(method);
             me.keep("likes".equals(action) ? "likes" : "revines", id, on ? v : null);
-            long post = shape.post(v);
+            long post = p.get(1).matches("[0-9]{1,19}") ? Long.parseLong(p.get(1)) : shape.post(v);
             return new JSONObject().put("likeId", post).put("repostId", post).put("postId", post);
         }
         int page = number(q, "page", 1, 1000);
         int size = number(q, "size", 20, 50);
         int from = (page - 1) * size;
         List<JSONObject> out = new ArrayList<JSONObject>();
+        String tube = Ids.youTube(id);
+        if ("comments".equals(action) && tube != null) {
+            for (JSONObject c : shorts.comments(tube, page)) {
+                out.add(shape.comment(c, c.optJSONObject("person")));
+            }
+            return Shape.page(out, page, size, shorts.moreComments(tube, page));
+        }
         if ("comments".equals(action)) {
             List<JSONObject> comments = divine.comments(id, from, size);
             Set<String> who = new LinkedHashSet<String>();
@@ -308,7 +414,7 @@ public final class VineTweak extends AbstractTweak {
                 out.add(shape.self().put("likeId", 1).put("created", Shape.date(System.currentTimeMillis() / 1000))
                         .put("user", shape.self()));
             }
-            List<String> who = divine.likers(id, from, size);
+            List<String> who = tube != null ? new ArrayList<String>() : divine.likers(id, from, size);
             Map<String, JSONObject> people = divine.people(who);
             for (String w : who) {
                 JSONObject u = shape.person(w, people.get(w));
@@ -384,7 +490,8 @@ public final class VineTweak extends AbstractTweak {
             return shape.self();
         }
         String hex = person(who);
-        return shape.person(hex, divine.person(hex));
+        String channel = Ids.youTube(hex);
+        return shape.person(hex, channel != null ? shorts.person(channel) : divine.person(hex));
     }
 
     private Object follow(Request q, String method, String who, String what, List<String> p)
@@ -397,13 +504,16 @@ public final class VineTweak extends AbstractTweak {
                 List<String> mine = "following".equals(what) ? me.follows() : new ArrayList<String>();
                 int from = Math.min(mine.size(), (page - 1) * size);
                 all = mine.subList(from, Math.min(mine.size(), from + size));
+            } else if (Ids.youTube(person(who)) != null) {
+                all = new ArrayList<String>(); // YouTube does not tell.
             } else {
                 all = divine.followers(person(who), "following".equals(what), (page - 1) * size, size);
             }
             Map<String, JSONObject> people = divine.people(all);
             List<JSONObject> out = new ArrayList<JSONObject>();
             for (String h : all) {
-                out.add(shape.person(h, people.get(h)));
+                String channel = Ids.youTube(h);
+                out.add(shape.person(h, channel != null ? shorts.person(channel) : people.get(h)));
             }
             return Shape.page(out, page, size, all.size() >= size);
         }
@@ -431,8 +541,13 @@ public final class VineTweak extends AbstractTweak {
                 out.add(new JSONObject().put("tag", tag).put("tagId", Math.abs((long) tag.hashCode()) + 1));
             }
         } else {
-            List<JSONObject> people = divine.searchPeople(words, from, size);
+            String source = ctx.settings().getString("source");
+            List<JSONObject> people = "shorts".equals(source) ? new ArrayList<JSONObject>()
+                    : divine.searchPeople(words, from, size);
             found = people.size();
+            if (page == 1 && ("shorts".equals(source) || "both".equals(source))) {
+                people = Shorts.inTurn(Arrays.asList(people, shorts.searchPeople(words)));
+            }
             for (JSONObject u : people) {
                 if (u.optLong("video_count") > 0) {
                     out.add(shape.person(u.optString("pubkey"), u));
@@ -448,6 +563,12 @@ public final class VineTweak extends AbstractTweak {
         String name = q.pathParam("name");
         int dot = name.lastIndexOf('.');
         name = dot < 0 ? name : name.substring(0, dot);
+        if ("short".equals(kind)) {
+            return name.matches("[\\w-]{11}") ? kept(shorts.file(name), q.header("Range")) : Response.status(404);
+        }
+        if ("frame".equals(kind)) {
+            return name.matches("[\\w-]{11}") ? frame(name) : Response.status(404);
+        }
         String url = "picture".equals(kind) ? Shape.pictureUrl(name)
                 : Ids.isHex(name) ? MEDIA + name + ("image".equals(kind) ? ".jpg" : "") : null;
         if (url == null) {
@@ -468,5 +589,44 @@ public final class VineTweak extends AbstractTweak {
             out.header("Content-Range", r.header("Content-Range"));
         }
         return out.header("Accept-Ranges", "bytes").header("Cache-Control", "public, max-age=604800");
+    }
+
+    private Response frame(String id) throws IOException {
+        for (String name : new String[] {"frame0", "hqdefault"}) {
+            UpstreamResponse r = ctx.upstream().execute(UpstreamRequest.get("https://i.ytimg.com/vi/" + id + "/" + name + ".jpg"));
+            try {
+                if (r.statusCode() == 200) {
+                    return Response.bytes(200, "image/jpeg", Frame.square(r.body()))
+                            .header("Cache-Control", "public, max-age=604800");
+                }
+            } finally {
+                r.close();
+            }
+        }
+        return Response.status(404);
+    }
+
+    private static Response kept(File f, String range) throws IOException {
+        long all = f.length();
+        long from = 0;
+        long to = all - 1;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("bytes=(\\d{1,12})-(\\d{0,12})")
+                .matcher(range == null ? "" : range);
+        boolean part = m.matches();
+        if (part) {
+            from = Long.parseLong(m.group(1));
+            to = m.group(2).length() == 0 ? to : Math.min(to, Long.parseLong(m.group(2)));
+            if (from > to) {
+                return Response.status(416).header("Content-Range", "bytes */" + all);
+            }
+        }
+        java.io.FileInputStream in = new java.io.FileInputStream(f);
+        in.getChannel().position(from);
+        // Response ends the stream after this many bytes.
+        Response r = Response.stream(part ? 206 : 200, "video/mp4", in, to - from + 1);
+        if (part) {
+            r.header("Content-Range", "bytes " + from + "-" + to + "/" + all);
+        }
+        return r.header("Accept-Ranges", "bytes").header("Cache-Control", "public, max-age=604800");
     }
 }

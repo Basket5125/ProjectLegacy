@@ -85,6 +85,44 @@ final class Ids {
         return true;
     }
 
+    /**
+     * The id under which something of YouTube goes here: 15 digits made from its name, which become its number, an "f",
+     * and the name itself. {@code name} has up to 24 letters.
+     */
+    static String fromYouTube(String name) {
+        try {
+            byte[] b = name.getBytes("US-ASCII");
+            StringBuilder s = new StringBuilder(64);
+            for (byte x : java.security.MessageDigest.getInstance("SHA-1").digest(b)) {
+                s.append(Character.forDigit(x >> 4 & 15, 16)).append(Character.forDigit(x & 15, 16));
+            }
+            s.setLength(15);
+            s.append('f');
+            for (int i = 0; i < 24; i++) {
+                int x = i < b.length ? b[i] : 0;
+                s.append(Character.forDigit(x >> 4 & 15, 16)).append(Character.forDigit(x & 15, 16));
+            }
+            return s.toString();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The name inside an id of {@link #fromYouTube}, or null for an id of diVine. */
+    static String youTube(String hex) {
+        if (!isHex(hex)) {
+            return null;
+        }
+        StringBuilder s = new StringBuilder(24);
+        for (int i = 16; i < 64 && !hex.startsWith("00", i); i += 2) {
+            s.append((char) Integer.parseInt(hex.substring(i, i + 2), 16));
+        }
+        String name = s.toString();
+        return name.matches("[A-Za-z0-9_.-]{11,24}") && fromYouTube(name).equals(hex) ? name : null;
+    }
+
     /** The number for a diVine id. */
     synchronized long of(String hex) {
         if (!isHex(hex)) {
