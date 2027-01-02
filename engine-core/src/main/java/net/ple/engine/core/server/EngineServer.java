@@ -2,9 +2,11 @@ package net.ple.engine.core.server;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.SequenceInputStream;
+import java.net.BindException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -132,6 +134,8 @@ public final class EngineServer {
         }
     }
 
+    private static final long BIND_WAIT_MS = 3000;
+
     private final Builder cfg;
     private final TlsContexts contexts;
     private final List<ServerSocket> listeners = new ArrayList<ServerSocket>();
@@ -182,10 +186,35 @@ public final class EngineServer {
         }
     }
 
+    /**
+     * A server that was stopped just before may hold its port a moment longer, until its thread leaves accept(). Without
+     * waiting, updating a tweak could leave PLE with no server at all.
+     */
+    static ServerSocket bind(InetSocketAddress address) throws IOException {
+        long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(BIND_WAIT_MS);
+        while (true) {
+            ServerSocket ss = new ServerSocket();
+            try {
+                ss.setReuseAddress(true);
+                ss.bind(address, 50);
+                return ss;
+            } catch (BindException e) {
+                closeQuietly(ss);
+                if (System.nanoTime() - end > 0) {
+                    throw e;
+                }
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new InterruptedIOException("interrupted while waiting for " + address);
+            }
+        }
+    }
+
     private void listen(InetSocketAddress address, final boolean tls) throws IOException {
-        final ServerSocket ss = new ServerSocket();
-        ss.setReuseAddress(true);
-        ss.bind(address, 50);
+        final ServerSocket ss = bind(address);
         requireLoopback((InetSocketAddress) ss.getLocalSocketAddress());
         listeners.add(ss);
         Thread acceptor = new Thread(new Runnable() {

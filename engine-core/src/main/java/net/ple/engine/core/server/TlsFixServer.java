@@ -92,9 +92,7 @@ public final class TlsFixServer {
         if (running) {
             return;
         }
-        final ServerSocket ss = new ServerSocket();
-        ss.setReuseAddress(true);
-        ss.bind(address, 50);
+        final ServerSocket ss = EngineServer.bind(address);
         listener = ss;
         running = true;
         Thread t = new Thread(new Runnable() {

@@ -386,4 +386,25 @@ class EngineServerTest {
         });
         assertNull(null);
     }
+
+    @Test
+    void waitsForAPortThatIsStillBeingFreed() throws Exception {
+        java.net.ServerSocket old = new java.net.ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
+        Thread t = new Thread(() -> {
+            try {
+                Thread.sleep(300);
+                old.close();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        t.start();
+        RequestDispatcher nothing = new RequestDispatcher(new RouteTable(), new HandlerInvoker(1, 500, log, log), null, log);
+        EngineServer next = new EngineServer.Builder().dispatcher(nothing).log(log)
+                .httpEndpoint(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), old.getLocalPort())).build();
+        next.start();
+        assertTrue(next.isRunning());
+        next.stop();
+        t.join();
+    }
 }
