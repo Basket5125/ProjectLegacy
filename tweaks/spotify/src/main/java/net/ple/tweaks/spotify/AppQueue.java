@@ -32,15 +32,16 @@ final class AppQueue {
             + "01000c015450222e6e20d85210000e00"),
         /*
          * 3.2.0.1197 (6562192):
-         * next = new StringBuilder(URL_3).append(item.getUri()).toString();
-         * page = new PlayerContextPage(null, next, new PlayerTrack[] {item.toPlayerTrack()}, null);
+         * page = new PlayerContextPage(new StringBuilder(URL_3).append(item.getUri()).toString(), null, null, null);
          * player.playWithViewUri(new PlayerContext(view, metadata, null, new PlayerContextPage[] {page}, null),
          *         new PlayOptions(new PlayerContextIndex(0, 0), null, false, null, null), view);
+         * The page holds the song itself too. With the song in a page of its own and repeat on, the player would put
+         * the song behind itself before it has the next page.
          */
         new AppQueue("Lcsz;", 136, URL_3, 0x74ee, ""
             + "220824261a09ee747020d0d1980072106390"
             + "0c000c096e20d9d198006e10ecd108000c08721065900c000c061205"
-            + "12122327af2a4d060705220982117055b96559782324aa2a4d09040522007f1107d107e21203"
+            + "12122327af2a4d060705220982117055b96589552324aa2a4d09040522007f1107d107e21203"
             + "7606a06500000706220181117030b1653103120222007511072407257606"
             + "5f65000054a16b487240886561d00e00"),
     };

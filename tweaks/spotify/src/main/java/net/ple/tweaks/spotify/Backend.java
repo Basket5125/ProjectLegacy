@@ -143,7 +143,8 @@ final class Backend {
 
     /**
      * What YouTube Music plays after a song. The player takes only a plain list of uris here ({@code tracks} with
-     * more in them from Spotify 3 on), and never asks for a second page. It starts the song only after this answer, so without a mix the answer is an empty list.
+     * more in them, and the song itself in front, from Spotify 3 on), and never asks for a second page. It starts the
+     * song only after this answer, so without a mix the answer is a list without more songs.
      */
     private Mercury.Reply next(String song, boolean objects) throws JSONException {
         final String video = Ids.videoId(Ids.unbase62(song));
@@ -169,7 +170,11 @@ final class Backend {
             }
         }
         log.debug("queue after " + song + ": " + tracks.length() + " songs");
-        return json(new JSONObject().put("tracks", objects ? screens.tracks(after, 50) : tracks));
+        if (objects) {
+            after.add(0, first != null ? first : new Song(video, "", ""));
+            return json(new JSONObject().put("tracks", screens.tracks(after, 51)));
+        }
+        return json(new JSONObject().put("tracks", tracks));
     }
 
     // ------------------------------------------------------------------ metadata
