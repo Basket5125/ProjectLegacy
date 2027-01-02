@@ -36,13 +36,26 @@ final class Streams {
     private final YouTube tube;
     private final Map<String, Stream> cache = new LinkedHashMap<String, Stream>();
 
-    Streams(YouTube tube) {
+    private final Pause pause = new Pause();
+    private final Log log;
+
+    Streams(YouTube tube, Log log) {
         this.tube = tube;
+        this.log = log;
     }
 
     void forget(String videoId) {
         synchronized (cache) {
             cache.remove(videoId);
+        }
+    }
+
+    /** YouTube is not asked at the moment, see {@link Pause}. */
+    static final class Paused extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        Paused(long left) {
+            super("YouTube refuses this network; asking again in " + (left / 1000 + 1) + " s");
         }
     }
 
@@ -53,10 +66,16 @@ final class Streams {
                 return s;
             }
         }
+        long left = pause.left(System.currentTimeMillis());
+        if (left > 0) {
+            throw new Paused(left);
+        }
         String why = "no playable stream";
+        boolean refused = false;
         Stream s = null;
         for (int attempt = 0; attempt < 3 && s == null; attempt++) {
             boolean android = attempt == 2;
+            refused = false;
             try {
                 // "Sign in to confirm you're not a bot" goes away with a fresh visitor id.
                 JSONObject a = tube.player(videoId, android ? ANDROID : VISIONOS,
@@ -69,14 +88,20 @@ final class Streams {
                     }
                 } else if (status != null) {
                     why = status.optString("reason", status.optString("status"));
+                    refused = Pause.isRefusal(status.optString("status"), why);
                 }
             } catch (IOException e) {
                 why = e.toString();
             }
         }
+        if (s == null && refused && pause.refused(System.currentTimeMillis())) {
+            log.tell("YouTube is taking a break", "It gives this network no more songs for now. Downloads and new songs "
+                    + "go on by themselves later, often within an hour or two. Another network may work at once.");
+        }
         if (s == null) {
             throw new IOException("YouTube: " + why);
         }
+        pause.answered();
         synchronized (cache) {
             if (cache.size() > 50) {
                 cache.clear();

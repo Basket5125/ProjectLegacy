@@ -5,4 +5,7 @@ interface Log {
     void info(String message);
 
     void debug(String message);
+
+    /** Something the user should know: a notification on the phone. */
+    void tell(String title, String text);
 }

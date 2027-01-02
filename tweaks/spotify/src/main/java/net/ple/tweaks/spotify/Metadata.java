@@ -39,10 +39,16 @@ final class Metadata {
         if (number > 0) {
             t.snum(5, number).snum(6, 1);
         }
-        t.snum(7, s.durationSec * 1000L).snum(8, 50);
+        t.snum(7, lengthMs(s)).snum(8, 50);
         return t.msg(12, new Proto().bytes(1, audioFile(s.videoId, OGG_320)).num(2, OGG_320))
                 .msg(12, new Proto().bytes(1, audioFile(s.videoId, OGG_160)).num(2, OGG_160))
                 .msg(12, new Proto().bytes(1, audioFile(s.videoId, OGG_96)).num(2, OGG_96));
+    }
+
+    /** The length of the file once it is known; a music video is often longer or shorter than what its row says. */
+    private long lengthMs(Song s) {
+        String samples = catalog.store.get("d:" + s.videoId);
+        return samples.length() > 0 ? Long.parseLong(samples) * 1000 / OggLayout.RATE : s.durationSec * 1000L;
     }
 
     /**

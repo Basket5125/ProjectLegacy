@@ -32,6 +32,7 @@ public final class SpotifyTweak extends AbstractTweak {
     private static final String BROWSE_HOST = "api.tunigo.com";
     private static final String BROWSE_IMAGE_HOST = "d3rt1990lpmkn.cloudfront.net";
     private static final String FEATURE = "server-key";
+    private static final String HELP = "https://github.com/Basket5125/ple-official/blob/main/docs/spotify.md";
     private static final String KEY = "server_key";
 
     @Override
@@ -44,6 +45,11 @@ public final class SpotifyTweak extends AbstractTweak {
 
             public void debug(String m) {
                 ctx.log().debug(m);
+            }
+
+            public void tell(String title, String text) {
+                ctx.log().info(title + ": " + text);
+                ctx.notifyUser(title, text, HELP);
             }
         };
         final PrivateKey key = key(ctx);

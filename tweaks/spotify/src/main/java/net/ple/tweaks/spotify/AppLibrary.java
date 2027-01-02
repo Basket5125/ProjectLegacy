@@ -1,11 +1,8 @@
 package net.ple.tweaks.spotify;
 
-import java.io.BufferedInputStream;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.math.BigInteger;
 import net.ple.sdk.RootAccess;
 
@@ -43,23 +40,22 @@ final class AppLibrary {
         }
         File copy = new File(work, "lib.so");
         try {
-            byte[] lib = read(copy);
-            if (find(lib, to) >= 0) {
-                return false;
-            }
-            int at = -1;
-            for (byte[] k : from) {
-                at = at < 0 ? find(lib, k) : at;
-            }
-            if (at < 0) {
-                throw new IOException("this version of Spotify has another key");
-            }
-            System.arraycopy(to, 0, lib, at, to.length);
-            FileOutputStream o = new FileOutputStream(copy);
+            RandomAccessFile lib = new RandomAccessFile(copy, "rw");
             try {
-                o.write(lib);
+                if (find(lib, to) >= 0) {
+                    return false;
+                }
+                long at = -1;
+                for (byte[] k : from) {
+                    at = at < 0 ? find(lib, k) : at;
+                }
+                if (at < 0) {
+                    throw new IOException("this version of Spotify has another key");
+                }
+                lib.seek(at);
+                lib.write(to);
             } finally {
-                o.close();
+                lib.close();
             }
             // Written into the same file, so owner, mode and SELinux label stay.
             r = root.run("(am force-stop " + PACKAGE + "; cat '" + copy.getPath() + "' > /data/data/" + PACKAGE + "/lib/"
@@ -73,25 +69,27 @@ final class AppLibrary {
         }
     }
 
-    static int find(byte[] in, byte[] what) {
-        for (int i = 0; i + what.length <= in.length; i++) {
-            int n = 0;
-            while (n < what.length && in[i + n] == what[n]) {
-                n++;
+    /** In pieces: the library has 12 MB, which is more than some phones have left. */
+    static long find(RandomAccessFile in, byte[] what) throws IOException {
+        byte[] b = new byte[65536 + what.length - 1];
+        int kept = 0;
+        long start = 0;
+        in.seek(0);
+        for (int n = in.read(b); n > 0; n = in.read(b, kept, b.length - kept)) {
+            int end = kept + n;
+            for (int i = 0; i + what.length <= end; i++) {
+                int same = 0;
+                while (same < what.length && b[i + same] == what[same]) {
+                    same++;
+                }
+                if (same == what.length) {
+                    return start + i;
+                }
             }
-            if (n == what.length) {
-                return i;
-            }
+            kept = Math.min(end, what.length - 1);
+            System.arraycopy(b, end - kept, b, 0, kept);
+            start += end - kept;
         }
         return -1;
-    }
-
-    private static byte[] read(File f) throws IOException {
-        InputStream in = new BufferedInputStream(new FileInputStream(f), 65536);
-        try {
-            return Bytes.readFully(in, (int) f.length());
-        } finally {
-            in.close();
-        }
     }
 }

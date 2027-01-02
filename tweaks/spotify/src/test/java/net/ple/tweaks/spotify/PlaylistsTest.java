@@ -11,6 +11,9 @@ import org.junit.jupiter.api.io.TempDir;
 class PlaylistsTest {
     private static final String LIST = "user/x/playlist/0M79JPmfRlZ448qh3NMbcH";
     private static final Log QUIET = new Log() {
+        public void tell(String title, String text) {
+        }
+
         public void info(String m) { }
 
         public void debug(String m) { }

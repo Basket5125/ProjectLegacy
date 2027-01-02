@@ -11,6 +11,10 @@ import java.security.spec.PKCS8EncodedKeySpec;
 /** Runs the access point on a computer for development: DevServer [private key, PKCS#8 DER]. */
 public final class DevServer {
     private static final Log LOG = new Log() {
+        public void tell(String title, String text) {
+            System.out.println(title + ": " + text);
+        }
+
         public void info(String m) {
             System.out.println(System.currentTimeMillis() % 1000000 + " I " + m);
         }

@@ -65,7 +65,12 @@ final class Files {
             }
             conn.send(STREAM_CHUNK_ANSWER, channel);
         } catch (IOException e) {
-            log.info("audio: " + e);
+            // The app asks again every few seconds while the tweak waits for YouTube.
+            if (e instanceof Streams.Paused) {
+                log.debug("audio: " + e.getMessage());
+            } else {
+                log.info("audio: " + e);
+            }
             conn.send(CHANNEL_ERROR, Bytes.concat(channel, Bytes.be16(1)));
         }
     }

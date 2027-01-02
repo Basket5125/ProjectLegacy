@@ -41,7 +41,7 @@ final class Audio {
 
     Audio(Catalog catalog, Web web, Transcoder transcoder, File dir, long maxCache, Log log) {
         this.catalog = catalog;
-        this.streams = new Streams(catalog.tube);
+        this.streams = new Streams(catalog.tube, log);
         this.web = web;
         this.transcoder = transcoder;
         this.dir = dir;

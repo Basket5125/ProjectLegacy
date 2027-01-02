@@ -38,6 +38,19 @@ final class YouTube {
             + "watchNextTabbedResultsRenderer(tabs(tabRenderer(content(musicQueueRenderer(content(playlistPanelRenderer("
             + "playlistId,contents(" + SONG + ",playlistPanelVideoWrapperRenderer(primaryRenderer(" + SONG
             + ")))))))))))))";
+    private static final String CARD = "musicTwoRowItemRenderer(title" + TEXT + ",subtitle" + TEXT + ",navigationEndpoint("
+            + "browseEndpoint(browseId,params,browseEndpointContextSupportedConfigs),watchEndpoint(videoId,"
+            + "watchEndpointMusicSupportedConfigs),watchPlaylistEndpoint(playlistId,params))"
+            + ",thumbnailRenderer(musicThumbnailRenderer(thumbnail(thumbnails(url)))))";
+    private static final String TILE = "musicNavigationButtonRenderer(buttonText(runs(text)),clickCommand(browseEndpoint("
+            + "browseId,params)),solid)";
+    private static final String ENTRIES = "(" + CARD + "," + ROW + "," + TILE + ")";
+    private static final String SHELVES = "musicCarouselShelfRenderer(header(musicCarouselShelfBasicHeaderRenderer(title"
+            + TEXT + ",moreContentButton(buttonRenderer(" + TARGETS + ")))),contents" + ENTRIES + "),gridRenderer(header("
+            + "gridHeaderRenderer(title(runs(text)))),items(" + CARD + "," + TILE + ")),musicShelfRenderer(title(runs(text)),"
+            + "contents(" + ROW + "))";
+    private static final String LIST_FIELDS = "&fields=contents(singleColumnBrowseResultsRenderer(tabs(tabRenderer(content("
+            + "sectionListRenderer(contents(" + SHELVES + ")))))))";
     private final Web web;
     private final String language;
     private final String region;
@@ -60,6 +73,11 @@ final class YouTube {
 
     Page browse(String browseId, String params) throws IOException {
         return Parser.page(post("browse", body("browseId", browseId, "params", params)), false);
+    }
+
+    /** A page with nothing but lists, such as that of a genre. The whole answer has up to 3 MB. */
+    Page lists(String browseId, String params) throws IOException {
+        return Parser.page(post("browse", body("browseId", browseId, "params", params), LIST_FIELDS), false);
     }
 
     /** The next part of a list that {@link Page.Section#continuation} ended. */

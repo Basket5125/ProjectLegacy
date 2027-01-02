@@ -76,6 +76,7 @@ final class Catalog {
             return p;
         }
         p = tube.browse(browseId, "");
+        recordings(p);
         for (Song s : p.songs()) {
             s.album = p.title;
             s.albumId = browseId;
@@ -92,16 +93,58 @@ final class Catalog {
         return keep(browseId, p);
     }
 
+    /**
+     * An album page names the music video of a song if there is one, next to the length of the recording, so
+     * the file and the length the app knows do not match. The album's own playlist has the recordings.
+     */
+    private void recordings(Page album) {
+        boolean video = false;
+        for (Song s : album.songs()) {
+            video |= s.video;
+        }
+        if (!video || album.playlistId.length() == 0) {
+            return;
+        }
+        try {
+            useRecordings(album.songs(), playlist(album.playlistId).songs());
+        } catch (IOException e) {
+            // The videos still play.
+        }
+    }
+
+    static void useRecordings(List<Song> album, List<Song> recordings) {
+        if (album.size() != recordings.size()) {
+            return; // Songs missing in one of them: no telling which belongs to which.
+        }
+        for (int i = 0; i < album.size(); i++) {
+            Song s = album.get(i);
+            Song r = recordings.get(i);
+            if (s.video && !r.video && Math.abs(s.durationSec - r.durationSec) <= 2) {
+                s.videoId = r.videoId;
+                s.video = false;
+            }
+        }
+    }
+
     Page artist(String channelId) throws IOException {
         Page p = cached(channelId);
         return p != null ? p : keep(channelId, tube.browse(channelId, ""));
     }
 
+    private final Object lists = new Object();
+
     /** A page of lists that changes daily: asked for again after a few hours. */
     Page page(String browseId, String params) throws IOException {
         String key = browseId + "?" + params + "@" + System.currentTimeMillis() / (4 * 3600 * 1000L);
         Page p = cached(key);
-        return p != null ? p : keep(key, tube.browse(browseId, params));
+        if (p != null) {
+            return p;
+        }
+        // One at a time: the app asks for the pictures of all genres at once.
+        synchronized (lists) {
+            p = cached(key);
+            return p != null ? p : keep(key, tube.lists(browseId, params));
+        }
     }
 
     /** What YouTube Music would play after a song. */
