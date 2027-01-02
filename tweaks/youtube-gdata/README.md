@@ -21,10 +21,8 @@ older version to `net.ple.tweaks.ytgdata`.
 
 ## Thanks
 
-Huge thanks to [u/PwnedByTelamonXD](https://www.reddit.com/user/PwnedByTelamonXD) on Reddit for working out the
-Shorts support.
-
-The 15.33-17.34 part was added to this tweak by Bloxxer and is based on
+Huge thanks to Bloxxer ([u/PwnedByTelamonXD](https://www.reddit.com/user/PwnedByTelamonXD) on Reddit) for working out
+the Shorts support and adding the whole 15.33-17.34 part to this tweak. It is based on
 [youtubelocalproxy-v15](https://github.com/userunknown358/youtubelocalproxy-v15) (MIT, licence in
 `assets/LICENSE-youtubelocalproxy-v15.txt`).
 
