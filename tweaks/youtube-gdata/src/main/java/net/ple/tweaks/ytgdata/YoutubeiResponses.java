@@ -2839,6 +2839,8 @@ final class YoutubeiResponses {
         AndroidSearchProto.Root.Contents.SearchResults results = searchResults(videos,
                 new java.util.ArrayList<InnertubeEndpoint.SearchChannel>(),
                 new java.util.ArrayList<InnertubeEndpoint.SearchPlaylist>(), now, continuationToken);
+        // 5.x draws every section as a card: the next page goes into the first one (continuesInSection).
+        if (isClient5()) return rawField(7, results.getContent(0).toByteArray());
         return new AndroidSearchProto.Root().setContinuation(
                 new AndroidSearchProto.Root.ContinuationContents().addSectionListContinuation(results))
                 .toByteArray();
@@ -2873,7 +2875,9 @@ final class YoutubeiResponses {
             results.addContent(new AndroidSearchProto.Root.Contents.SearchResults.SearchResultsContents()
                     .addSection(section));
         }
-        if (continuationToken != null && !continuationToken.isEmpty()) {
+        if (continuationToken != null && !continuationToken.isEmpty() && isClient5()) {
+            section.setContinuation(searchContinuations(continuationToken));
+        } else if (continuationToken != null && !continuationToken.isEmpty()) {
             results.addContinuation(searchContinuations(continuationToken));
         }
         return results;

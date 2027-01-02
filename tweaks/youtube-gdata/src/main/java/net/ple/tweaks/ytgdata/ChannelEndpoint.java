@@ -847,6 +847,9 @@ public class ChannelEndpoint implements Endpoint {
         // YouTube 2.3.4 shows the text of yt:username as the channel's title (the proxy wrote the
         // id there). The display name is written instead and resolved back by ChannelNames when
         // the app builds /feeds/api/users/<name> links from it.
+        // 5.x only lets an account with a Google+ id write comments. Not the channel's id: its own comments would get a
+        // "Delete" that nothing answers.
+        if (own && YouTubeAuth.usesPhoneAccount()) xml.append("<yt:googlePlusUserId>1</yt:googlePlusUserId>");
         String username = own || info.name.isEmpty() ? id : ChannelNames.credit(info.name, id);
         xml.append("<yt:username display='").append(safeName).append("'>").append(XmlUtil.escape(username))
                 .append("</yt:username></entry>");

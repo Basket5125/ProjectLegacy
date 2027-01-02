@@ -989,10 +989,13 @@ public final class AndroidSearchProto {
                         public java.util.List<AndroidSearchProto.Root.Contents.SearchResults.SearchResultsContents.ItemSectionRender.ItemSectionRenderContents> getContentList() { return mContent; }
                         public int getContentCount() { return mContent.size(); }
                         public AndroidSearchProto.Root.Contents.SearchResults.SearchResultsContents.ItemSectionRender.ItemSectionRenderContents getContent(int index) { return mContent.get(index); }
+                        private AndroidSearchProto.Continuations mContinuation;
+                        public ItemSectionRender setContinuation(AndroidSearchProto.Continuations value) { mContinuation = value; return this; }
 
                         @Override
                         public void writeTo(ProtoWriter writer) {
                             for (int i = 0; i < mContent.size(); i++) writer.writeMessage(1, mContent.get(i));
+                            if (mContinuation != null) writer.writeMessage(2, mContinuation);
                         }
 
                         @Override

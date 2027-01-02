@@ -44,4 +44,10 @@ final class PhoneAccountTest {
         assertEquals("PL1", contents.getJSONObject(1).getJSONObject("lockupViewModel").getString("contentId"));
         assertEquals("tv:page", InnertubeEndpoint.lastContinuation(web));
     }
+
+    @Test
+    void newCommentNamesItsVideo() {
+        assertEquals("EgtkUXc0dzlXZ1hjUSoCCABQBw%3D%3D", CommentActions.createParams("dQw4w9WgXcQ"));
+        assertEquals("", CommentActions.createParams("not a video"));
+    }
 }

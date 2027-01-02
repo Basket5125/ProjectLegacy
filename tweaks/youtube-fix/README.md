@@ -22,6 +22,12 @@ Signing in uses the Google account of the phone: the app gets its token from Pla
 `PhoneAccount` in `../youtube-gdata` sends the account's requests as YouTube's TV client, the one that still takes such a
 token. The token is only kept in memory and only goes to `www.youtube.com`.
 
+Comments were written in the Google+ share box of Play services, which is gone. `CommentBox` opens a box of its own when
+the app asks for it and sends the text with the phone's account.
+
+Decoders made for 1080p at 30 fps (Galaxy S4) fall behind at 60 and the picture stands still. YouTube has no 1080p30 of
+such a video, so `SlowVideo` and `HalfRate` turn the pictures no other picture needs into filler on the way to the player.
+
 With YouTube (GData) Revival on at the same time, the app is still answered by its own backend.
 
 ## Build

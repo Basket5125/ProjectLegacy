@@ -36,6 +36,7 @@ final class PhoneAccount {
                     || id.startsWith("VL") && InnertubeEndpoint.isAccountPlaylist(id.substring(2));
         }
         return endpoint.equals("guide") || endpoint.startsWith("like/") || endpoint.startsWith("subscription/")
+                || endpoint.startsWith("comment/create_comment")
                 || endpoint.startsWith("playlist/") || endpoint.equals("browse/edit_playlist")
                 || endpoint.equals("account/accounts_list");
     }

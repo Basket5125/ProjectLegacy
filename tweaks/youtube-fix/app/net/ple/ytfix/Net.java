@@ -102,7 +102,7 @@ final class Net implements Router {
                 return new Answer(u, host, path);
             }
         }
-        return direct(u.toString());
+        return SlowVideo.of(u, direct(u.toString()));
     }
 
     /** What {@link URL} asks for a connection from now on. */

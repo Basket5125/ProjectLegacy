@@ -55,6 +55,31 @@ final class CommentActions {
                 .replace("=", "%3D");
     }
 
+    /** Writes a comment under a video, or a reply when {@code parentId} names a comment, without a page's own token. */
+    static void write(String videoId, String parentId, String text, Config config) throws Exception {
+        if (!YouTubeAuth.signedIn()) throw new IOException("Sign in to post a comment");
+        if (text.trim().isEmpty()) throw new IOException("Missing comment text");
+        boolean reply = !parentId.isEmpty();
+        String params = reply ? replyParams(videoId, parentId) : createParams(videoId);
+        if (params.isEmpty()) throw new IOException("Comment target is not valid");
+        JSONObject response = InnertubeEndpoint.request(reply ? "comment/create_comment_reply" : "comment/create_comment",
+                InnertubeEndpoint.context(config).put(reply ? "createReplyParams" : "createCommentParams", params)
+                        .put("commentText", text), config);
+        checkResponse(response);
+        InnertubeEndpoint.invalidateComments(videoId);
+    }
+
+    static String createParams(String videoId) {
+        if (!InnertubeEndpoint.isValidVideoId(videoId)) return "";
+        ProtoWriter zero = new ProtoWriter();
+        zero.writeInt32(1, 0);
+        ProtoWriter params = new ProtoWriter();
+        params.writeString(2, videoId);
+        params.writeBytes(5, zero.toByteArray());
+        params.writeInt32(10, 7);
+        return Base64.encodeToString(params.toByteArray(), Base64.NO_WRAP).replace("=", "%3D");
+    }
+
     static String deleteAction(InnertubeEndpoint.Comment comment) {
         String channel = YouTubeAuth.ownChannel();
         if (!YouTubeAuth.signedIn() || channel.isEmpty() || !channel.equals(comment.authorId)

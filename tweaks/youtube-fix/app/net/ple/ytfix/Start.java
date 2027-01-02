@@ -26,6 +26,7 @@ public final class Start {
         place.setAccessible(true);
         place.set(null, new Client((Context) Class.forName("android.app.ActivityThread").getMethod("currentApplication")
                 .invoke(null)));
+        CommentBox.install();
         InApp.LOG.info("YouTubeFix is in the app");
     }
 

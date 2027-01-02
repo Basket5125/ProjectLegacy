@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.youtube-fix",
   "name": "YouTubeFix (Root)",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": { "name": "PLE" },
   "description": "Only for rooted phones with Android 4.1 to 4.4. Gives the YouTube app 5.18.5 a new backend that runs inside the app: it talks to YouTube's servers itself and its own player opens the streams, up to 1080p60, with nothing going through PLE. The APK is not changed, and turning the tweak off brings the app back as it was. For more app versions, signing in, more settings and phones without root use YouTube (GData) Revival instead.",
   "sdkVersion": 1,

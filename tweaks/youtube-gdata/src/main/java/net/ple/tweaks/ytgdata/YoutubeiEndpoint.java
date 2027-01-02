@@ -2915,6 +2915,7 @@ public class YoutubeiEndpoint implements Endpoint {
         if (YoutubeiResponses.isClient143853()) AccountActions.refreshSubscriptions(config);
         String key = "search_" + query + "_" + offset + (continuation ? "_more" : "")
                 + (YoutubeiResponses.isClient143853() ? "_channel14v4" : "")
+                + (YoutubeiResponses.isClient5() ? "_sec5" : "")
                 + (YoutubeiResponses.isClient143853() && YouTubeAuth.signedIn()
                     ? "_s" + AccountActions.subscriptionsVersion() : "");
         byte[] cached = cached(context, key, 30L * 60 * 1000);

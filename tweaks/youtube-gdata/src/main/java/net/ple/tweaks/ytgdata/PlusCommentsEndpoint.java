@@ -1,6 +1,8 @@
 package net.ple.tweaks.ytgdata;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
@@ -16,7 +18,8 @@ import org.json.JSONObject;
  * </ul>
  * The JSON keys are the ones 10.18.55 reads (gvq feed, gvt activity, gvr reply, gvs common part). Writing comments
  * went through the Google+ share box of Play services, which no longer exists, so the feed says
- * {@code canInsert: false} and every thread {@code canComment: false}.
+ * {@code canInsert: false} and every thread {@code canComment: false}; except inside the app (YouTubeFix), which
+ * opens a box of its own in its place and POSTs the text to the same two addresses.
  */
 final class PlusCommentsEndpoint implements Endpoint {
     private static final Pattern VIDEO_ID = Pattern.compile("v(?:%3D|%3d|=)([A-Za-z0-9_-]{11})");
@@ -24,6 +27,13 @@ final class PlusCommentsEndpoint implements Endpoint {
     private static final String DEFAULT_AVATAR =
             "https://www.gstatic.com/images/branding/product/1x/avatar_square_grey_48dp.png";
     private static final int PAGE = 20;
+    /** The video of each thread shown, which a reply needs and the app does not tell. */
+    private static final Map<String, String> VIDEOS = new LinkedHashMap<String, String>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+            return size() > 500;
+        }
+    };
 
     @Override
     public NanoHTTPD.Response handle(NanoHTTPD.IHTTPSession session, String[] pathParams, Config config, Ctx context)
@@ -31,6 +41,7 @@ final class PlusCommentsEndpoint implements Endpoint {
         String uri = session.getUri();
         int offset = offset(session.getParms().get("pageToken"));
         Matcher activity = ACTIVITY.matcher(uri);
+        if (session.getMethod() == NanoHTTPD.Method.POST) return write(uri, GDataAccountEndpoint.readBody(session), config);
         if (activity.find()) return json(replies(activity.group(1), offset, session, config));
         Matcher video = VIDEO_ID.matcher(uri);
         if (uri.endsWith("/activities/filtered") && video.find()) return json(threads(video.group(1), offset, config));
@@ -39,15 +50,37 @@ final class PlusCommentsEndpoint implements Endpoint {
                 "{\"error\":{\"code\":404,\"message\":\"Not Found\"}}");
     }
 
+    private static NanoHTTPD.Response write(String uri, String text, Config config) throws Exception {
+        if (!canWrite()) throw new java.io.IOException("No account to write comments with");
+        Matcher activity = ACTIVITY.matcher(uri);
+        Matcher video = VIDEO_ID.matcher(uri);
+        String parent = activity.find() ? activity.group(1) : "";
+        String videoId;
+        synchronized (VIDEOS) {
+            videoId = !parent.isEmpty() ? VIDEOS.get(parent) : video.find() ? video.group(1) : null;
+        }
+        if (videoId == null) throw new java.io.IOException("Nothing to comment on");
+        CommentActions.write(videoId, parent, text, config);
+        return json(new JSONObject());
+    }
+
+    /** Only the code inside the app uses the phone's account, and only there is a box to write in. */
+    private static boolean canWrite() {
+        return YouTubeAuth.usesPhoneAccount() && YouTubeAuth.signedIn();
+    }
+
     private static JSONObject threads(String videoId, int offset, Config config) throws Exception {
         List<InnertubeEndpoint.Comment> all = InnertubeEndpoint.comments(videoId, offset + PAGE, config);
         JSONArray items = new JSONArray();
         for (int i = offset; i < all.size() && i < offset + PAGE; i++) {
             InnertubeEndpoint.Comment c = all.get(i);
+            synchronized (VIDEOS) {
+                VIDEOS.put(c.id, videoId);
+            }
             JSONObject object = new JSONObject()
                     .put("objectType", "note")
                     .put("content", html(c.text))
-                    .put("statusForViewer", new JSONObject().put("canComment", false))
+                    .put("statusForViewer", new JSONObject().put("canComment", canWrite()))
                     .put("replies", new JSONObject().put("totalItems", count(c.replyCount)))
                     .put("plusoners", new JSONObject().put("totalItems", count(c.likeCount)));
             items.put(common(c).put("kind", "plus#activity").put("id", c.id).put("verb", "post")
@@ -57,7 +90,7 @@ final class PlusCommentsEndpoint implements Endpoint {
                             new JSONArray().put(new JSONObject().put("type", "public")))));
         }
         JSONObject feed = new JSONObject().put("kind", "plus#activityFeed").put("items", items)
-                .put("statusForViewer", new JSONObject().put("canInsert", false));
+                .put("statusForViewer", new JSONObject().put("canInsert", canWrite() && !InnertubeEndpoint.commentsDisabled(videoId, false)));
         if (all.size() > offset + PAGE || InnertubeEndpoint.hasMoreComments(videoId, offset + PAGE, false)) {
             feed.put("nextPageToken", String.valueOf(offset + PAGE));
         }
