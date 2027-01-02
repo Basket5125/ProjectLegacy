@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "id": "net.ple.spotify",
   "name": "Spotify Revival",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "author": {
     "name": "PLE"
   },
-  "description": "Brings Spotify 1.2.0.534 (August 2014) back to life with the music of YouTube Music. PLE plays Spotify's server on the phone, so any user name and password signs you in. Search, artists, albums, radio, What's New, playlists, saved music and playback work. Root mode only.",
+  "description": "Brings Spotify 1.2.0.534 (2014) and 3.2.0.1197 (2015) back to life with the music of YouTube Music. PLE plays Spotify's server on the phone, so any user name and password signs you in. Search, artists, albums, radio, charts, Running, playlists, saved music and playback work. Root mode only.",
   "sdkVersion": 1,
   "android": {
     "minSdk": 14,
@@ -17,7 +17,7 @@
       "package": "com.spotify.music",
       "versionCodes": {
         "min": 1312323,
-        "max": 1312323
+        "max": 6562192
       }
     }
   ],

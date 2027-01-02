@@ -64,7 +64,7 @@ final class Dex {
     }
 
     /** Strings are sorted, so a name is found without reading them all. */
-    private long find(String name) throws IOException {
+    long find(String name) throws IOException {
         long low = 0;
         long high = u32At(base + 56) - 1;
         while (low <= high) {

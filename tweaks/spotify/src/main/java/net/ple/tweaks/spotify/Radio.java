@@ -2,6 +2,8 @@ package net.ple.tweaks.spotify;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -253,16 +255,39 @@ final class Radio {
     private String start(String seed, long salt) throws IOException {
         String[] p = seed.split(":");
         String last = p[p.length - 1];
-        List<Song> from = Collections.emptyList();
         if (seed.startsWith("spotify:track:")) {
             return video(seed);
+        }
+        if (seed.startsWith("spotify:album:") && Ids.albumVideo(Ids.unbase62(last)).length() > 0) {
+            return Ids.albumVideo(Ids.unbase62(last));
+        }
+        List<Song> from = songsOf(seed, salt);
+        return from.isEmpty() ? "" : from.get(new Random(salt).nextInt(from.size())).videoId;
+    }
+
+    List<Song> songsOf(String uri) throws IOException {
+        return songsOf(uri, 0);
+    }
+
+    /** The songs of an album, artist, playlist, genre, station or song. */
+    private List<Song> songsOf(String seed, long salt) throws IOException {
+        String[] p = seed.split(":");
+        String last = p[p.length - 1];
+        List<Song> from = Collections.emptyList();
+        if (seed.startsWith("spotify:station:")) {
+            return mix(Collections.singletonList(seed(seed)), new ArrayList<String>(), 50, salt);
+        }
+        if (seed.startsWith("spotify:track:")) {
+            Song s = catalog.song(video(seed));
+            return s == null ? from : Collections.singletonList(s);
         } else if (seed.startsWith("spotify:artist:")) {
             String c = channel(Ids.unbase62(last));
             from = c.length() == 0 ? from : catalog.artist(c).songs();
         } else if (seed.startsWith("spotify:album:")) {
             byte[] gid = Ids.unbase62(last);
             if (Ids.albumVideo(gid).length() > 0) {
-                return Ids.albumVideo(gid);
+                Song s = catalog.song(Ids.albumVideo(gid));
+                return s == null ? from : Collections.singletonList(s);
             }
             from = Ids.albumId(gid).length() == 0 ? from : catalog.album(Ids.albumId(gid)).songs();
         } else if (seed.contains(":playlist:")) {
@@ -274,14 +299,119 @@ final class Radio {
             from = lists.isEmpty() ? from
                     : catalog.playlist(Browse.playlistId(lists.get(random.nextInt(lists.size())))).songs();
         }
-        return from.isEmpty() ? "" : from.get(new Random(salt).nextInt(from.size())).videoId;
+        return from;
+    }
+
+    // ------------------------------------------------------------------ "hm://radio-apollo/v3/", Spotify 3
+
+    /** "spotify:station:artist:x" grows from "spotify:artist:x". */
+    static String seed(String station) {
+        return station.startsWith("spotify:station:") ? "spotify:" + station.substring(16) : station;
+    }
+
+    JSONObject apollo(String path, Mercury m) throws IOException, JSONException {
+        int q = path.indexOf('?');
+        String p = q < 0 ? path : path.substring(0, q);
+        String body = m.parts.isEmpty() ? "" : Bytes.utf8(m.parts.get(0));
+        if (p.equals("all")) {
+            JSONObject o = all();
+            for (String list : new String[] {"genres", "user_stations"}) {
+                for (int i = 0; i < o.getJSONArray(list).length(); i++) {
+                    JSONObject station = o.getJSONArray(list).getJSONObject(i);
+                    String uri = station.getString("titleUri");
+                    if (uri.startsWith("spotify:genre:")) {
+                        station.put("imageUri", "http://o.scdn.co/genre/" + uri.substring(uri.lastIndexOf(':') + 1));
+                    }
+                }
+            }
+            return o.put("saved_stations", o.getJSONArray("user_stations")).put("genre_stations", o.remove("genres"));
+        }
+        if (p.equals("saved-station")) {
+            String seed = seed(new JSONObject(body).getString("seedUri"));
+            if ("DELETE".equals(m.method)) {
+                forget(seed);
+            } else {
+                save(seed, new JSONObject());
+            }
+            return new JSONObject();
+        }
+        if (p.equals("stations")) {
+            JSONObject wanted = new JSONObject(body);
+            String seed = seed(wanted.getJSONArray("seeds").getString(0));
+            JSONObject o = save(seed, wanted);
+            JSONArray tracks = tracks(seed, "", 0);
+            return new JSONObject().put("station", with(o, tracks, seed)).put("tracks", tracks)
+                    .put("next_tracks_uri", more(seed));
+        }
+        if (p.startsWith("stations/")) {
+            String[] part = p.split("/");
+            String seed = seed(URLDecoder.decode(part[1], "UTF-8"));
+            if (part.length > 2) {
+                return new JSONObject(); // a thumb up or down: YouTube is not told
+            }
+            if ("DELETE".equals(m.method)) {
+                forget(seed);
+                return new JSONObject();
+            }
+            return with(describe(seed).put("seeds", new JSONArray().put(seed)), tracks(seed, "", 0), seed);
+        }
+        if (p.startsWith("tracks/")) {
+            String seed = seed(URLDecoder.decode(p.substring(7), "UTF-8"));
+            String heard = URLDecoder.decode(Backend.param(path, "prev_tracks", ""), "UTF-8");
+            return new JSONObject().put("tracks", tracks(seed, heard, System.currentTimeMillis()))
+                    .put("next_page_url", more(seed));
+        }
+        return null;
+    }
+
+    private static String more(String seed) throws IOException {
+        return "hm://radio-apollo/v3/tracks/" + URLEncoder.encode("spotify:station:" + seed.substring(8), "UTF-8");
+    }
+
+    private JSONObject with(JSONObject station, JSONArray tracks, String seed) throws IOException, JSONException {
+        return new JSONObject(station.toString()).put("uri", "spotify:station:" + seed.substring(8))
+                .put("tracks", tracks).put("next_page_url", more(seed)).put("related_artists", new JSONArray());
+    }
+
+    private JSONArray tracks(String seed, String heard, long salt) throws IOException, JSONException {
+        List<String> before = new ArrayList<String>();
+        for (String t : heard.split(",")) {
+            if (t.length() > 0) {
+                before.add(video(t));
+            }
+        }
+        return Screens.tracks(catalog, mix(Collections.singletonList(seed), before, 25, salt), 25);
+    }
+
+    private JSONObject save(String seed, JSONObject wanted) throws IOException, JSONException {
+        JSONObject o = describe(seed);
+        List<String> seeds = Collections.singletonList(seed);
+        String id = Bytes.hex(Ids.sha1("station " + seeds)).substring(0, 32);
+        o.put("id", id).put("seeds", new JSONArray(seeds));
+        if (o.optString("title").length() == 0) {
+            o.put("title", wanted.optString("title")).put("imageUri", wanted.optString("imageUri"));
+        }
+        synchronized (this) {
+            first(id, o);
+            save();
+        }
+        return o;
+    }
+
+    private synchronized void forget(String seed) throws JSONException {
+        for (String id : new ArrayList<String>(stations.keySet())) {
+            if (seed.equals(stations.get(id).getJSONArray("seeds").optString(0))) {
+                stations.remove(id);
+            }
+        }
+        save();
     }
 
     /** "hm://radio-apollo/v1/all": the same as JSON for the newer radio screen. */
     synchronized JSONObject all() throws IOException, JSONException {
         JSONArray own = new JSONArray();
         for (JSONObject o : stations.values()) {
-            own.put(o);
+            own.put(new JSONObject(o.toString()));
         }
         JSONArray genres = new JSONArray();
         for (Item g : browse.genres()) {

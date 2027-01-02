@@ -50,6 +50,13 @@ final class Catalog {
         return (s.albumId.length() > 0 ? 4 : 0) + (s.durationSec > 0 ? 2 : 0) + (s.artistId.length() > 0 ? 1 : 0);
     }
 
+    /** A song seen before, or null; never asks YouTube. */
+    Song known(String videoId) {
+        synchronized (songs) {
+            return songs.get(videoId);
+        }
+    }
+
     Song song(String videoId) throws IOException {
         synchronized (songs) {
             Song s = songs.get(videoId);

@@ -10,7 +10,7 @@ import org.json.JSONObject;
 
 /** The "Browse" screen (api.tunigo.com, "/v3/space/…"), from YouTube Music's home, new releases, moods and charts. */
 final class Browse {
-    private static final String TOP_LISTS = "toplists";
+    static final String TOP_LISTS = "toplists";
     private final Catalog catalog;
 
     Browse(Catalog catalog) {
@@ -31,6 +31,13 @@ final class Browse {
                     put(all, "release", new JSONObject().put("albumName", i.title)
                             .put("uri", "spotify:album:" + Ids.base62(gid)).put("artistName", i.subtitle.substring(i.subtitle.lastIndexOf('•') + 1).trim())
                             .put("image", id(catalog.cover('a', gid, i.thumb))));
+                }
+            }
+        } else if ("new-releases-header".equals(name)) {
+            // one playlist above the list of albums
+            for (Item i : Catalog.items(catalog.search("new releases", YouTube.PLAYLISTS), Item.PLAYLIST)) {
+                if (all.length() == 0) {
+                    put(all, "playlist", playlist(i));
                 }
             }
         } else if ("trending-artists".equals(name)) {

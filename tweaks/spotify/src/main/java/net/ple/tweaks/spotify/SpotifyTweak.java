@@ -63,6 +63,9 @@ public final class SpotifyTweak extends AbstractTweak {
         final Covers covers = new Covers(catalog, web);
         final Backend backend = new Backend(catalog, new Audio(catalog, web, new Converter(dir),
                 new File(dir, "audio"), cache, log), covers, dir, log);
+        final RootAccess root = ctx.root(FEATURE);
+        final Setup setup = root == null ? null : new Setup(ctx, root, backend, log,
+                AppLibrary.modulus(((RSAPrivateKey) key).getModulus()));
         ctx.handleRawStream(AP_HOST, new RawStreamHandler() {
             public void serve(String host, InputStream in, OutputStream out) throws IOException {
                 ApConnection conn;
@@ -70,6 +73,12 @@ public final class SpotifyTweak extends AbstractTweak {
                     conn = ApConnection.accept(in, out, key);
                 } catch (java.security.GeneralSecurityException e) {
                     throw new IOException("handshake: " + e);
+                } catch (java.io.EOFException e) {
+                    // The app hangs up on a server it does not trust: an update put Spotify's own key back.
+                    if (setup != null) {
+                        setup.again();
+                    }
+                    throw e;
                 }
                 new ApSession(conn, backend, log).run();
             }
@@ -85,6 +94,9 @@ public final class SpotifyTweak extends AbstractTweak {
                 if ("genre".equals(request.pathParam("size"))) {
                     return Response.bytes(200, "image/jpeg", covers.get(backend.browse.genrePicture(id)));
                 }
+                if ("run".equals(request.pathParam("size"))) {
+                    return Response.bytes(200, "image/jpeg", covers.get(backend.screens.runPicture(id)));
+                }
                 return id.matches("([0-9a-f]{40}){1,4}") ? Response.bytes(200, "image/jpeg", Mosaic.get(covers, id))
                         : Response.status(404);
             }
@@ -97,34 +109,80 @@ public final class SpotifyTweak extends AbstractTweak {
                         number(request, "per_page", 50)).toString());
             }
         });
-        final RootAccess root = ctx.root(FEATURE);
-        if (root == null) {
+        if (setup == null) {
             log.info("without root Spotify does not accept this phone as its server");
             return;
         }
-        final byte[] own = AppLibrary.modulus(((RSAPrivateKey) key).getModulus());
-        Thread t = new Thread("spotify-setup") {
-            @Override
-            public void run() {
-                try {
-                    log.info(AppLibrary.replace(root, ctx.dataDir(), own, AppLibrary.SPOTIFY_KEY)
-                            ? "the app now trusts this phone's server" : "the app already trusts this phone's server");
-                } catch (IOException e) {
-                    log.info("setup: " + e.getMessage());
-                }
-                try {
-                    backend.ownQueue = AppQueue.set(root, ctx.dataDir(), ctx.installedPackagePath(AppLibrary.PACKAGE), true);
-                } catch (IOException e) {
-                    log.info("queue: " + e.getMessage());
-                } catch (RuntimeException e) {
-                    log.info("queue: " + e);
-                }
-                log.info(backend.ownQueue ? "songs from the search go on with YouTube Music's queue"
-                        : "songs from the search go on with the other results");
+        setup.start();
+    }
+
+    /** The changes in the installed app. An update of the app undoes them, so they are made again when it hangs up. */
+    private static final class Setup implements Runnable {
+        private static final long PAUSE = 60000L;
+        private final TweakContext ctx;
+        private final RootAccess root;
+        private final Backend backend;
+        private final Log log;
+        private final byte[] own;
+        private boolean running;
+        private boolean repeated;
+        private long last;
+
+        Setup(TweakContext ctx, RootAccess root, Backend backend, Log log, byte[] own) {
+            this.ctx = ctx;
+            this.root = root;
+            this.backend = backend;
+            this.log = log;
+            this.own = own;
+        }
+
+        synchronized void start() {
+            running = true;
+            Thread t = new Thread(this, "spotify-setup");
+            t.setDaemon(true);
+            t.start();
+        }
+
+        synchronized void again() {
+            if (!running && System.currentTimeMillis() - last > PAUSE) {
+                repeated = true;
+                start();
             }
-        };
-        t.setDaemon(true);
-        t.start();
+        }
+
+        public void run() {
+            try {
+                change();
+            } finally {
+                synchronized (this) {
+                    running = false;
+                    last = System.currentTimeMillis();
+                }
+            }
+        }
+
+        private void change() {
+            try {
+                boolean changed = AppLibrary.replace(root, ctx.dataDir(), own, AppLibrary.SPOTIFY_KEY);
+                log.info(changed ? "the app now trusts this phone's server" : "the app already trusts this phone's server");
+                if (changed && repeated) {
+                    log.tell("Spotify was updated", "PLE connected it again. Open Spotify once more.");
+                }
+            } catch (IOException e) {
+                log.info("setup: " + e.getMessage());
+            }
+            boolean queue = false;
+            try {
+                queue = AppQueue.set(root, ctx.dataDir(), ctx.installedPackagePath(AppLibrary.PACKAGE), true);
+            } catch (IOException e) {
+                log.info("queue: " + e.getMessage());
+            } catch (RuntimeException e) {
+                log.info("queue: " + e);
+            }
+            backend.ownQueue = queue;
+            log.info(queue ? "songs from the search go on with YouTube Music's queue"
+                    : "songs from the search go on with the other results");
+        }
     }
 
     private static int number(Request r, String name, int def) {

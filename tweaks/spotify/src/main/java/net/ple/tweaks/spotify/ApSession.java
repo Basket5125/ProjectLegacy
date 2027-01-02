@@ -22,6 +22,10 @@ final class ApSession {
     private static final int LOGIN_DONE = 0x69;
     private static final int LOGIN = 0xab;
     private static final int WELCOME = 0xac;
+    /** Spotify 3 shows its start page and Running only to accounts that have these. It reads them in alphabetical order and skips the
+     *  first one, so there is one more in front. */
+    private static final String NEW_SCREENS = "<ab-first>0</ab-first><ab-mobile-startpage>2</ab-mobile-startpage>"
+            + "<ab-mobile-running>running</ab-mobile-running>";
     private final Devices devices = new Devices();
 
     private final ApConnection conn;
@@ -83,7 +87,7 @@ final class ApSession {
                     break;
                 case Files.IMAGE:
                     final byte[] image = p.data;
-                    backend.requests.execute(new Runnable() {
+                    backend.pictures.execute(new Runnable() {
                         public void run() {
                             try {
                                 backend.files.image(conn, image);
@@ -111,7 +115,8 @@ final class ApSession {
         if (user.length() == 0) {
             user = "ple";
         }
-        log.info("Spotify " + login.str(70) + " signed in");
+        String version = login.str(70);
+        log.info("Spotify " + version + " signed in");
         byte[] stored = new byte[32];
         new java.security.SecureRandom().nextBytes(stored);
         conn.send(WELCOME, new Proto()
@@ -129,7 +134,8 @@ final class ApSession {
                 + "<type>premium</type><catalogue>premium</catalogue><streaming>1</streaming><mobile>1</mobile>"
                 + "<offline>1</offline><shuffle>0</shuffle><on-demand>1</on-demand><ads>0</ads>"
                 + "<high-bitrate>1</high-bitrate><mobile-login>1</mobile-login><product-expiry>0</product-expiry>"
-                + "<expiry>0</expiry><remote-control>7</remote-control></product></products>"));
+                + "<expiry>0</expiry><remote-control>7</remote-control>"
+                + (version.startsWith("3.") ? NEW_SCREENS : "") + "</product></products>"));
     }
 
     /** The same question always gets the same answer: the client may derive keys of its cache from it. */

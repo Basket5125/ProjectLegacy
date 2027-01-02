@@ -3,6 +3,7 @@ package net.ple.tweaks.spotify;
 import java.io.File;
 import java.io.IOException;
 import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -34,12 +35,15 @@ final class Backend {
     private final Collection collection;
     private final Playlists playlists;
     private final Radio radio;
+    final Screens screens;
     /** True once the app asks for what comes after a song instead of playing the search results. */
     volatile boolean ownQueue;
     private final Log log;
     private final AtomicInteger searches = new AtomicInteger();
     /** Requests of the app, and the parts of one request; separate, so that a request never waits for itself. */
     final ExecutorService requests = pool("spotify-request", 6);
+    /** Covers do not wait for the album pages of a whole queue. */
+    final ExecutorService pictures = pool("spotify-picture", 3);
     private final ExecutorService parts = pool("spotify-youtube", 10);
 
     /** {@code dir} keeps what the user saves: music, playlists, stations. */
@@ -53,6 +57,7 @@ final class Backend {
         collection = new Collection(new File(dir, "collection.txt"));
         playlists = new Playlists(catalog, new File(dir, "playlists"), log);
         radio = new Radio(catalog, browse, new File(dir, "stations.txt"), log);
+        screens = new Screens(catalog, browse, radio);
     }
 
     private static ExecutorService pool(final String name, int size) {
@@ -77,8 +82,8 @@ final class Backend {
     Mercury.Reply answer(Mercury m) {
         try {
             String uri = m.uri;
-            if (uri.startsWith("hm://searchview/android/v1/search")) {
-                return search(uri.substring("hm://searchview/android/v1/".length()));
+            if (uri.startsWith("hm://searchview/android/v1/search") || uri.startsWith("hm://searchview/android/v2/search")) {
+                return search(uri.substring("hm://searchview/android/v1/".length()), uri.contains("/v2/"));
             }
             if (uri.startsWith("hm://metadata/3/")) {
                 return metadata(uri.substring("hm://metadata/3/".length()), m);
@@ -107,10 +112,21 @@ final class Backend {
                 return radio.answer(uri.substring("hm://radio/".length()), m);
             }
             if (uri.startsWith(AppQueue.URL + "spotify:track:")) {
-                return next(uri.substring(AppQueue.URL.length() + "spotify:track:".length()));
+                return next(uri.substring(AppQueue.URL.length() + "spotify:track:".length()), false);
+            }
+            if (uri.startsWith(AppQueue.URL_3 + "spotify:track:")) {
+                return next(uri.substring(AppQueue.URL_3.length() + "spotify:track:".length()), true);
+            }
+            if (uri.startsWith("hm://radio-apollo/v3/")) {
+                JSONObject o = radio.apollo(uri.substring("hm://radio-apollo/v3/".length()), m);
+                return o == null ? Mercury.Reply.notFound() : json(o);
             }
             if (uri.startsWith("hm://radio-apollo/")) {
                 return json(radio.all());
+            }
+            String screen = uri.startsWith("hm://") ? screens.answer(uri.substring(5)) : null;
+            if (screen != null) {
+                return Mercury.Reply.ok(JSON, Bytes.utf8(screen));
             }
         } catch (IOException e) {
             log.info(m.uri + ": " + e);
@@ -126,10 +142,10 @@ final class Backend {
     }
 
     /**
-     * What YouTube Music plays after a song. The player takes only a plain list of uris here, and never asks for a
-     * second page. It starts the song only after this answer, so without a mix the answer is an empty list.
+     * What YouTube Music plays after a song. The player takes only a plain list of uris here ({@code tracks} with
+     * more in them from Spotify 3 on), and never asks for a second page. It starts the song only after this answer, so without a mix the answer is an empty list.
      */
-    private Mercury.Reply next(String song) throws JSONException {
+    private Mercury.Reply next(String song, boolean objects) throws JSONException {
         final String video = Ids.videoId(Ids.unbase62(song));
         JSONArray tracks = new JSONArray();
         List<Song> mix = new ArrayList<Song>();
@@ -142,13 +158,18 @@ final class Backend {
         } catch (Exception e) {
             log.info("nothing to play after the song: " + e);
         }
+        List<Song> after = new ArrayList<Song>();
+        Song first = catalog.known(video);
         for (Song s : mix) {
-            if (!s.videoId.equals(video)) {
+            // the song itself may be there under another id
+            if (!s.videoId.equals(video) && !(first != null && s.title.equalsIgnoreCase(first.title)
+                    && s.artist.equalsIgnoreCase(first.artist))) {
+                after.add(s);
                 tracks.put("spotify:track:" + Ids.base62(Ids.track(s.videoId)));
             }
         }
         log.debug("queue after " + song + ": " + tracks.length() + " songs");
-        return json(new JSONObject().put("tracks", tracks));
+        return json(new JSONObject().put("tracks", objects ? screens.tracks(after, 50) : tracks));
     }
 
     // ------------------------------------------------------------------ metadata
@@ -209,7 +230,7 @@ final class Backend {
     // ------------------------------------------------------------------ search
 
     /** {@code search/<text>?…} for the first look, {@code search-tracks/<text>?…} and so on for one kind. */
-    private Mercury.Reply search(String path) throws IOException, JSONException {
+    private Mercury.Reply search(String path, boolean more) throws IOException, JSONException {
         int slash = path.indexOf('/');
         int q = path.indexOf('?');
         String kind = path.substring(0, slash);
@@ -261,6 +282,13 @@ final class Backend {
         out.put("topHit", !artist ? "tracks" : names.length() > 0 ? "artists" : "none");
         out.put("sortedCategory", new JSONArray().put("tophit").put("artists").put("albums").put("playlists")
                 .put("tracks"));
+        if (more) {
+            // Spotify 3 asks for the long list of a kind at the address given here
+            for (String k : new String[] {"artists", "albums", "playlists", "tracks"}) {
+                out.getJSONObject(k).put("seeAll", true).put("loadMoreURI", "hm://searchview/android/v1/search-" + k
+                        + "/" + URLEncoder.encode(text, "UTF-8").replace("+", "%20") + "?limit=50");
+            }
+        }
         for (String none : new String[] {"profiles", "genres", "suggestions"}) {
             out.put(none, new JSONObject().put("hits", new JSONArray()).put("total", 0));
         }
@@ -403,7 +431,7 @@ final class Backend {
         return Mercury.Reply.ok(JSON, Bytes.utf8(o.toString()));
     }
 
-    private static String param(String uri, String name, String def) {
+    static String param(String uri, String name, String def) {
         int q = uri.indexOf('?');
         if (q >= 0) {
             for (String p : uri.substring(q + 1).split("&")) {
