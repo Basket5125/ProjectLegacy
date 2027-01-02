@@ -73,8 +73,8 @@ public class VideoRedirectEndpoint implements Endpoint {
     }
 
     private static NanoHTTPD.Response muxed(NanoHTTPD.IHTTPSession session, String videoId,
-                                            Config config, int maxHeight) throws Exception {
-        Mp4Mux.Plan plan = planWithin(videoId, config, maxHeight, newPlayer(session), PLAN_WAIT_MS);
+                                            Config config, int maxHeight, long waitMs) throws Exception {
+        Mp4Mux.Plan plan = planWithin(videoId, config, maxHeight, newPlayer(session), waitMs);
 
         long start = 0;
         long end = plan.length - 1;
@@ -113,10 +113,12 @@ public class VideoRedirectEndpoint implements Endpoint {
 
     /**
      * How long the player's request waits for a plan being built. Building reads the header of every
-     * fragment, and on a slow phone or line a long video takes longer than the engine's 30 s limit for a
-     * request: the request then gets 360p now, and the plan, finished in the background, serves the next play.
+     * fragment, which takes long for a long video on a slow phone or line: the request then gets 360p now, and
+     * the plan, finished in the background, serves the next play.
      */
     private static final long PLAN_WAIT_MS = 15000L;
+    /** The same for 360p, which has nothing below it to fall back to ({@link SlowAnswers} keeps the player). */
+    private static final long LAST_PLAN_WAIT_MS = 70000L;
 
     private static final java.util.concurrent.ExecutorService PLAN_POOL =
             java.util.concurrent.Executors.newCachedThreadPool(new java.util.concurrent.ThreadFactory() {
@@ -468,7 +470,7 @@ public class VideoRedirectEndpoint implements Endpoint {
             InvidiousLookup.Streams own = InvidiousLookup.streams(videoId, config);
             if (own != null && InvidiousLookup.YOUTUBE.equals(own.instance) && own.pair(360) != null) {
                 try {
-                    return muxed(session, videoId, config, 360);
+                    return muxed(session, videoId, config, 360, LAST_PLAN_WAIT_MS);
                 } catch (Exception e) {
                     Log.w("VideoRedirect", "No muxed 360p for " + videoId + ": " + e);
                     if (!(e instanceof PlanPending)) forgetPlans(videoId);
@@ -486,7 +488,7 @@ public class VideoRedirectEndpoint implements Endpoint {
             int height = wanted > 0 ? wanted : defaultHeight(mode);
             for (int attempt = 0; attempt < 2; attempt++) {
                 try {
-                    return muxed(session, videoId, config, height);
+                    return muxed(session, videoId, config, height, PLAN_WAIT_MS);
                 } catch (Exception e) {
                     Log.w("VideoRedirect", "No muxed " + height + "p for "
                             + videoId + " (attempt " + (attempt + 1) + "): " + e);
@@ -513,7 +515,7 @@ public class VideoRedirectEndpoint implements Endpoint {
         }
         if (!pending && ("mux720".equals(mode) || "mux1080".equals(mode))) {
             try {
-                return muxed(session, videoId, config, defaultHeight(mode));
+                return muxed(session, videoId, config, defaultHeight(mode), PLAN_WAIT_MS);
             } catch (Exception e) {
                 Log.w("VideoRedirect", mode + " mux failed for " + videoId
                         + "; falling back to 360p: " + e);

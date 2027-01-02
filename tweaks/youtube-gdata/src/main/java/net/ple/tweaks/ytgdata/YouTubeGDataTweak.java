@@ -264,7 +264,8 @@ public final class YouTubeGDataTweak extends AbstractTweak {
             if (gdata) YouTubeAuth.setAnonymous(!authorized);
             NanoHTTPD.Response r;
             try {
-                r = endpoint.handle(session, pathParams, Config.get(), Ctx.INSTANCE);
+                r = endpoint instanceof VideoRedirectEndpoint ? video(request, session, pathParams)
+                        : endpoint.handle(session, pathParams, Config.get(), Ctx.INSTANCE);
             } finally {
                 if (gdata) YouTubeAuth.setAnonymous(false);
             }
@@ -274,7 +275,29 @@ public final class YouTubeGDataTweak extends AbstractTweak {
                     + "ms" + (gdata ? (authorized ? " [account]" : " [" + authScheme(session) + "]") : ""));
             return convert(r);
         }
+
+        /** A video's stream: see {@link SlowAnswers}. */
+        private NanoHTTPD.Response video(Request request, final Session session, final String[] pathParams)
+                throws Exception {
+            final boolean anonymous = YouTubeAuth.isAnonymousRequest();
+            String query = request.rawQuery();
+            return VIDEOS.answer(new java.util.concurrent.Callable<NanoHTTPD.Response>() {
+                @Override
+                public NanoHTTPD.Response call() throws Exception {
+                    boolean before = YouTubeAuth.isAnonymousRequest();
+                    YouTubeAuth.setAnonymous(anonymous);
+                    try {
+                        return endpoint.handle(session, pathParams, Config.get(), Ctx.INSTANCE);
+                    } finally {
+                        YouTubeAuth.setAnonymous(before);
+                    }
+                }
+            }, request.scheme() + "://" + request.host() + request.path()
+                    + (query == null || query.length() == 0 ? "" : "?" + query), session.getParms().get(SlowAnswers.PARAM));
+        }
     }
+
+    private static final SlowAnswers VIDEOS = new SlowAnswers(SlowAnswers.ROUND_MS);
 
     static Response convert(NanoHTTPD.Response r) {
         if (r == null) {
