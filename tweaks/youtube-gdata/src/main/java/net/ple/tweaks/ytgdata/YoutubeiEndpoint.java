@@ -58,6 +58,8 @@ public class YoutubeiEndpoint implements Endpoint {
         // (home, related videos, subscribe buttons...), as YouTube would. Older apps cannot sign
         // in at all, so they keep getting the proxy's account.
         YouTubeAuth.setAnonymous(auth == null && guideVersion(body, session) >= OWN_SIGN_IN_VERSION);
+        YouTubeAuth.notePhoneToken(auth);
+        if (YouTubeAuth.usesPhoneAccount()) YouTubeAuth.ensureAccount(config);
         try {
             return handle(session, body, auth, config, context);
         } finally {
@@ -177,8 +179,12 @@ public class YoutubeiEndpoint implements Endpoint {
      */
     private NanoHTTPD.Response accountsList(NanoHTTPD.IHTTPSession session, byte[] body,
                                             Config config) {
-        if (!YouTubeAuth.signedIn()) return protobuf(new byte[0]);
         guideVersion(body, session);
+        if (!YouTubeAuth.signedIn() || YouTubeAuth.usesPhoneAccount() && YouTubeAuth.datasyncId().isEmpty()) {
+            // YouTube 5.x takes an empty list for "choose one of these" and crashes; an error it only shows.
+            return YoutubeiResponses.isClient5() ? NanoHTTPD.newFixedLengthResponse(
+                    NanoHTTPD.Response.Status.SERVICE_UNAVAILABLE, "text/plain", "") : protobuf(new byte[0]);
+        }
         byte[] sectionUnion = bytesField(ACCOUNT_SECTION_LIST_RENDERER, accountSection(config));  // ablq
         return protobuf(bytesField(3, sectionUnion));                              // ablp contents
     }
@@ -739,7 +745,8 @@ public class YoutubeiEndpoint implements Endpoint {
                 else missing.add(id);
             }
         }
-        if (missing.isEmpty()) return found;
+        // YouTube 5.x has no channel pictures in its lists; the page would only wait for them.
+        if (missing.isEmpty() || YoutubeiResponses.isClient5()) return found;
         List<Future<ChannelEndpoint.ChannelInfo>> pending =
                 new ArrayList<Future<ChannelEndpoint.ChannelInfo>>(missing.size());
         for (String id : missing) pending.add(LOADERS.submit(new ChannelInfoTask(id, config)));
@@ -1990,6 +1997,7 @@ public class YoutubeiEndpoint implements Endpoint {
             Log.w(TAG, "Could not read watch request parameters", e);
         }
         String key = "next10_" + videoId + (slim ? "_v12" : version < 11 ? "_v10" : "") + (withComments ? "_c" : "")
+                + (version == 5 ? "_n5" : "") + (config.getBool("ryd_enabled", true) ? "" : "_likes")
                 + (plusComments ? "_plus" : "")
                 + (version >= 14 ? "_v14" : "")
                 + (YoutubeiResponses.isClient143853()
@@ -2594,6 +2602,10 @@ public class YoutubeiEndpoint implements Endpoint {
             Log.i(TAG, videoId + " is live: HLS");
             return protobuf(YoutubeiResponses.player(info, version));
         }
+        if ("direct".equals(config.getString("playback_mode", "360p"))) {
+            addDirect(info, player, config);
+            return protobuf(YoutubeiResponses.player(info, version));
+        }
         // These apps switch to the file with only sound the moment the screen goes off, so it
         // is made ready here, while the video is still being asked for.
         AudioWarmup.prepare(videoId, config, player);
@@ -2735,6 +2747,62 @@ public class YoutubeiEndpoint implements Endpoint {
         Log.i(TAG, "player " + videoId + " (" + mode + "): itags" + offered
                 + ", " + info.captions.size() + " subtitle track(s)");
         return protobuf(YoutubeiResponses.player(info, version));
+    }
+
+    /**
+     * YouTube's own separate streams of picture and sound, for a player that puts them together itself and can open
+     * them without this tweak (YouTubeFix, which runs this code inside the app).
+     */
+    private static void addDirect(YoutubeiResponses.PlayerInfo info, JSONObject player, Config config) {
+        JSONObject streams = player;
+        try {
+            JSONObject producer = PlayerLookup.fetchProducerPlayer(info.videoId, config);
+            if (PlayerLookup.findMuxFormats(producer, Integer.MAX_VALUE) != null) streams = producer;
+        } catch (Exception e) {
+            Log.w(TAG, "no producer answer for " + info.videoId + ": " + e);
+        }
+        addDirectFormats(info, streams);
+        // The file with both in one, for a phone the app does not trust with separate streams.
+        JSONObject whole = PlayerLookup.findProgressive360pFormat(player);
+        if (whole != null) {
+            info.formats.add(YoutubeiResponses.withDimensions(
+                    YoutubeiResponses.progressive360p(PlayerLookup.formatUrl(whole)), InvidiousLookup.dimensions(whole)));
+        }
+        if (info.formats.isEmpty()) {
+            JSONObject playability = player.optJSONObject("playabilityStatus");
+            String reason = playability == null ? "" : playability.optString("reason", "");
+            info.error = reason.isEmpty() ? "No playable stream for this video" : reason;
+        }
+        StringBuilder offered = new StringBuilder();
+        for (YoutubeiResponses.StreamFormat f : info.formats) offered.append(' ').append(f.itag);
+        Log.i(TAG, "player " + info.videoId + " (direct): itags" + offered);
+    }
+
+    /** H.264 and AAC, which every phone with Android 4 decodes in hardware. */
+    static void addDirectFormats(YoutubeiResponses.PlayerInfo info, JSONObject player) {
+        JSONObject sound = PlayerLookup.findAudioFormat(player);
+        YoutubeiResponses.StreamFormat audio = sound == null ? null
+                : adaptiveAudio(sound, PlayerLookup.formatUrl(sound));
+        if (audio == null) return;
+        org.json.JSONArray all = player.optJSONObject("streamingData").optJSONArray("adaptiveFormats");
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject f = all.optJSONObject(i);
+            if (f == null || !f.optString("mimeType", "").contains("avc1")) continue;
+            int[] init = rangeOf(f.optJSONObject("initRange"));
+            int[] index = rangeOf(f.optJSONObject("indexRange"));
+            String url = PlayerLookup.formatUrl(f);
+            if (init == null || index == null || url.isEmpty()) continue;
+            YoutubeiResponses.StreamFormat format = new YoutubeiResponses.StreamFormat(f.optInt("itag"), url,
+                    f.optInt("width"), f.optInt("height"), f.optString("quality", ""), f.optString("qualityLabel", ""),
+                    f.optString("mimeType", ""));
+            format.adaptive = true;
+            format.bitrate = (int) numberOf(f, "bitrate", 0);
+            format.contentLength = numberOf(f, "contentLength", 0);
+            format.initRange = init;
+            format.indexRange = index;
+            info.formats.add(format);
+        }
+        if (!info.formats.isEmpty()) info.formats.add(audio);
     }
 
     private static void populateInfoCards(YoutubeiResponses.PlayerInfo info, JSONObject player,

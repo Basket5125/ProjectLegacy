@@ -74,20 +74,46 @@ final class YouTubeAuth {
         }
         String before = sessionHash;
         parse(raw);
-        if (!before.equals(sessionHash)) {
-            // The lists read with the old session (subscriptions, playlists, feeds) were its own, and so were the
-            // comments, notifications and community posts remembered for it.
-            InnertubeEndpoint.forgetAccountLists();
-            CommentActions.clear();
-            NotificationActions.clear();
-            InnertubeEndpoint.clearCommentMemory();
-            ChannelEndpoint.clearCommunity();
-            KeyValueStore store = Host.storage;
-            if (store != null) {
-                store.remove("hidden_notifications_list");
-                store.remove("read_channel_dots_list");
-            }
+        if (!before.equals(sessionHash)) forgetAccount();
+    }
+
+    private static void forgetAccount() {
+        // The lists read with the old session (subscriptions, playlists, feeds) were its own, and so were the
+        // comments, notifications and community posts remembered for it.
+        InnertubeEndpoint.forgetAccountLists();
+        CommentActions.clear();
+        NotificationActions.clear();
+        InnertubeEndpoint.clearCommentMemory();
+        ChannelEndpoint.clearCommunity();
+        KeyValueStore store = Host.storage;
+        if (store != null) {
+            store.remove("hidden_notifications_list");
+            store.remove("read_channel_dots_list");
         }
+    }
+
+    /** Tells that there is no web session: the account is the one whose token the app sends ({@link PhoneAccount}). */
+    static final String PHONE_ACCOUNT_SETTING = "phone_account";
+    private static volatile String phoneToken = "";
+
+    static boolean usesPhoneAccount() {
+        try {
+            return Host.settings != null && "true".equals(Host.settings.getString(PHONE_ACCOUNT_SETTING));
+        } catch (RuntimeException notDeclared) {
+            return false;
+        }
+    }
+
+    /** The Authorization header of the app's newest signed-in request. Never logged or stored. */
+    static String phoneToken() {
+        return phoneToken;
+    }
+
+    static void notePhoneToken(String authorization) {
+        if (authorization == null || authorization.equals(phoneToken) || !authorization.startsWith("Bearer ")
+                || !usesPhoneAccount()) return;
+        phoneToken = authorization;
+        accountLoaded = false; // Maybe another account's: what belongs to the old one goes when its id differs.
     }
 
     static boolean isAnonymousRequest() {
@@ -163,7 +189,7 @@ final class YouTubeAuth {
         if (Boolean.TRUE.equals(ANONYMOUS.get())) {
             return false;
         }
-        return !sapisid.isEmpty() && !cookieHeader.isEmpty();
+        return usesPhoneAccount() ? !phoneToken.isEmpty() : !sapisid.isEmpty() && !cookieHeader.isEmpty();
     }
 
     /**
@@ -180,10 +206,31 @@ final class YouTubeAuth {
             }
             LOADING.set(Boolean.TRUE);
             try {
-                loadAccount(config);
+                if (usesPhoneAccount()) loadPhoneAccount(config);
+                else loadAccount(config);
             } finally {
                 LOADING.remove();
             }
+        }
+    }
+
+    private static void loadPhoneAccount(Config config) {
+        try {
+            org.json.JSONObject accounts = InnertubeEndpoint.request("account/accounts_list",
+                    InnertubeEndpoint.context(config), config);
+            String id = find(accounts, "datasyncIdToken");
+            if (!id.equals(datasyncId)) {
+                forgetAccount();
+                ownChannel = "";
+            }
+            datasyncId = id;
+            accountName = find(accounts, "accountName");
+            accountEmail = find(accounts, "accountByline");
+            accountPhoto = thumbnail(accounts, "accountPhoto");
+            if (ownChannel.isEmpty()) ownChannel = lookUpOwnChannel(config);
+            accountLoaded = true;
+        } catch (Exception e) {
+            Log.w("YouTubeAuth", "phone account failed: " + e);
         }
     }
 

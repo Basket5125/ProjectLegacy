@@ -933,6 +933,9 @@ public class InnertubeEndpoint implements Endpoint {
         Future<Runnable> likes = config.getYouTubeApiKey().isEmpty()
                 ? ENRICH_POOL.submit(new LikesTask(page.video, context, config.getBool("ryd_enabled", true))) : null;
 
+        Future<String> likeStatus = YouTubeAuth.signedIn() && YouTubeAuth.usesPhoneAccount()
+                ? ENRICH_POOL.submit(new PhoneAccount.LikeStatus(videoId, config)) : null;
+
         JSONObject response = post("next", watchNextPayload(videoId, config), config);
 
         JSONObject primary = firstObject(response, "videoPrimaryInfoRenderer");
@@ -947,7 +950,9 @@ public class InnertubeEndpoint implements Endpoint {
             }
             page.dateText = runs(primary.optJSONObject("dateText"));
         }
-        if (YouTubeAuth.signedIn()) page.likeStatus = findFirst(response, "likeStatus");
+        if (YouTubeAuth.signedIn()) {
+            page.likeStatus = likeStatus == null ? findFirst(response, "likeStatus") : likeStatus.get();
+        }
         JSONObject owner = firstObject(response, "videoOwnerRenderer");
         if (owner != null) {
             page.video.channel = runs(owner.optJSONObject("title"));
@@ -1903,6 +1908,10 @@ public class InnertubeEndpoint implements Endpoint {
             version = YT2009_CLIENT_VERSION;
             client.put("clientVersion", version);
         }
+        if (YouTubeAuth.signedIn() && YouTubeAuth.usesPhoneAccount() && "WEB".equals(clientName)
+                && PhoneAccount.takes(endpoint, payload)) {
+            return PhoneAccount.request(endpoint, payload, config);
+        }
 
         StringBuilder url = new StringBuilder(YOUTUBEI).append(endpoint).append("?alt=json&prettyPrint=false");
         String apiKey = config.getInnertubeApiKey();
@@ -2425,6 +2434,12 @@ public class InnertubeEndpoint implements Endpoint {
         while (keys.hasNext()) collectGuideChannels(object.opt(keys.next()), out, seen);
     }
 
+    static boolean isAccountPlaylist(String id) {
+        List<String[]> own = playlistsCache;
+        if (own != null) for (String[] playlist : own) if (playlist[0].equals(id)) return true;
+        return id.equals("WL") || id.equals("LL");
+    }
+
     /**
      * The signed-in account's playlists as youtube.com's Playlists page lists them
      * (FEplaylist_aggregation, lockupViewModel entries): {id, title, video count, thumbnail}, with
@@ -2495,7 +2510,7 @@ public class InnertubeEndpoint implements Endpoint {
     }
 
     static JSONObject request(String endpoint, JSONObject payload, Config config, String userAgent,
-                              java.util.Map<String, String> headers) throws Exception {
+                              java.util.Map<String, String> headers) throws IOException, JSONException {
         return post(endpoint, payload, config, userAgent, headers);
     }
 
@@ -3499,11 +3514,11 @@ public class InnertubeEndpoint implements Endpoint {
         return false;
     }
 
-    private static String text(JSONObject value) {
+    static String text(JSONObject value) {
         return runs(value);
     }
 
-    private static String runs(JSONObject value) {
+    static String runs(JSONObject value) {
         if (value == null) return "";
         JSONArray runs = value.optJSONArray("runs");
         if (runs == null) return value.optString("simpleText", "");

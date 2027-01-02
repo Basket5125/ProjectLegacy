@@ -1445,6 +1445,11 @@ public final class AndroidFullNextProto {
                 private int mInt7; private boolean hasInt7;
                 public PbVarious setInt7(int value) { mInt7 = value; hasInt7 = true; return this; }
                 public int getInt23() { return mInt23; }
+                // Hand-added: the counts as 5.x draws them, which reads only runs: likes 4 (5 once
+                // the user likes it), dislikes 8 (9).
+                private final java.util.Map<Integer, AndroidFullNextProto.TextRuns> mTexts =
+                        new java.util.TreeMap<Integer, AndroidFullNextProto.TextRuns>();
+                public PbVarious setText(int field, AndroidFullNextProto.TextRuns value) { mTexts.put(field, value); return this; }
                 public boolean hasInt23() { return hasInt23; }
 
                 @Override
@@ -1457,6 +1462,8 @@ public final class AndroidFullNextProto {
                     if (hasInt7) writer.writeInt32(7, mInt7);
                     if (hasInt13) writer.writeInt32(13, mInt13);
                     if (hasInt23) writer.writeInt32(23, mInt23);
+                    for (java.util.Map.Entry<Integer, AndroidFullNextProto.TextRuns> t : mTexts.entrySet())
+                        writer.writeMessage(t.getKey(), t.getValue());
                 }
 
                 @Override

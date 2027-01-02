@@ -262,6 +262,7 @@ public final class YouTubeGDataTweak extends AbstractTweak {
                     || TRUEHOSTING.equalsIgnoreCase(stripPort(request.host()));
             boolean authorized = gdata && GDataAccountEndpoint.authorized(session);
             if (gdata) YouTubeAuth.setAnonymous(!authorized);
+            if (authorized && YouTubeAuth.usesPhoneAccount()) YouTubeAuth.ensureAccount(Config.get());
             NanoHTTPD.Response r;
             try {
                 r = endpoint instanceof VideoRedirectEndpoint ? video(request, session, pathParams)

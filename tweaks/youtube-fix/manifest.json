@@ -1,0 +1,27 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.youtube-fix",
+  "name": "YouTubeFix (Root)",
+  "version": "0.1.0",
+  "author": { "name": "PLE" },
+  "description": "Only for rooted phones with Android 4.1 to 4.4. Gives the YouTube app 5.18.5 a new backend that runs inside the app: it talks to YouTube's servers itself and its own player opens the streams, up to 1080p60, with nothing going through PLE. The APK is not changed, and turning the tweak off brings the app back as it was. For more app versions, signing in, more settings and phones without root use YouTube (GData) Revival instead.",
+  "sdkVersion": 1,
+  "android": { "minSdk": 16, "maxSdk": 19 },
+  "intercept": [
+    { "host": "youtube-fix.ple.test", "schemes": ["http"], "mode": "handle" }
+  ],
+  "entryPoint": "net.ple.tweaks.ytfix.YouTubeFixTweak",
+  "requires": ["root"],
+  "settings": [
+    { "key": "ryd_enabled", "type": "bool", "label": "Show dislikes", "default": true, "description": "From Return YouTube Dislike, next to the number of likes. Start YouTube again after a change." }
+  ],
+  "features": [
+    {
+      "id": "app",
+      "label": "Change the YouTube app",
+      "description": "Writes a few hundred bytes into the copy of the app's code that Android made (/data/dalvik-cache) and puts the new backend into /data/local/ple. Everything is put back when the tweak is turned off.",
+      "requires": ["root"],
+      "withoutNote": "Without root the app cannot be changed."
+    }
+  ]
+}

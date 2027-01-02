@@ -43,6 +43,10 @@ final class GDataAccountEndpoint implements Endpoint {
     /** True when the request carries the proxy's token and the proxy holds a session. */
     static boolean authorized(NanoHTTPD.IHTTPSession session) {
         String auth = session.getHeaders().get("authorization");
+        if (YouTubeAuth.usesPhoneAccount()) {
+            YouTubeAuth.notePhoneToken(auth);
+            return auth != null && auth.startsWith("Bearer ");
+        }
         return auth != null && auth.contains(TOKEN);
     }
 

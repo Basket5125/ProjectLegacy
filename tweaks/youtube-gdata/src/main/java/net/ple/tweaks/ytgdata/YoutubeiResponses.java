@@ -3318,6 +3318,31 @@ final class YoutubeiResponses {
         results.addContent(listEntry().setRaw(rawField(51845067, shelf.toByteArray())));
     }
 
+    /** The thumbs under the video with their counts. Without an answer from Return YouTube Dislike there are no counts. */
+    static AndroidFullNextProto.VideoMetadataRenderer.PbVarious13.PbVarious likeButtons(
+            InnertubeEndpoint.Video video, int clientMajorVersion) {
+        long likes = parseCount(video.likes);
+        long dislikes = parseCount(video.dislikes);
+        AndroidFullNextProto.VideoMetadataRenderer.PbVarious13.PbVarious buttons =
+                new AndroidFullNextProto.VideoMetadataRenderer.PbVarious13.PbVarious()
+                        .setVideoId(nextRuns(video.id))
+                        .setInt2(2)
+                        .setInt3((int) Math.min(likes, Integer.MAX_VALUE))
+                        .setInt7((int) Math.min(dislikes, Integer.MAX_VALUE))
+                        .setInt13(1)
+                        .setInt23(0);
+        if (clientMajorVersion != 5) {
+            return buttons.addCount1(new AndroidFullNextProto.SimpleText().setText(likes + " likes"));
+        }
+        if (likes > 0) {
+            buttons.setText(4, nextRuns(shortNumber(likes))).setText(5, nextRuns(shortNumber(likes + 1)));
+        }
+        if (dislikes > 0) {
+            buttons.setText(8, nextRuns(shortNumber(dislikes))).setText(9, nextRuns(shortNumber(dislikes + 1)));
+        }
+        return buttons;
+    }
+
     /**
      * The watch page: video metadata, channel with subscribe button, related videos. Apps from
      * version 12 get the metadata as slimVideoMetadataRenderer: they still parse
@@ -3343,14 +3368,7 @@ final class YoutubeiResponses {
                 .setAllowRatings(1)
                 .setIsLimitedState(0)
                 .addPb13(new AndroidFullNextProto.VideoMetadataRenderer.PbVarious13().addPb(
-                        new AndroidFullNextProto.VideoMetadataRenderer.PbVarious13.PbVarious()
-                                .setVideoId(nextRuns(video.id))
-                                .addCount1(new AndroidFullNextProto.SimpleText().setText(likes + " likes"))
-                                .setInt2(2)
-                                .setInt3((int) Math.min(likes, Integer.MAX_VALUE))
-                                .setInt7((int) Math.min(parseCount(video.dislikes), Integer.MAX_VALUE))
-                                .setInt13(1)
-                                .setInt23(0)));
+                        likeButtons(video, clientMajorVersion)));
 
         AndroidFullNextProto.AuthorRendererData.SubscribeButtonData.SubContents subscribe =
                 nextSubscribeButton(channelId, page.subscribers);
