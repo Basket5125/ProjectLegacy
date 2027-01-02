@@ -350,6 +350,10 @@ func (e *engine) incoming(ev *waevents.Message) {
 	if !ok {
 		return
 	}
+	if parent, ok := copyOf(ev.Message); ok && (parent == "" || e.db.has(m.Chat, parent)) {
+		e.log.Info().Msg("HD copy of a photo or video left out")
+		return
+	}
 	chat, _ := types.ParseJID(m.Chat)
 	m.Name = e.name(chat)
 	if m.Mine {
@@ -449,6 +453,9 @@ func (e *engine) history(ev *waevents.HistorySync) {
 		for _, h := range c.GetMessages() {
 			parsed, err := wa.ParseWebMessage(jid, h.GetMessage())
 			if err != nil {
+				continue
+			}
+			if _, copied := copyOf(parsed.Message); copied {
 				continue
 			}
 			m, ok := e.stored(parsed)

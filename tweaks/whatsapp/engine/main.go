@@ -64,6 +64,11 @@ func run(data, listen, dns, token string, log zerolog.Logger) error {
 		return err
 	}
 	defer db.Close()
+	if n, err := db.dropCopies(); err != nil {
+		log.Warn().Err(err).Msg("HD copies not looked for")
+	} else if n > 0 {
+		log.Info().Int("messages", n).Msg("doubled photos and videos removed")
+	}
 	e := &engine{ctx: ctx, db: db, log: log, out: newEvents(os.Stdout), live: newLive()}
 	if err = e.open(filepath.Join(data, "session.db")); err != nil {
 		return err

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/polymorfa/hypermeow/proto/waE2E"
+	"google.golang.org/protobuf/proto"
 	_ "modernc.org/sqlite"
 )
 
@@ -101,6 +103,59 @@ func (s *store) save(list []message) ([]bool, error) {
 		}
 	}
 	return fresh, tx.Commit()
+}
+
+func (s *store) has(chat, id string) bool {
+	n := 0
+	return s.QueryRow(`SELECT COUNT(*) FROM messages WHERE chat=? AND id=?`, chat, id).Scan(&n) == nil && n > 0
+}
+
+// dropCopies removes, once, the HD copies that were stored as messages of their own before copyOf was there. The app's
+// own database follows with the next import. A copy whose first upload is not here stays.
+func (s *store) dropCopies() (int, error) {
+	version := 0
+	if err := s.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version > 0 {
+		return 0, err
+	}
+	rows, err := s.Query(`SELECT m.chat,m.id,x.payload FROM messages m JOIN message_details x ON x.chat=m.chat AND x.id=m.id
+		WHERE m.text LIKE '[Photo]%' OR m.text LIKE '[Video]%'`)
+	if err != nil {
+		return 0, err
+	}
+	var found [][3]string
+	for rows.Next() {
+		var chat, id string
+		var payload []byte
+		if err = rows.Scan(&chat, &id, &payload); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		var m waE2E.Message
+		if proto.Unmarshal(payload, &m) != nil {
+			continue
+		}
+		if parent, ok := copyOf(&m); ok && parent != "" {
+			found = append(found, [3]string{chat, id, parent})
+		}
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return 0, err
+	}
+	dropped := 0
+	for _, f := range found {
+		if !s.has(f[0], f[2]) {
+			continue
+		}
+		for _, q := range []string{`DELETE FROM messages WHERE chat=? AND id=?`, `DELETE FROM message_details WHERE chat=? AND id=?`} {
+			if _, err = s.Exec(q, f[0], f[1]); err != nil {
+				return dropped, err
+			}
+		}
+		dropped++
+	}
+	_, err = s.Exec(`PRAGMA user_version=1`)
+	return dropped, err
 }
 
 type execer interface {

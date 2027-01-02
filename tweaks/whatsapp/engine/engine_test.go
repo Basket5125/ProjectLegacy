@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/polymorfa/hypermeow/proto/waCommon"
 	"github.com/polymorfa/hypermeow/proto/waE2E"
 	"github.com/purpshell/meowcaller"
 	"google.golang.org/protobuf/proto"
@@ -217,5 +218,44 @@ func TestNewestMessageOfEachChat(t *testing.T) {
 	list, err := s.newest(2)
 	if err != nil || len(list) != 2 || list[0].ID != "C" || list[1].ID != "B" || !list[1].Mine {
 		t.Fatal(list, err)
+	}
+}
+
+func TestHDCopiesAreNoMessagesOfTheirOwn(t *testing.T) {
+	image := func(kind waE2E.MessageAssociation_AssociationType, parent string) *waE2E.Message {
+		return &waE2E.Message{ImageMessage: &waE2E.ImageMessage{}, MessageContextInfo: &waE2E.MessageContextInfo{
+			MessageAssociation: &waE2E.MessageAssociation{AssociationType: kind.Enum(),
+				ParentMessageKey: &waCommon.MessageKey{ID: proto.String(parent)}}}}
+	}
+	plain := &waE2E.Message{ImageMessage: &waE2E.ImageMessage{ContextInfo: &waE2E.ContextInfo{
+		PairedMediaType: waE2E.ContextInfo_SD_IMAGE_PARENT.Enum()}}}
+	hd := image(waE2E.MessageAssociation_HD_IMAGE_DUAL_UPLOAD, "SD")
+	lost := image(waE2E.MessageAssociation_HD_IMAGE_DUAL_UPLOAD, "GONE")
+	album := image(waE2E.MessageAssociation_MEDIA_ALBUM, "SD")
+	paired := &waE2E.Message{ImageMessage: &waE2E.ImageMessage{ContextInfo: &waE2E.ContextInfo{
+		PairedMediaType: waE2E.ContextInfo_HD_IMAGE_CHILD.Enum()}}}
+	for m, want := range map[*waE2E.Message]bool{plain: false, hd: true, album: false, paired: true, {}: false} {
+		if _, ok := copyOf(m); ok != want {
+			t.Errorf("copy %v, want %v: %v", ok, want, m)
+		}
+	}
+	s := testStore(t)
+	var list []message
+	for id, m := range map[string]*waE2E.Message{"SD": plain, "HD": hd, "LOST": lost, "ALBUM": album} {
+		b, _ := proto.Marshal(m)
+		list = append(list, message{Chat: "1@s.whatsapp.net", ID: id, Text: "[Photo]", Time: 10, payload: b})
+	}
+	if _, err := s.save(list); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.dropCopies(); n != 1 || err != nil {
+		t.Fatal(n, err)
+	}
+	if s.has("1@s.whatsapp.net", "HD") || !s.has("1@s.whatsapp.net", "SD") || !s.has("1@s.whatsapp.net", "LOST") ||
+		!s.has("1@s.whatsapp.net", "ALBUM") {
+		t.Fatal("wrong messages removed")
+	}
+	if n, err := s.dropCopies(); n != 0 || err != nil {
+		t.Fatal("not only once", n, err)
 	}
 }
