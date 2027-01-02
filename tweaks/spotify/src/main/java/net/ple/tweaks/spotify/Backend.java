@@ -25,6 +25,7 @@ final class Backend {
     private static final String JSON = "application/json";
     /** How long an answer waits for the queue once everything else is there. */
     private static final int QUEUE_MS = 250;
+    private static final int MIX_MS = 8000;
     final Catalog catalog;
     final Files files;
     final Covers covers;
@@ -33,6 +34,8 @@ final class Backend {
     private final Collection collection;
     private final Playlists playlists;
     private final Radio radio;
+    /** True once the app asks for what comes after a song instead of playing the search results. */
+    volatile boolean ownQueue;
     private final Log log;
     private final AtomicInteger searches = new AtomicInteger();
     /** Requests of the app, and the parts of one request; separate, so that a request never waits for itself. */
@@ -103,6 +106,9 @@ final class Backend {
             if (uri.startsWith("hm://radio/")) {
                 return radio.answer(uri.substring("hm://radio/".length()), m);
             }
+            if (uri.startsWith(AppQueue.URL + "spotify:track:")) {
+                return next(uri.substring(AppQueue.URL.length() + "spotify:track:".length()));
+            }
             if (uri.startsWith("hm://radio-apollo/")) {
                 return json(radio.all());
             }
@@ -117,6 +123,32 @@ final class Backend {
             return new Mercury.Reply(500, null);
         }
         return Mercury.Reply.notFound();
+    }
+
+    /**
+     * What YouTube Music plays after a song. The player takes only a plain list of uris here, and never asks for a
+     * second page. It starts the song only after this answer, so without a mix the answer is an empty list.
+     */
+    private Mercury.Reply next(String song) throws JSONException {
+        final String video = Ids.videoId(Ids.unbase62(song));
+        JSONArray tracks = new JSONArray();
+        List<Song> mix = new ArrayList<Song>();
+        try {
+            mix = parts.submit(new Callable<List<Song>>() {
+                public List<Song> call() throws IOException {
+                    return catalog.mix(video);
+                }
+            }).get(MIX_MS, TimeUnit.MILLISECONDS);
+        } catch (Exception e) {
+            log.info("nothing to play after the song: " + e);
+        }
+        for (Song s : mix) {
+            if (!s.videoId.equals(video)) {
+                tracks.put("spotify:track:" + Ids.base62(Ids.track(s.videoId)));
+            }
+        }
+        log.debug("queue after " + song + ": " + tracks.length() + " songs");
+        return json(new JSONObject().put("tracks", tracks));
     }
 
     // ------------------------------------------------------------------ metadata
@@ -197,7 +229,7 @@ final class Backend {
             public JSONObject call() throws Exception {
                 current(turn);
                 JSONObject songs = list("search-tracks", text, 20);
-                if (songs.getJSONArray("hits").length() > 0) {
+                if (!ownQueue && songs.getJSONArray("hits").length() > 0) {
                     current(turn);
                     mix.set(mix(songs.getJSONArray("hits").getJSONObject(0).getString("uri")));
                 }
@@ -245,7 +277,7 @@ final class Backend {
         });
     }
 
-    /** The app plays through the songs of the answer, so the mix goes behind the ones that were found. */
+    /** Without {@link AppQueue} the app plays through the songs of the answer, so the mix goes behind the ones that were found. */
     private void queue(JSONArray hits, Future<List<Song>> mix) throws JSONException {
         List<Song> more;
         try {

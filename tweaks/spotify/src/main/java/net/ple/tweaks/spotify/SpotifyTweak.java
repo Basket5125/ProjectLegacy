@@ -112,6 +112,15 @@ public final class SpotifyTweak extends AbstractTweak {
                 } catch (IOException e) {
                     log.info("setup: " + e.getMessage());
                 }
+                try {
+                    backend.ownQueue = AppQueue.set(root, ctx.dataDir(), ctx.installedPackagePath(AppLibrary.PACKAGE), true);
+                } catch (IOException e) {
+                    log.info("queue: " + e.getMessage());
+                } catch (RuntimeException e) {
+                    log.info("queue: " + e);
+                }
+                log.info(backend.ownQueue ? "songs from the search go on with YouTube Music's queue"
+                        : "songs from the search go on with the other results");
             }
         };
         t.setDaemon(true);
@@ -128,6 +137,13 @@ public final class SpotifyTweak extends AbstractTweak {
         TweakContext ctx = context();
         RootAccess root = ctx == null ? null : ctx.root(FEATURE);
         if (root != null) {
+            try {
+                AppQueue.set(root, ctx.dataDir(), ctx.installedPackagePath(AppLibrary.PACKAGE), false);
+            } catch (IOException e) {
+                ctx.log().info("putting the search queue back: " + e.getMessage());
+            } catch (RuntimeException e) {
+                ctx.log().info("putting the search queue back: " + e);
+            }
             try {
                 AppLibrary.replace(root, ctx.dataDir(), AppLibrary.SPOTIFY_KEY,
                         AppLibrary.modulus(((RSAPrivateKey) key(ctx)).getModulus()));
