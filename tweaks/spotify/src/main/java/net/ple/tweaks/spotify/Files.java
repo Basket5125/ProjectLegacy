@@ -43,7 +43,7 @@ final class Files {
         int from = Bytes.i32(p, 38) * 4;
         int to = Bytes.i32(p, 42) * 4;
         try {
-            Audio.Entry e = audio.open(id);
+            Audio.Entry e = audio.play(id);
             to = Math.min(to, e.size);
             log.debug("audio " + e.video + " " + e.kbps + " kbps, bytes " + from + "-" + to + " of " + e.size);
             // headers: {u16 length, id, value}, ended by a length of 0; 3 = file size in words, 6 = number of parts

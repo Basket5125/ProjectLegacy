@@ -37,6 +37,8 @@ public final class SpotifyTweak extends AbstractTweak {
     /** The setting "source" that uses the user's own account. */
     private static final String ACCOUNT = "Spotify account";
 
+    private Backend running;
+
     @Override
     public void onLoad(final TweakContext ctx) throws Exception {
         super.onLoad(ctx);
@@ -63,7 +65,8 @@ public final class SpotifyTweak extends AbstractTweak {
         Catalog catalog = new Catalog(new YouTube(web, "en", region), new Store(new File(dir, "ids.txt")));
         final Account account = new Account(web, new File(dir, "account.txt"));
         if (ACCOUNT.equals(ctx.settings().getString("source"))) {
-            catalog.spotify = new Spotify(account, catalog.store, region, new Spotify.Notice() {
+            catalog.spotify = new Spotify(account, catalog.store, region, new File(dir, "home.txt"),
+                    new Spotify.Notice() {
                 public void show(String title, String text, String url) {
                     ctx.notifyUser(title, text, url);
                 }
@@ -71,11 +74,13 @@ public final class SpotifyTweak extends AbstractTweak {
             catalog.spotify.signIn();
         } else if (account.signedIn()) {
             account.signOut();
+            new File(dir, "home.txt").delete();
         }
         long cache = Math.max(100, Math.min(2000, ctx.settings().getLong("cacheMb"))) * 1024L * 1024L;
         final Covers covers = new Covers(catalog, web);
         final Backend backend = new Backend(catalog, new Audio(catalog, web, new Converter(dir),
                 new File(dir, "audio"), cache, log), covers, dir, log);
+        running = backend;
         final RootAccess root = ctx.root(FEATURE);
         final Setup setup = root == null ? null : new Setup(ctx, root, backend, log,
                 AppLibrary.modulus(((RSAPrivateKey) key).getModulus()));
@@ -205,6 +210,10 @@ public final class SpotifyTweak extends AbstractTweak {
 
     @Override
     public void onDisable() throws Exception {
+        if (running != null) {
+            running.close();
+            running = null;
+        }
         TweakContext ctx = context();
         RootAccess root = ctx == null ? null : ctx.root(FEATURE);
         if (root != null) {

@@ -1,6 +1,5 @@
 package net.ple.tweaks.spotify;
 
-import java.math.BigInteger;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 
@@ -140,31 +139,42 @@ final class Ids {
         return id.length == 20 && id[0] >= SMALL && id[0] <= LARGE && id[1] == 't' && id[2] == 'm';
     }
 
+    /** An answer has hundreds of these; BigInteger took most of a second for a queue on a phone of 2013. */
     static String base62(byte[] gid) {
-        BigInteger n = new BigInteger(1, gid);
-        BigInteger base = BigInteger.valueOf(62);
+        int[] n = new int[8];
+        for (int i = 0; i < 8; i++) {
+            n[i] = Bytes.u16(gid, i * 2);
+        }
         char[] c = new char[22];
         for (int i = 21; i >= 0; i--) {
-            BigInteger[] q = n.divideAndRemainder(base);
-            c[i] = B62.charAt(q[1].intValue());
-            n = q[0];
+            int rest = 0;
+            for (int k = 0; k < 8; k++) {
+                int v = rest << 16 | n[k];
+                n[k] = v / 62;
+                rest = v % 62;
+            }
+            c[i] = B62.charAt(rest);
         }
         return new String(c);
     }
 
     static byte[] unbase62(String s) {
-        BigInteger n = BigInteger.ZERO;
+        int[] n = new int[8];
         for (int i = 0; i < s.length(); i++) {
-            int v = B62.indexOf(s.charAt(i));
-            if (v < 0) {
+            int carry = B62.indexOf(s.charAt(i));
+            if (carry < 0) {
                 throw new IllegalArgumentException("bad id");
             }
-            n = n.multiply(BigInteger.valueOf(62)).add(BigInteger.valueOf(v));
+            for (int k = 7; k >= 0; k--) {
+                int v = n[k] * 62 + carry;
+                n[k] = v & 0xffff;
+                carry = v >>> 16;
+            }
         }
-        byte[] b = n.toByteArray();
         byte[] r = new byte[16];
-        for (int i = 0; i < 16 && i < b.length; i++) {
-            r[15 - i] = b[b.length - 1 - i];
+        for (int i = 0; i < 8; i++) {
+            r[i * 2] = (byte) (n[i] >>> 8);
+            r[i * 2 + 1] = (byte) n[i];
         }
         return r;
     }

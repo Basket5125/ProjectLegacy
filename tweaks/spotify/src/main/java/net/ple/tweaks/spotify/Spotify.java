@@ -1,8 +1,10 @@
 package net.ple.tweaks.spotify;
 
+import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +38,10 @@ final class Spotify {
     private static final int MAX_RELEASES = 60;
     private static final long PAUSE_MS = 20000L;
     private static final long HOME_MS = 30 * 60 * 1000L;
+    /** An older copy of the start page is not worth showing. */
+    private static final long OLD_MS = 7 * 24 * 3600 * 1000L;
+    /** Questions about metadata on their way at the same time; what comes meanwhile goes into one question. */
+    private static final int ASKING = 2;
     final Account account;
     private final Store store;
     private final String country;
@@ -44,15 +50,27 @@ final class Spotify {
     private final Map<String, Proto.Msg> known = memory(4000);
     private final Map<String, String> names = memory(200);
     private final Map<String, Page> pages = memory(30);
+    /** Songs of search answers: enough to find their sound, before Spotify tells everything about them. */
+    private final Map<String, Song> seen = memory(300);
+    private final LinkedHashMap<String, Flight> waiting = new LinkedHashMap<String, Flight>();
+    private final Map<String, Flight> flying = new HashMap<String, Flight>();
+    private int questions;
+    private final Lines homeFile;
+    private final Object homeLock = new Object();
+    private List<Page.Section> shelves;
+    private long shelvesAt;
+    private boolean refreshing;
     private final Object linking = new Object();
     private Link link;
+    private boolean closed;
     private long failed;
     private boolean asking;
 
-    Spotify(Account account, Store store, String country, Notice notice, Log log) {
+    Spotify(Account account, Store store, String country, File home, Notice notice, Log log) {
         this.account = account;
         this.store = store;
         this.country = country;
+        this.homeFile = new Lines(home);
         this.notice = notice;
         this.log = log;
     }
@@ -88,6 +106,9 @@ final class Spotify {
                     notice.show("Spotify code: " + c.code, "Type it on spotify.com/pair, on any device where you are "
                             + "signed in to Spotify.", c.address);
                     boolean done = account.await(c);
+                    if (done) {
+                        forgetHome();
+                    }
                     notice.show(done ? "Your Spotify account is connected" : "The Spotify code ran out",
                             done ? "Close Spotify and open it again." : "Open Spotify to get a new one.", c.address);
                 } catch (IOException e) {
@@ -105,8 +126,21 @@ final class Spotify {
         t.start();
     }
 
+    /** The tweak is being turned off or replaced. */
+    void close() {
+        synchronized (linking) {
+            closed = true;
+            if (link != null) {
+                link.close();
+            }
+        }
+    }
+
     private Link link() throws IOException {
         synchronized (linking) {
+            if (closed) {
+                throw new IOException("the tweak is off");
+            }
             if (link == null || !link.isOpen()) {
                 if (System.currentTimeMillis() - failed < PAUSE_MS) {
                     throw new IOException("no connection to Spotify");
@@ -250,11 +284,83 @@ final class Spotify {
         return new JSONObject(Bytes.utf8(r.parts.get(0)));
     }
 
+    /** Nearly half of a search answer; an old phone needs long to take it apart. */
+    private static final String[] UNUSED = {"podcasts", "episodes", "users", "genres", "topResultsV2"};
+
+    /** JSON text without what is in the objects of these names. */
+    static byte[] without(byte[] json, String... names) {
+        byte[][] starts = new byte[names.length][];
+        for (int n = 0; n < names.length; n++) {
+            starts[n] = Bytes.utf8("\"" + names[n] + "\":{");
+        }
+        byte[] out = new byte[json.length];
+        int size = 0;
+        int from = 0;
+        for (int i = 0; i < json.length; i++) {
+            if (json[i] != '"') {
+                continue;
+            }
+            for (byte[] start : starts) {
+                if (!startsWith(json, i, start)) {
+                    continue;
+                }
+                int end = objectEnd(json, i + start.length - 1);
+                if (end < 0) {
+                    return json; // not whole
+                }
+                int length = i + start.length - from;
+                System.arraycopy(json, from, out, size, length);
+                size += length;
+                from = end;
+                i = end;
+                break;
+            }
+        }
+        System.arraycopy(json, from, out, size, json.length - from);
+        return Bytes.slice(out, 0, size + json.length - from);
+    }
+
+    private static boolean startsWith(byte[] b, int at, byte[] start) {
+        if (at + start.length > b.length) {
+            return false;
+        }
+        for (int i = 1; i < start.length; i++) {
+            if (b[at + i] != start[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Where the object that begins at {@code at} has its closing bracket, or -1. */
+    private static int objectEnd(byte[] b, int at) {
+        int depth = 0;
+        boolean text = false;
+        for (int i = at; i < b.length; i++) {
+            byte c = b[i];
+            if (text) {
+                if (c == '\\') {
+                    i++;
+                } else if (c == '"') {
+                    text = false;
+                }
+            } else if (c == '"') {
+                text = true;
+            } else if (c == '{') {
+                depth++;
+            } else if (c == '}' && --depth == 0) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     private JSONObject ask(String name, String hash, JSONObject variables) throws IOException, JSONException {
         JSONObject q = new JSONObject().put("operationName", name).put("variables", variables).put("extensions",
                 new JSONObject().put("persistedQuery", new JSONObject().put("version", 1).put("sha256Hash", hash)));
         Web.Answer a = account.call("POST", PARTNER, JSON, JSON, Bytes.utf8(q.toString()));
-        JSONObject data = a.status == 200 ? new JSONObject(Bytes.utf8(a.body)).optJSONObject("data") : null;
+        JSONObject data = a.status == 200 ? new JSONObject(Bytes.utf8(without(a.body, UNUSED))).optJSONObject("data")
+                : null;
         if (data == null) {
             throw new IOException("Spotify answered " + a.status + " to " + name);
         }
@@ -270,29 +376,105 @@ final class Spotify {
 
     /** Asks for everything of the list that is not known yet, many at once. */
     void load(int kind, List<byte[]> gids) throws IOException {
-        List<String> wanted = new ArrayList<String>();
-        for (byte[] g : gids) {
-            String u = uri(kind, g);
-            if (!known.containsKey(u) && !wanted.contains(u)) {
-                wanted.add(u);
+        List<Flight> mine = new ArrayList<Flight>();
+        synchronized (waiting) {
+            for (byte[] g : gids) {
+                String u = uri(kind, g);
+                if (known.containsKey(u)) {
+                    continue;
+                }
+                Flight f = flying.containsKey(u) ? flying.get(u) : waiting.get(u);
+                if (f == null) {
+                    f = new Flight(u, kind);
+                    waiting.put(u, f);
+                }
+                mine.add(f);
             }
         }
-        for (int at = 0; at < wanted.size(); at += BATCH) {
-            Proto q = new Proto().msg(1, new Proto().str(1, country).str(2, "premium"));
-            for (String u : wanted.subList(at, Math.min(wanted.size(), at + BATCH))) {
-                q.msg(2, new Proto().str(1, u).msg(2, new Proto().num(1, kind)));
-            }
-            Web.Answer a = account.call("POST", META, PROTO, PROTO, q.build());
-            if (a.status != 200) {
-                throw new IOException("Spotify answered " + a.status + " about metadata");
-            }
-            for (byte[] list : Proto.parse(a.body).all(2)) {
-                for (byte[] one : Proto.parse(list).all(3)) {
-                    Proto.Msg e = Proto.parse(one);
-                    byte[] value = e.msg(3).bytes(2);
-                    if (value != null) {
-                        known.put(e.str(2), Proto.parse(value));
+        for (Flight f : mine) {
+            while (true) {
+                List<Flight> batch = new ArrayList<Flight>();
+                synchronized (waiting) {
+                    while (!f.done && (questions >= ASKING || !waiting.containsKey(f.uri))) {
+                        try {
+                            waiting.wait();
+                        } catch (InterruptedException e) {
+                            throw new IOException("interrupted");
+                        }
                     }
+                    if (f.done) {
+                        break;
+                    }
+                    // this thread asks, also for what the others wait for
+                    waiting.remove(f.uri);
+                    batch.add(f);
+                    for (Flight other : new ArrayList<Flight>(waiting.values())) {
+                        if (batch.size() < BATCH) {
+                            waiting.remove(other.uri);
+                            batch.add(other);
+                        }
+                    }
+                    for (Flight b : batch) {
+                        flying.put(b.uri, b);
+                    }
+                    questions++;
+                }
+                fly(batch);
+            }
+            if (f.failed != null) {
+                throw new IOException(f.failed);
+            }
+        }
+    }
+
+    /** Something Spotify is or will be asked about. */
+    private static final class Flight {
+        final String uri;
+        final int kind;
+        boolean done;
+        String failed;
+
+        Flight(String uri, int kind) {
+            this.uri = uri;
+            this.kind = kind;
+        }
+    }
+
+    private void fly(List<Flight> batch) {
+        String failed = "the question about metadata broke off";
+        try {
+            metadata(batch);
+            failed = null;
+        } catch (IOException e) {
+            failed = String.valueOf(e.getMessage());
+        } finally {
+            synchronized (waiting) {
+                questions--;
+                for (Flight f : batch) {
+                    f.done = true;
+                    f.failed = failed;
+                    flying.remove(f.uri);
+                }
+                waiting.notifyAll();
+            }
+        }
+    }
+
+    private void metadata(List<Flight> batch) throws IOException {
+        Proto q = new Proto().msg(1, new Proto().str(1, country).str(2, "premium"));
+        for (Flight f : batch) {
+            q.msg(2, new Proto().str(1, f.uri).msg(2, new Proto().num(1, f.kind)));
+        }
+        Web.Answer a = account.call("POST", META, PROTO, PROTO, q.build());
+        if (a.status != 200) {
+            throw new IOException("Spotify answered " + a.status + " about metadata");
+        }
+        for (byte[] list : Proto.parse(a.body).all(2)) {
+            for (byte[] one : Proto.parse(list).all(3)) {
+                Proto.Msg e = Proto.parse(one);
+                byte[] value = e.msg(3).bytes(2);
+                if (value != null) {
+                    known.put(e.str(2), Proto.parse(value));
                 }
             }
         }
@@ -359,6 +541,12 @@ final class Spotify {
         return t == null ? null : song(t);
     }
 
+    /** Title, artist and length, from the last searches when it was there; for more see {@link #song(byte[])}. */
+    Song outline(byte[] gid) throws IOException {
+        Song s = known.containsKey(uri(TRACK, gid)) ? null : seen.get(uri(TRACK, gid));
+        return s != null ? s : song(gid);
+    }
+
     List<Song> songs(List<byte[]> gids) throws IOException {
         load(TRACK, gids);
         List<Song> r = new ArrayList<Song>();
@@ -386,6 +574,21 @@ final class Spotify {
 
     /** An album with its songs, or null. */
     Page album(byte[] gid) throws IOException {
+        Page p = cover(gid);
+        if (p != null) {
+            list(p, songs(tracks(gid)));
+        }
+        return p;
+    }
+
+    /** The ids of the songs of an album. */
+    List<byte[]> tracks(byte[] album) throws IOException {
+        Proto.Msg a = one(ALBUM, album);
+        return a == null ? new ArrayList<byte[]>() : tracksOf(a);
+    }
+
+    /** An album without its songs, or null. */
+    Page cover(byte[] gid) throws IOException {
         Proto.Msg a = one(ALBUM, gid);
         if (a == null) {
             return null;
@@ -397,7 +600,6 @@ final class Spotify {
         p.artistGid = a.msg(3).bytes(1);
         p.thumb = picture(a.msg(17));
         p.subtitle = String.valueOf(signed(a.msg(6), 1));
-        list(p, songs(tracksOf(a)));
         return p;
     }
 
@@ -559,18 +761,57 @@ final class Spotify {
 
     /** What Spotify plays after a song, or the radio of an album, artist or playlist. */
     List<Song> radio(String seed, long salt) throws IOException, JSONException {
+        String key = "radio " + seed + " " + salt + " " + System.currentTimeMillis() / HOME_MS;
+        Page before = pages.get(key);
+        if (before != null) {
+            return before.songs();
+        }
         String[] p = seed.split(":");
         JSONObject o = get("hm://radio-apollo/v3/tracks/spotify:station:" + p[p.length - 2] + ":" + p[p.length - 1]
                 + "?autoplay=true&count=50&salt=" + salt % 1000000);
-        List<byte[]> gids = new ArrayList<byte[]>();
-        JSONArray tracks = o.optJSONArray("tracks");
+        List<Song> songs = stationSongs(o.optJSONArray("tracks"));
+        Page page = new Page();
+        list(page, songs);
+        if (salt == 0) {
+            pages.put(key, page);
+        }
+        return songs;
+    }
+
+    /** The songs as the station itself tells them: all a queue needs, without asking about each one. */
+    static List<Song> stationSongs(JSONArray tracks) throws JSONException {
+        List<Song> r = new ArrayList<Song>();
         for (int i = 0; tracks != null && i < tracks.length(); i++) {
-            String uri = tracks.getJSONObject(i).optString("uri");
-            if (uri.startsWith("spotify:track:") && gid(uri) != null) {
-                gids.add(gid(uri));
+            JSONObject t = tracks.getJSONObject(i);
+            JSONObject about = at(t, "metadata");
+            if (!text(t, "uri").startsWith("spotify:track:")) {
+                continue;
+            }
+            Song s = new Song("", text(about, "title"), text(about, "artist_name"));
+            s.gid = gid(text(t, "uri"));
+            s.albumGid = gid(text(t, "album_uri"));
+            s.artistGid = gid(text(t, "artist_uri"));
+            s.album = text(about, "album_title");
+            s.thumb = address(text(about, "image_url"));
+            if (s.gid != null && s.albumGid != null && s.artistGid != null) {
+                r.add(s);
             }
         }
-        return songs(gids);
+        return r;
+    }
+
+    /** Asks about the songs of a queue and their albums at once; the app does it one by one. */
+    void loadAll(List<Song> songs) throws IOException {
+        List<byte[]> tracks = new ArrayList<byte[]>();
+        List<byte[]> albums = new ArrayList<byte[]>();
+        for (Song s : songs) {
+            if (s.gid != null) {
+                tracks.add(s.gid);
+                albums.add(s.albumGid);
+            }
+        }
+        load(TRACK, tracks);
+        load(ALBUM, albums);
     }
 
     /** Stations Spotify recommends, as {@link Radio#all} lists them. */
@@ -598,7 +839,7 @@ final class Spotify {
             return p;
         }
         JSONObject o = at(ask("searchDesktop", SEARCH, new JSONObject().put("searchTerm", text).put("offset", 0)
-                .put("limit", limit).put("numberOfTopResults", 5).put("includeAudiobooks", false)
+                .put("limit", limit).put("numberOfTopResults", 1).put("includeAudiobooks", false)
                 .put("includeArtistHasConcertsField", false).put("includePreReleases", false)
                 .put("includeAuthors", false)), "searchV2");
         if (o.length() == 0) {
@@ -607,7 +848,11 @@ final class Spotify {
         p = new Page();
         Page.Section s = new Page.Section();
         for (JSONObject t : items(at(o, "tracksV2"))) {
-            add(s.items, trackItem(at(t, "item", "data")));
+            Item i = trackItem(at(t, "item", "data"));
+            add(s.items, i);
+            if (i != null) {
+                seen.put(uri(TRACK, i.song.gid), i.song);
+            }
         }
         for (JSONObject a : items(at(o, "albumsV2"))) {
             add(s.items, albumItem(at(a, "data")));
@@ -653,7 +898,7 @@ final class Spotify {
         }
         s.artists = each;
         s.album = text(album, "name");
-        s.durationSec = at(t, "duration").optInt("totalMilliseconds") / 1000;
+        s.durationSec = (at(t, "duration").optInt("totalMilliseconds") + 500) / 1000;
         s.thumb = source(at(album, "coverArt"));
         return s.gid == null || s.albumGid == null || s.artistGid == null ? null : Item.ofSong(s);
     }
@@ -718,19 +963,135 @@ final class Spotify {
 
     /** The shelves of the account's start page: playlists, albums and artists. */
     List<Page.Section> home() throws IOException, JSONException {
-        String key = "home " + System.currentTimeMillis() / HOME_MS;
-        Page p = pages.get(key);
-        if (p != null) {
-            return p.sections;
+        synchronized (homeLock) {
+            if (shelves == null) {
+                readHome();
+            }
+            long age = System.currentTimeMillis() - shelvesAt;
+            if (shelves != null && age < OLD_MS) {
+                if (age > HOME_MS) {
+                    refreshHome();
+                }
+                return shelves;
+            }
         }
+        return askHome();
+    }
+
+    private void refreshHome() {
+        if (refreshing) {
+            return;
+        }
+        refreshing = true;
+        Thread t = new Thread("spotify-home") {
+            @Override
+            public void run() {
+                try {
+                    askHome();
+                } catch (IOException e) {
+                    log.debug("start page: " + e.getMessage());
+                } catch (JSONException e) {
+                    log.debug("start page: " + e.getMessage());
+                } finally {
+                    synchronized (homeLock) {
+                        refreshing = false;
+                    }
+                }
+            }
+        };
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private void readHome() {
+        List<String> lines = homeFile.read();
+        try {
+            if (lines.size() > 1) {
+                shelves = saved(new JSONArray(lines.get(1)));
+                shelvesAt = Long.parseLong(lines.get(0));
+            }
+        } catch (JSONException e) {
+            log.debug("the kept start page is unreadable");
+        } catch (NumberFormatException e) {
+            shelves = null;
+        }
+    }
+
+    /** Another account has another start page. */
+    void forgetHome() {
+        synchronized (homeLock) {
+            shelves = null;
+            shelvesAt = 0;
+            homeFile.write("");
+        }
+    }
+
+    static JSONArray save(List<Page.Section> shelves) throws JSONException {
+        JSONArray r = new JSONArray();
+        for (Page.Section s : shelves) {
+            JSONArray items = new JSONArray();
+            for (Item i : s.items) {
+                items.put(new JSONArray().put(i.type).put(Bytes.hex(i.gid)).put(i.title).put(i.subtitle).put(i.thumb)
+                        .put(i.owner));
+            }
+            r.put(new JSONArray().put(s.title).put(items));
+        }
+        return r;
+    }
+
+    static List<Page.Section> saved(JSONArray shelves) throws JSONException {
+        List<Page.Section> r = new ArrayList<Page.Section>();
+        for (int n = 0; n < shelves.length(); n++) {
+            Page.Section s = new Page.Section();
+            s.title = shelves.getJSONArray(n).getString(0);
+            JSONArray items = shelves.getJSONArray(n).getJSONArray(1);
+            for (int k = 0; k < items.length(); k++) {
+                JSONArray o = items.getJSONArray(k);
+                Item i = new Item();
+                i.type = o.getInt(0);
+                i.gid = Bytes.unhex(o.getString(1));
+                i.title = o.getString(2);
+                i.subtitle = o.getString(3);
+                i.thumb = o.getString(4);
+                i.owner = o.getString(5);
+                s.items.add(i);
+            }
+            r.add(s);
+        }
+        return r;
+    }
+
+    /** Opens the connection and looks for a newer start page while the app is still starting. */
+    void warmUp() {
+        if (!ready()) {
+            return;
+        }
+        try {
+            link();
+            home();
+            // the search is on another server; this opens the connection to it, the answer does not matter
+            account.call("GET", "https://api-partner.spotify.com/", null, null, null);
+        } catch (IOException e) {
+            log.debug("Spotify: " + e.getMessage());
+        } catch (JSONException e) {
+            log.debug("start page: " + e.getMessage());
+        }
+    }
+
+    private List<Page.Section> askHome() throws IOException, JSONException {
         Web.Answer a = account.call("GET", "/homeview/v1/home", JSON, null, null);
         if (a.status != 200) {
             throw new IOException("Spotify answered " + a.status + " about the start page");
         }
-        p = new Page();
-        p.sections.addAll(shelves(new JSONObject(Bytes.utf8(a.body))));
-        pages.put(key, p);
-        return p.sections;
+        List<Page.Section> r = shelves(new JSONObject(Bytes.utf8(a.body)));
+        if (!r.isEmpty()) {
+            synchronized (homeLock) {
+                shelves = r;
+                shelvesAt = System.currentTimeMillis();
+                homeFile.write(shelvesAt + "\n" + save(r) + "\n");
+            }
+        }
+        return r;
     }
 
     static List<Page.Section> shelves(JSONObject home) throws JSONException {

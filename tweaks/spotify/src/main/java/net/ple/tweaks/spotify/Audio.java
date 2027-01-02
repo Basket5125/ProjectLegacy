@@ -20,6 +20,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 final class Audio {
     private static final int PART = 256 * 1024;
+    /** The first part is smaller, so that the song starts sooner. */
+    private static final int FIRST = 64 * 1024;
+    private static final String FORMAT = "format";
     /** A running converter this many slots before the wanted one gets there sooner than a new one would. */
     private static final int NEAR = 3;
     /** Songs nobody has read for this long are left unfinished. */
@@ -54,6 +57,30 @@ final class Audio {
                 left[i].delete();
             }
         }
+    }
+
+    /**
+     * Gets a song ready in the format the player asked for last: with {@code start} its first seconds are made now,
+     * otherwise only the address at YouTube is looked up.
+     */
+    void prepare(byte[] track, boolean start) throws IOException {
+        String format = catalog.store.get(FORMAT);
+        Entry e = open(Metadata.audioFile(track, format.length() == 0 ? Metadata.OGG_320 : Integer.parseInt(format)));
+        if (start) {
+            e.want(0);
+            e.leave();
+        } else if (!e.complete()) {
+            streams.resolve(e.video);
+        }
+    }
+
+    /** Remembers the format for {@link #prepare}. */
+    Entry play(byte[] fileId) throws IOException {
+        String format = String.valueOf(Bytes.i32(fileId, 16) & 0xff);
+        if (!format.equals(catalog.store.get(FORMAT))) {
+            catalog.store.put(FORMAT, format);
+        }
+        return open(fileId);
     }
 
     /** The file of an audio file id; it is made as it is read. */
@@ -160,6 +187,10 @@ final class Audio {
             this.layout = layout;
             this.size = layout.size;
             this.complete = file.length() == size;
+        }
+
+        synchronized boolean complete() {
+            return complete;
         }
 
         private synchronized boolean broken() {
@@ -414,11 +445,12 @@ final class Audio {
         try {
             to.write(from.head);
             for (long at = from.at; s.length == 0 || at < s.length;) {
-                long end = s.length == 0 ? at + PART - 1 : Math.min(at + PART, s.length) - 1;
+                int part = at == from.at ? FIRST : PART;
+                long end = s.length == 0 ? at + part - 1 : Math.min(at + part, s.length) - 1;
                 byte[] b = web.get(s.url, s.userAgent, "bytes=" + at + "-" + end);
                 to.write(b);
                 at += b.length;
-                if (b.length == 0 || s.length == 0 && b.length < PART) {
+                if (b.length == 0 || s.length == 0 && b.length < part) {
                     break;
                 }
             }

@@ -36,6 +36,7 @@ final class Streams {
     private final YouTube tube;
     private final Map<String, Stream> cache = new LinkedHashMap<String, Stream>();
 
+    private final Turns turns = new Turns();
     private final Pause pause = new Pause();
     private final Log log;
 
@@ -60,6 +61,12 @@ final class Streams {
     }
 
     Stream resolve(String videoId) throws IOException {
+        synchronized (turns.of(videoId)) {
+            return ask(videoId);
+        }
+    }
+
+    private Stream ask(String videoId) throws IOException {
         synchronized (cache) {
             Stream s = cache.get(videoId);
             if (s != null && System.currentTimeMillis() - s.at < 3 * 3600 * 1000L) {

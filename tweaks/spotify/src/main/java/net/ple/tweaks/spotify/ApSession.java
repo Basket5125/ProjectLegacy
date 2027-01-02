@@ -40,10 +40,12 @@ final class ApSession {
     }
 
     void run() throws IOException {
-        login();
         backend.warmUp();
+        login();
         try {
             packets();
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            throw new IOException("the tweak is off");
         } finally {
             for (AtomicBoolean cancelled : channels.values()) {
                 cancelled.set(true);
@@ -154,6 +156,9 @@ final class ApSession {
         final int channel = Bytes.u16(data, 0);
         final AtomicBoolean cancelled = new AtomicBoolean();
         channels.put(channel, cancelled);
+        if (Bytes.i32(data, 38) == 0) {
+            backend.playing(Bytes.slice(data, 18, 16));
+        }
         Thread t = new Thread("spotify-chunk") {
             @Override
             public void run() {

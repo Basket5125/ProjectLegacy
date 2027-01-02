@@ -115,18 +115,17 @@ final class Metadata {
         if (id.length() == 0 && !spotify) {
             return null;
         }
-        Page p = spotify ? catalog.spotify.album(gid) : catalog.album(id);
-        if (p == null) {
-            return null;
+        if (spotify) {
+            return spotifyAlbum(gid);
         }
+        Page p = catalog.album(id);
         List<Song> songs = p.songs();
         if (songs.isEmpty()) {
             return null;
         }
         String artist = p.artist.length() > 0 ? p.artist : songs.get(0).artist;
         String artistId = p.artist.length() > 0 ? p.artistId : songs.get(0).artistId;
-        Proto a = albumHead(gid, p.title,
-                p.artistGid != null ? p.artistGid : Ids.artist(artistId, artist, catalog.store), artist, p.artists,
+        Proto a = albumHead(gid, p.title, Ids.artist(artistId, artist, catalog.store), artist, p.artists,
                 catalog.cover('a', gid, p.thumb));
         int year = Catalog.year(p);
         if (year > 0) {
@@ -136,6 +135,25 @@ final class Metadata {
         int n = 0;
         for (Song s : songs) {
             disc.msg(3, track(s, ++n, false));
+        }
+        return a.msg(11, disc);
+    }
+
+    /** Spotify names the songs of an album by their ids alone; the app asks about them when it shows the album. */
+    private Proto spotifyAlbum(byte[] gid) throws IOException {
+        Page p = catalog.spotify.cover(gid);
+        List<byte[]> songs = catalog.spotify.tracks(gid);
+        if (p == null || p.artistGid == null || songs.isEmpty()) {
+            return null;
+        }
+        Proto a = albumHead(gid, p.title, p.artistGid, p.artist, p.artists, catalog.cover('a', gid, p.thumb));
+        int year = Catalog.year(p);
+        if (year > 0) {
+            a.msg(6, new Proto().snum(1, year));
+        }
+        Proto disc = new Proto().snum(1, 1);
+        for (byte[] s : songs) {
+            disc.msg(3, new Proto().bytes(1, s));
         }
         return a.msg(11, disc);
     }

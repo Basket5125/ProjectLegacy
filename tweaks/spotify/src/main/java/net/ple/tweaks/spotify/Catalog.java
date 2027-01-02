@@ -23,6 +23,7 @@ final class Catalog {
     private static final Pattern SPOTIFY_COVER =
             Pattern.compile("https://i\\.scdn\\.co/image/(ab67616[1d]0000[0-9a-f]{28})");
     private final Map<String, Song> songs = memory(3000);
+    private final Turns turns = new Turns();
     private final Map<String, Page> pages = memory(40);
 
     Catalog(YouTube tube, Store store) {
@@ -85,8 +86,14 @@ final class Catalog {
             return own;
         }
         String key = MATCH + Bytes.hex(gid);
+        synchronized (turns.of(key)) {
+            return match(key, gid);
+        }
+    }
+
+    private String match(String key, byte[] gid) throws IOException {
         String found = store.get(key);
-        Song wanted = found.length() > 0 || spotify == null ? null : spotify.song(gid);
+        Song wanted = found.length() > 0 || spotify == null ? null : spotify.outline(gid);
         if (wanted == null) {
             return found;
         }

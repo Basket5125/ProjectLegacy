@@ -13,6 +13,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -30,6 +31,11 @@ final class Backend {
     /** How long an answer waits for the queue once everything else is there. */
     private static final int QUEUE_MS = 250;
     private static final int MIX_MS = 8000;
+    /** Results somebody looks at this long may be played. */
+    private static final int LOOK_MS = 600;
+    private static final int NEXT_MS = 4000;
+    /** Results of a kind while somebody types. */
+    private static final int FIRST = 10;
     final Catalog catalog;
     final Files files;
     final Covers covers;
@@ -49,10 +55,19 @@ final class Backend {
     final ExecutorService pictures = pool("spotify-picture", 3);
     private final ExecutorService parts = pool("spotify-youtube", 10);
 
+    /** Gets ready what will probably be wanted next. */
+    private final ScheduledExecutorService ahead = Executors.newScheduledThreadPool(3, threads("spotify-ahead"));
+    private final Audio audio;
+    private final Turns turns = new Turns();
+    /** The songs of the latest answer about what comes after a song, that song in front. */
+    private volatile List<byte[]> queue = new ArrayList<byte[]>();
+    private volatile byte[] playing = new byte[0];
+
     /** {@code dir} keeps what the user saves: music, playlists, stations. */
     Backend(Catalog catalog, Audio audio, Covers covers, File dir, Log log) {
         this.catalog = catalog;
         this.covers = covers;
+        this.audio = audio;
         this.files = new Files(audio, covers, log);
         this.metadata = new Metadata(catalog);
         this.log = log;
@@ -64,22 +79,96 @@ final class Backend {
     }
 
     private static ExecutorService pool(final String name, int size) {
-        return Executors.newFixedThreadPool(size, new ThreadFactory() {
+        return Executors.newFixedThreadPool(size, threads(name));
+    }
+
+    private static ThreadFactory threads(final String name) {
+        return new ThreadFactory() {
             public Thread newThread(Runnable r) {
                 Thread t = new Thread(r, name);
                 t.setDaemon(true);
                 return t;
             }
-        });
+        };
     }
 
-    /** Called at login: the first search should not have to fetch the visitor id and open a connection first. */
+    /** The sound of a song, before the player asks for it. */
+    private void prepare(final byte[] gid, final boolean start) {
+        try {
+            audio.prepare(gid, start);
+        } catch (IOException e) {
+            log.debug("not ready ahead: " + e.getMessage());
+        } catch (RuntimeException e) {
+            log.debug("not ready ahead: " + e);
+        }
+    }
+
+    /** The player reads a song from its start: the one after it is looked up, unless this one is skipped. */
+    void playing(final byte[] gid) {
+        playing = gid;
+        List<byte[]> q = queue;
+        for (int i = 0; i + 1 < q.size(); i++) {
+            if (java.util.Arrays.equals(q.get(i), gid)) {
+                final byte[] next = q.get(i + 1);
+                ahead.schedule(new Runnable() {
+                    public void run() {
+                        if (playing == gid) {
+                            prepare(next, false);
+                        }
+                    }
+                }, NEXT_MS, TimeUnit.MILLISECONDS);
+                return;
+            }
+        }
+    }
+
+    /** Finds the sound of the best song of a search and what comes after it. */
+    private void look(final int turn, final byte[] gid) {
+        final Spotify s = catalog.spotify;
+        if (s == null || Ids.own(gid)) {
+            return;
+        }
+        ahead.schedule(new Runnable() {
+            public void run() {
+                try {
+                    if (turn == searches.get()) {
+                        s.radio("spotify:track:" + Ids.base62(gid), 0);
+                        catalog.video(gid);
+                    }
+                } catch (IOException e) {
+                    log.debug("not ready ahead: " + e.getMessage());
+                } catch (JSONException e) {
+                    log.debug("not ready ahead: " + e.getMessage());
+                }
+            }
+        }, LOOK_MS, TimeUnit.MILLISECONDS);
+    }
+
+    /** Called when the app connects: its first questions should not have to wait for connections and the visitor id. */
     void warmUp() {
+        final Spotify s = catalog.spotify;
+        if (s != null) {
+            ahead.execute(new Runnable() {
+                public void run() {
+                    s.warmUp();
+                }
+            });
+        }
         parts.submit(new Runnable() {
             public void run() {
                 catalog.tube.visitor(false);
             }
         });
+    }
+
+    /** Ends the threads and the connection to Spotify; without this each update of the tweak would leave them behind. */
+    void close() {
+        for (ExecutorService e : new ExecutorService[] {requests, pictures, parts, ahead}) {
+            e.shutdownNow();
+        }
+        if (catalog.spotify != null) {
+            catalog.spotify.close();
+        }
     }
 
     Mercury.Reply answer(Mercury m) {
@@ -199,6 +288,11 @@ final class Backend {
         final byte[] gid = Ids.unbase62(song);
         final boolean spotify = catalog.spotify != null && !Ids.own(gid);
         final String video = Ids.videoId(gid);
+        ahead.execute(new Runnable() {
+            public void run() {
+                prepare(gid, true);
+            }
+        });
         JSONArray tracks = new JSONArray();
         List<Song> mix = new ArrayList<Song>();
         try {
@@ -211,14 +305,21 @@ final class Backend {
             log.info("nothing to play after the song: " + e);
         }
         List<Song> after = new ArrayList<Song>();
-        Song first = spotify ? catalog.spotify.song(gid) : catalog.known(video);
+        Song first = spotify ? catalog.spotify.outline(gid) : catalog.known(video);
+        List<byte[]> order = new ArrayList<byte[]>();
+        order.add(gid);
         for (Song s : mix) {
             // the song itself may be there under another id
             if (!java.util.Arrays.equals(Ids.track(s), gid) && !(first != null && s.title.equalsIgnoreCase(first.title)
                     && s.artist.equalsIgnoreCase(first.artist))) {
                 after.add(s);
+                order.add(Ids.track(s));
                 tracks.put("spotify:track:" + Ids.base62(Ids.track(s)));
             }
+        }
+        queue = order;
+        if (spotify) {
+            loadAll(mix);
         }
         log.debug("queue after " + song + ": " + tracks.length() + " songs");
         if (objects) {
@@ -226,6 +327,18 @@ final class Backend {
             return json(new JSONObject().put("tracks", screens.tracks(after, 51)));
         }
         return json(new JSONObject().put("tracks", tracks));
+    }
+
+    private void loadAll(final List<Song> songs) {
+        ahead.execute(new Runnable() {
+            public void run() {
+                try {
+                    catalog.spotify.loadAll(songs);
+                } catch (IOException e) {
+                    log.debug("about the queue: " + e.getMessage());
+                }
+            }
+        });
     }
 
     // ------------------------------------------------------------------ metadata
@@ -344,7 +457,7 @@ final class Backend {
         jobs.add(new Callable<JSONObject>() {
             public JSONObject call() throws Exception {
                 current(turn);
-                Page all = text.length() == 0 ? new Page() : find(text, YouTube.ALL);
+                Page all = text.length() == 0 ? new Page() : find(text, YouTube.ALL, FIRST);
                 return new JSONObject().put("artists", hits(artistsOnly(Catalog.items(all, Item.ARTIST)), Math.min(3, max)))
                         .put("albums", hits(Catalog.items(all, Item.ALBUM), Math.min(3, max)))
                         .put("playlists", hits(Catalog.items(all, Item.PLAYLIST), Math.min(3, max)));
@@ -356,6 +469,9 @@ final class Backend {
             out.put(k, lists.get(1).getJSONObject(k));
         }
         JSONArray songs = lists.get(0).getJSONArray("hits");
+        if (songs.length() > 0) {
+            look(turn, Ids.unbase62(songs.getJSONObject(0).getString("uri").substring("spotify:track:".length())));
+        }
         JSONArray names = out.getJSONObject("artists").getJSONArray("hits");
         boolean artist = names.length() > 0
                 && names.getJSONObject(0).getString("name").equalsIgnoreCase(text) || songs.length() == 0;
@@ -429,16 +545,16 @@ final class Backend {
             return hits(new ArrayList<Item>(), 0);
         }
         return hits(text.length() == 0 ? new ArrayList<Item>()
-                : Catalog.items(find(text, filter), type), limit);
+                : Catalog.items(find(text, filter, limit > 20 ? 50 : FIRST), type), limit);
     }
 
     /** The account's search, or YouTube Music's without one or when Spotify does not answer. */
-    private Page find(String text, String filter) throws IOException {
+    private Page find(String text, String filter, int limit) throws IOException {
         Spotify s = catalog.spotify;
         if (s != null && s.ready()) {
             try {
-                synchronized (s) { // songs and the rest are asked for at the same time, but come in one answer
-                    return s.search(text, filter.equals(YouTube.SONGS) || filter.equals(YouTube.ALL) ? 20 : 50);
+                synchronized (turns.of(text)) { // songs and the rest are asked for at once, but come in one answer
+                    return s.search(text, limit);
                 }
             } catch (IOException e) {
                 log.info("search: " + e.getMessage());
