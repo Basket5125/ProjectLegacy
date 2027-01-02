@@ -87,6 +87,9 @@ final class ApSession {
                         cancelled.set(true);
                     }
                     break;
+                case Downloads.REPORT:
+                    backend.downloads.report(p.data);
+                    break;
                 case Files.IMAGE:
                     final byte[] image = p.data;
                     backend.pictures.execute(new Runnable() {
@@ -156,9 +159,7 @@ final class ApSession {
         final int channel = Bytes.u16(data, 0);
         final AtomicBoolean cancelled = new AtomicBoolean();
         channels.put(channel, cancelled);
-        if (Bytes.i32(data, 38) == 0) {
-            backend.playing(Bytes.slice(data, 18, 16));
-        }
+        backend.reads(Bytes.slice(data, 18, 20), Bytes.i32(data, 38));
         Thread t = new Thread("spotify-chunk") {
             @Override
             public void run() {

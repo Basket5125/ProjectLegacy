@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * the file is fixed ({@link OggLayout}), so when the player jumps ahead, making goes on from there; what was skipped
  * is made afterwards.
  */
-final class Audio {
+class Audio {
     private static final int PART = 256 * 1024;
     /** The first part is smaller, so that the song starts sooner. */
     private static final int FIRST = 64 * 1024;
@@ -40,6 +40,12 @@ final class Audio {
     private final File dir;
     private final long maxCache;
     private final Log log;
+    /** True while the app downloads: songs are made to the end although it takes breaks in reading them. */
+    volatile boolean keep;
+    /** More songs at a time are not kept, such as those somebody skips through. */
+    private static final int KEPT = 3;
+    private static final long KEEP_MS = 10 * 60 * 1000L;
+    private final java.util.concurrent.atomic.AtomicInteger working = new java.util.concurrent.atomic.AtomicInteger();
     private final Map<String, Entry> open = new HashMap<String, Entry>();
 
     Audio(Catalog catalog, Web web, Transcoder transcoder, File dir, long maxCache, Log log) {
@@ -71,6 +77,17 @@ final class Audio {
             e.leave();
         } else if (!e.complete()) {
             streams.resolve(e.video);
+        }
+    }
+
+    /** Makes a whole file now and returns when it is there, or when {@link #keep} ends. */
+    void make(byte[] fileId) throws IOException {
+        Entry e = open(fileId);
+        e.want(0);
+        try {
+            e.finish();
+        } finally {
+            e.leave();
         }
     }
 
@@ -219,11 +236,29 @@ final class Audio {
                 Thread t = new Thread("spotify-audio") {
                     @Override
                     public void run() {
-                        work();
+                        Audio.this.working.incrementAndGet();
+                        try {
+                            work();
+                        } finally {
+                            Audio.this.working.decrementAndGet();
+                        }
                     }
                 };
                 t.setDaemon(true);
                 t.start();
+            }
+        }
+
+        private synchronized void finish() throws IOException {
+            while (!complete && failed == null && keep) {
+                try {
+                    wait(1000);
+                } catch (InterruptedException e) {
+                    throw new IOException("interrupted");
+                }
+            }
+            if (failed != null) {
+                throw failed;
             }
         }
 
@@ -305,7 +340,8 @@ final class Audio {
         }
 
         private boolean abandoned() {
-            return readers == 0 && System.currentTimeMillis() - used > IDLE_MS;
+            return readers == 0 && System.currentTimeMillis() - used
+                    > (keep && Audio.this.working.get() <= KEPT ? KEEP_MS : IDLE_MS);
         }
 
         private void fail(IOException e) {

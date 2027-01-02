@@ -58,6 +58,7 @@ final class Backend {
     /** Gets ready what will probably be wanted next. */
     private final ScheduledExecutorService ahead = Executors.newScheduledThreadPool(3, threads("spotify-ahead"));
     private final Audio audio;
+    final Downloads downloads;
     private final Turns turns = new Turns();
     /** The songs of the latest answer about what comes after a song, that song in front. */
     private volatile List<byte[]> queue = new ArrayList<byte[]>();
@@ -76,6 +77,15 @@ final class Backend {
         playlists = new Playlists(catalog, new File(dir, "playlists"), log);
         radio = new Radio(catalog, browse, new File(dir, "stations.txt"), log);
         screens = new Screens(catalog, browse, radio, log);
+        downloads = new Downloads(audio, catalog.store, new Downloads.Songs() {
+            public List<byte[]> of(String uri) throws IOException {
+                List<byte[]> r = new ArrayList<byte[]>();
+                for (Song s : radio.songsOf(uri)) {
+                    r.add(Ids.track(s));
+                }
+                return r;
+            }
+        }, log);
     }
 
     private static ExecutorService pool(final String name, int size) {
@@ -104,7 +114,7 @@ final class Backend {
     }
 
     /** The player reads a song from its start: the one after it is looked up, unless this one is skipped. */
-    void playing(final byte[] gid) {
+    private void playing(final byte[] gid) {
         playing = gid;
         List<byte[]> q = queue;
         for (int i = 0; i + 1 < q.size(); i++) {
@@ -119,6 +129,15 @@ final class Backend {
                 }, NEXT_MS, TimeUnit.MILLISECONDS);
                 return;
             }
+        }
+    }
+
+    /** The player or a download reads a file from this word on. */
+    void reads(byte[] fileId, int from) {
+        byte[] gid = Bytes.slice(fileId, 0, 16);
+        downloads.read(fileId);
+        if (from == 0) {
+            playing(gid);
         }
     }
 
@@ -166,6 +185,7 @@ final class Backend {
         for (ExecutorService e : new ExecutorService[] {requests, pictures, parts, ahead}) {
             e.shutdownNow();
         }
+        downloads.close();
         if (catalog.spotify != null) {
             catalog.spotify.close();
         }
