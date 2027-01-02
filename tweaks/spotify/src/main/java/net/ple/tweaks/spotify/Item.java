@@ -21,6 +21,12 @@ final class Item {
     public String playlistId = "";
     /** Set for SONG and VIDEO. */
     public Song song;
+    /** The id of an album, artist or playlist of Spotify, with the owner of the playlist and the songs of the album. */
+    byte[] gid;
+    byte[] artistGid;
+    String artistName = "";
+    String owner = "";
+    int count;
     /** Stripe colour of a NAV tile (ARGB), 0 when none. */
     public int color;
 

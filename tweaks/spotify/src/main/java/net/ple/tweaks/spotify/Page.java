@@ -33,6 +33,11 @@ final class Page {
     /** Artist of an album page, if linked. */
     public String artist = "";
     public String artistId = "";
+    /** Artist of an album of Spotify. */
+    byte[] artistGid;
+    List<byte[]> artists = new ArrayList<byte[]>();
+    /** How often songs were played, by uri. */
+    final java.util.Map<String, Long> plays = new java.util.HashMap<String, Long>();
     /** Playlist id that plays the page (album OLAK…, playlist PL…/RD…). */
     public String playlistId = "";
     /** Artist "shuffle"/"radio" playlist ids from the header buttons. */

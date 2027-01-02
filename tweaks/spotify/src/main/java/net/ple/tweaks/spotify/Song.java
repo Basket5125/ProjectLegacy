@@ -17,6 +17,19 @@ final class Song {
     /** A music video (OMV/UGC) rather than an audio track (ATV). */
     public boolean video;
 
+    /** Ids of a song of Spotify; null for those of YouTube, which say it all in the video id. */
+    byte[] gid;
+    byte[] albumGid;
+    byte[] artistGid;
+    /** The artists of a song of Spotify and those of its album, each as Artist {1 id, 2 name}. */
+    java.util.List<byte[]> artists = java.util.Collections.emptyList();
+    java.util.List<byte[]> albumArtists = java.util.Collections.emptyList();
+
+    /** The name that goes with the artist's id; the app would keep a list of names as the name of the first one. */
+    String firstArtist() {
+        return artists.isEmpty() ? artist : Proto.parse(artists.get(0)).str(2);
+    }
+
     public Song() { }
 
     public Song(String videoId, String title, String artist) {

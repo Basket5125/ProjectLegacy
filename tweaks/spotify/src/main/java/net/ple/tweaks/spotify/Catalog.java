@@ -14,8 +14,14 @@ final class Catalog {
     static final String OWNER = "youtubemusic";
     private static final Pattern YEAR = Pattern.compile("\\b(19|20)\\d\\d\\b");
     private static final Pattern SIZE = Pattern.compile("=(w\\d+-h\\d+|s\\d+)[^/]*$");
+    /** Which video has the sound of a song of Spotify. */
+    static final String MATCH = "m2:";
     final YouTube tube;
     final Store store;
+    /** The user's Spotify account, or null. */
+    volatile Spotify spotify;
+    private static final Pattern SPOTIFY_COVER =
+            Pattern.compile("https://i\\.scdn\\.co/image/(ab67616[1d]0000[0-9a-f]{28})");
     private final Map<String, Song> songs = memory(3000);
     private final Map<String, Page> pages = memory(40);
 
@@ -70,6 +76,35 @@ final class Catalog {
         synchronized (songs) {
             return songs.get(videoId);
         }
+    }
+
+    /** The video with the sound of a track, or "": the track itself, or what YouTube Music has of a song of Spotify. */
+    String video(byte[] gid) throws IOException {
+        String own = Ids.videoId(gid);
+        if (own.length() > 0 || Ids.own(gid)) {
+            return own;
+        }
+        String key = MATCH + Bytes.hex(gid);
+        String found = store.get(key);
+        Song wanted = found.length() > 0 || spotify == null ? null : spotify.song(gid);
+        if (wanted == null) {
+            return found;
+        }
+        String query = Match.query(wanted);
+        List<Song> songs = search(query, YouTube.SONGS).songs();
+        Song s = Match.choose(wanted, songs);
+        if (s == null || Match.score(wanted, s) < Match.GOOD) {
+            List<Song> all = new ArrayList<Song>(songs);
+            for (Item i : items(search(query, YouTube.ALL), Item.SONG)) {
+                all.add(i.song);
+            }
+            s = Match.choose(wanted, all);
+        }
+        if (s == null) {
+            return "";
+        }
+        store.put(key, s.videoId);
+        return s.videoId;
     }
 
     Page search(String query, String filter) throws IOException {
@@ -241,13 +276,17 @@ final class Catalog {
     }
 
     byte[] artistGid(Song s) {
-        return Ids.artist(s.artistId, s.artist, store);
+        return s.artistGid != null ? s.artistGid : Ids.artist(s.artistId, s.artist, store);
     }
 
     /** The cover id of something whose picture is at {@code url}, or null without one. */
     byte[] cover(char kind, byte[] gid, String url) {
         if (url.length() == 0) {
             return null;
+        }
+        Matcher spotify = SPOTIFY_COVER.matcher(url);
+        if (spotify.matches()) {
+            return Ids.sized(Bytes.unhex(spotify.group(1)), Ids.MEDIUM);
         }
         byte[] id = Ids.cover(kind, gid);
         store.put("c:" + Bytes.hex(id), url);
@@ -261,7 +300,7 @@ final class Catalog {
     /** Where the picture of a cover id is; "" when there is none. */
     String coverUrl(byte[] sized) throws IOException {
         if (!Ids.isCover(sized)) {
-            return "";
+            return sized.length == 20 && sized[0] == (byte) 0xab ? "https://i.scdn.co/image/" + Bytes.hex(sized) : "";
         }
         int size = sized[0] == Ids.SMALL ? 64 : sized[0] == Ids.LARGE ? 640 : 300;
         byte[] id = Ids.sized(sized, Ids.MEDIUM);

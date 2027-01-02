@@ -25,12 +25,43 @@ final class Ids {
         return small(TRACK, videoId);
     }
 
+    static byte[] track(Song s) {
+        return s.gid != null ? s.gid : track(s.videoId);
+    }
+
+    /** True for the ids made here, except those of channels, which look like any other. */
+    static boolean own(byte[] gid) {
+        return starts(gid, "ytm");
+    }
+
+    /** The id of an album, artist or playlist, or null for one Spotify has no screen for. */
+    static byte[] of(Item i, Store store) {
+        if (i.gid != null) {
+            return i.gid;
+        }
+        if (i.type == Item.ALBUM) {
+            return isAlbum(i.browseId) ? album(i.browseId) : null;
+        }
+        if (i.type == Item.ARTIST) {
+            return isChannel(i.browseId) ? artist(i.browseId, i.title, store) : null;
+        }
+        return i.type == Item.PLAYLIST && Browse.playlistId(i).length() > 0
+                ? playlist(Browse.playlistId(i), store) : null;
+    }
+
+    static String playlistUri(Item i, byte[] gid) {
+        return "spotify:user:" + (i.owner.length() > 0 ? i.owner : Catalog.OWNER) + ":playlist:" + base62(gid);
+    }
+
     /** The video id of a track, or "". */
     static String videoId(byte[] gid) {
         return isSmall(gid, TRACK) ? fromSmall(gid) : "";
     }
 
     static byte[] album(Song s) {
+        if (s.albumGid != null) {
+            return s.albumGid;
+        }
         return s.albumId.length() == 17 && s.albumId.startsWith("MPREb_")
                 ? album(s.albumId) : small(VIDEO_ALBUM, s.videoId);
     }
@@ -91,7 +122,17 @@ final class Ids {
 
     static byte[] sized(byte[] cover, byte size) {
         byte[] r = cover.clone();
-        r[0] = size;
+        if (isCover(cover)) {
+            r[0] = size;
+        } else {
+            // Spotify's own: bytes 2 to 5 are the kind of picture with its size
+            String kind = Bytes.hex(Bytes.slice(cover, 0, 6));
+            String[] sizes = kind.startsWith("ab67616d0000") ? new String[] {"4851", "1e02", "b273"}
+                    : kind.startsWith("ab6761610000") ? new String[] {"f178", "5174", "e5eb"} : null;
+            if (sizes != null) {
+                System.arraycopy(Bytes.unhex(sizes[size - SMALL]), 0, r, 6, 2);
+            }
+        }
         return r;
     }
 

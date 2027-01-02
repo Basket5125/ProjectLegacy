@@ -47,6 +47,22 @@ public final class DevServer {
             return all(c);
         }
 
+        public Answer send(String method, String url, java.util.Map<String, String> headers, byte[] body)
+                throws java.io.IOException {
+            java.net.HttpURLConnection c = open(url);
+            c.setRequestMethod(method);
+            for (java.util.Map.Entry<String, String> h : headers.entrySet()) {
+                c.setRequestProperty(h.getKey(), h.getValue());
+            }
+            if (body != null) {
+                c.setDoOutput(true);
+                c.getOutputStream().write(body);
+            }
+            int status = c.getResponseCode();
+            java.io.InputStream in = status < 400 ? c.getInputStream() : c.getErrorStream();
+            return new Answer(status, in == null ? new byte[0] : in.readAllBytes());
+        }
+
         private static java.net.HttpURLConnection open(String url) throws java.io.IOException {
             java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
             c.setConnectTimeout(10000);

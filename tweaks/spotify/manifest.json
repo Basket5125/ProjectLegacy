@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "id": "net.ple.spotify",
   "name": "Spotify Revival",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "author": {
     "name": "PLE"
   },
-  "description": "Brings Spotify 1.2.0.534 (2014) and 3.2.0.1197 (2015) back to life with the music of YouTube Music. PLE plays Spotify's server on the phone, so any user name and password signs you in. Search, artists, albums, radio, charts, Running, playlists, saved music and playback work. Root mode only.",
+  "description": "Brings Spotify 1.2.0.534 (2014) and 3.2.0.1197 (2015) back to life with the music of YouTube Music. PLE plays Spotify's server on the phone, so any user name and password signs you in. It can also show the playlists and recommendations of your own Spotify account. Search, artists, albums, radio, charts, Running, playlists, saved music and playback work. Root mode only.",
   "sdkVersion": 1,
   "android": {
     "minSdk": 14,
@@ -79,6 +79,17 @@
     "iptables_redirect"
   ],
   "settings": [
+    {
+      "key": "source",
+      "type": "enum",
+      "label": "Music data from",
+      "values": [
+        "YouTube Music",
+        "Spotify account"
+      ],
+      "default": "YouTube Music",
+      "description": "\"Spotify account\" shows your own playlists, saved music and recommendations from Spotify. PLE gives you a code for spotify.com/pair; your password is not needed. The sound still comes from YouTube Music, so a song can be another recording. Songs you add to or remove from your playlists change on Spotify too; likes do not. This is not an official way to use Spotify. Choosing \"YouTube Music\" again makes PLE forget the account."
+    },
     {
       "key": "cacheMb",
       "type": "int",

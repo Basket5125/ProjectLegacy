@@ -15,6 +15,8 @@ import org.json.JSONObject;
 
 /** The artist screen ("hm://artist/v1/<id>/android"), from the artist's page on YouTube Music. */
 final class ArtistPage {
+    /** The app reads the number as an int and shows no page when it does not fit; some songs have been played more often. */
+    private static final long MAX_PLAYS = Integer.MAX_VALUE;
     private static final long COUNT_MS = 3000;
     private final Catalog catalog;
     private final ExecutorService parts;
@@ -25,14 +27,15 @@ final class ArtistPage {
     }
 
     JSONObject json(byte[] gid) throws IOException, JSONException {
-        String channel = Ids.channelId(gid);
+        Page mine = catalog.spotify == null || Ids.own(gid) ? null : catalog.spotify.artist(gid);
+        String channel = mine != null ? "-" : Ids.channelId(gid);
         if (channel.length() == 0) {
             channel = catalog.findArtist(gid);
         }
         if (channel.length() == 0) {
             return null;
         }
-        Page p = catalog.artist(channel);
+        Page p = mine != null ? mine : catalog.artist(channel);
         if (p.title.length() == 0) {
             return null;
         }
@@ -40,16 +43,20 @@ final class ArtistPage {
         byte[] portrait = catalog.cover('r', gid, p.thumb);
         JSONArray albums = new JSONArray();
         JSONArray singles = new JSONArray();
+        JSONArray compilations = new JSONArray();
+        JSONArray guest = new JSONArray();
         JSONArray related = new JSONArray();
         List<List<Item>> lists = lists(p);
         count(lists);
         for (int n = 0; n < lists.size(); n++) {
-            boolean single = p.sections.get(n).title.startsWith("Single");
+            String title = p.sections.get(n).title;
+            JSONArray releases = title.startsWith("Single") ? singles : title.equals(Spotify.GROUPS[2]) ? compilations
+                    : title.equals(Spotify.GROUPS[3]) ? guest : albums;
             for (Item i : lists.get(n)) {
-                if (i.type == Item.ALBUM && Ids.isAlbum(i.browseId)) {
-                    (single ? singles : albums).put(release(i));
-                } else if (i.type == Item.ARTIST && Ids.isChannel(i.browseId)) {
-                    byte[] other = Ids.artist(i.browseId, i.title, catalog.store);
+                byte[] other = Ids.of(i, catalog.store);
+                if (other != null && i.type == Item.ALBUM) {
+                    releases.put(release(i, other));
+                } else if (other != null && i.type == Item.ARTIST) {
                     related.put(info(other, i.title, catalog.cover('r', other, i.thumb)));
                 }
             }
@@ -57,8 +64,9 @@ final class ArtistPage {
         JSONArray top = new JSONArray();
         List<Song> songs = p.songs();
         for (Song s : songs) {
-            top.put(new JSONObject().put("uri", "spotify:track:" + Ids.base62(Ids.track(s.videoId)))
-                    .put("name", s.title).put("playcount", 0));
+            Long plays = p.plays.get(Screens.track(s));
+            top.put(new JSONObject().put("uri", Screens.track(s)).put("name", s.title)
+                    .put("playcount", plays == null ? 0 : (int) Math.min(MAX_PLAYS, plays)));
         }
         JSONObject o = new JSONObject().put("uri", uri).put("info", info(gid, p.title, portrait))
                 .put("gallery", new JSONObject().put("images", images(portrait)))
@@ -67,7 +75,7 @@ final class ArtistPage {
                 .put("related_artists", new JSONObject().put("artists", related))
                 .put("biography", new JSONObject().put("text", p.description))
                 .put("releases", new JSONObject().put("albums", releases(albums)).put("singles", releases(singles))
-                        .put("appears_on", releases(new JSONArray())).put("compilations", releases(new JSONArray())));
+                        .put("appears_on", releases(guest)).put("compilations", releases(compilations)));
         if (portrait != null) {
             o.put("header_image", new JSONObject().put("image", image(portrait)).put("offset", 0));
         }
@@ -143,11 +151,10 @@ final class ArtistPage {
                 .put("verified", false).put("portraits", images(portrait));
     }
 
-    private JSONObject release(Item i) throws JSONException {
-        byte[] gid = Ids.album(i.browseId);
+    private JSONObject release(Item i, byte[] gid) throws JSONException {
         byte[] cover = catalog.cover('a', gid, i.thumb);
         JSONObject o = new JSONObject().put("uri", "spotify:album:" + Ids.base62(gid)).put("name", i.title)
-                .put("year", Catalog.year(i)).put("track_count", Math.max(1, catalog.songCount(i.browseId)));
+                .put("year", Catalog.year(i)).put("track_count", Math.max(1, i.gid != null ? i.count : catalog.songCount(i.browseId)));
         if (cover != null) {
             // the album cards load this address themselves, other pictures go through the app's own loader
             o.put("cover", new JSONObject().put("uri", Browse.picture(cover)).put("width", 300).put("height", 300));

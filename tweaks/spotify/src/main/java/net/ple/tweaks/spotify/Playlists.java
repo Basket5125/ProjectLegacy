@@ -10,11 +10,13 @@ import java.util.List;
  * "rootlist") kept on this phone, one file each: the name, then one item uri per line.
  */
 final class Playlists {
-    private static final String TYPE = "vnd.spotify/playlist4";
+    static final String TYPE = "vnd.spotify/playlist4";
+    private static final java.util.regex.Pattern LIST =
+            java.util.regex.Pattern.compile("^hm://playlist/user/([^/]+)/playlist/([0-9A-Za-z]{22})");
     private static final String ROOT = "rootlist";
-    private static final int ADD = 2;
+    static final int ADD = 2;
     private static final int REMOVE = 3;
-    private static final int MOVE = 4;
+    static final int MOVE = 4;
     private static final int UPDATE_LIST = 6;
 
     private static final class Own {
@@ -42,6 +44,12 @@ final class Playlists {
         String from = java.net.URLDecoder.decode(m.uri.substring(at + 9), "UTF-8");
         int end = from.indexOf('&');
         return diff(end < 0 ? from : from.substring(0, end), o);
+    }
+
+    /** True for YouTube's lists and those made on this phone. */
+    boolean local(String uri) {
+        java.util.regex.Matcher m = LIST.matcher(uri);
+        return m.find() && (Catalog.OWNER.equals(m.group(1)) || file(m.group(2)).exists());
     }
 
     /** {@code path} is what follows "hm://playlist/": user/NAME/rootlist, user/NAME/playlist/ID[/changes], … */
@@ -82,7 +90,7 @@ final class Playlists {
         o.name = p.title;
         o.picture = catalog.cover('p', Ids.unbase62(id), p.thumb);
         for (Song s : p.songs()) {
-            o.uris.add("spotify:track:" + Ids.base62(Ids.track(s.videoId)));
+            o.uris.add("spotify:track:" + Ids.base62(Ids.track(s)));
         }
         return o;
     }

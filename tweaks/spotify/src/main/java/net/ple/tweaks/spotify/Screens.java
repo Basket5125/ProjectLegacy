@@ -13,6 +13,7 @@ import java.util.Locale;
 
 /** The screens Spotify 3 added: start page, charts, discover, activity, running. */
 final class Screens {
+    private static final int MAX_SHELVES = 12;
     private static final int MIN_TEMPO = 140;
     private static final int MAX_TEMPO = 190;
     private static final int TEMPO_STEP = 5;
@@ -35,8 +36,10 @@ final class Screens {
     private final Catalog catalog;
     private final Browse browse;
     private final Radio radio;
+    private final Log log;
 
-    Screens(Catalog catalog, Browse browse, Radio radio) {
+    Screens(Catalog catalog, Browse browse, Radio radio, Log log) {
+        this.log = log;
         this.catalog = catalog;
         this.browse = browse;
         this.radio = radio;
@@ -100,22 +103,58 @@ final class Screens {
                 : hour < 17 ? "workout" : hour < 20 ? "feel-good" : hour < 22 ? "chill" : "sleep";
     }
 
+    private static JSONObject moment(String id, String name, String line, int n, JSONArray contexts)
+            throws JSONException {
+        return new JSONObject().put("id", id).put("name", name).put("tagline", line).put("icon", "moment-icon-" + n % 7)
+                .put("background", "ambience-" + n % 7).put("requestId", "ple").put("contexts", contexts);
+    }
+
+    private JSONObject context(Item i) throws JSONException {
+        JSONObject o = entry(i);
+        return new JSONObject().put("name", i.title).put("tagline", "").put("description", i.subtitle)
+                .put("image", o.getString("image")).put("type", "AUDIO").put("uri", o.getString("uri"));
+    }
+
+    /** The shelves of the Spotify account; none without one or when it does not answer. */
+    private List<Page.Section> home() throws JSONException {
+        Spotify s = catalog.spotify;
+        if (s != null && s.ready()) {
+            try {
+                return new ArrayList<Page.Section>(s.home());
+            } catch (IOException e) {
+                log.info("start page: " + e.getMessage());
+            }
+        }
+        return new ArrayList<Page.Section>();
+    }
+
     private JSONObject start(int hour) throws IOException, JSONException {
         JSONArray moments = new JSONArray();
+        for (Page.Section s : home()) {
+            JSONArray contexts = new JSONArray();
+            for (Item i : s.items) {
+                if (contexts.length() < 10 && i.type != Item.ARTIST) {
+                    contexts.put(context(i));
+                }
+            }
+            if (contexts.length() > 0 && moments.length() < MAX_SHELVES) {
+                moments.put(moment("shelf" + moments.length(), s.title, "", moments.length(), contexts));
+            }
+        }
+        if (moments.length() > 0) {
+            return new JSONObject().put("moments", moments).put("currentMomentId", "shelf0")
+                    .put("tests", new JSONObject().put("prefetch", false).put("cpi", false));
+        }
         for (int m = 0; m < MOMENTS.length; m++) {
             JSONArray contexts = new JSONArray();
             for (Item i : browse.genreLists(MOMENTS[m][0])) {
-                JSONObject o = contexts.length() < 10 ? entry(i) : null;
-                if (o != null) {
-                    contexts.put(new JSONObject().put("name", i.title).put("tagline", "").put("description", i.subtitle)
-                            .put("image", o.getString("image")).put("type", "AUDIO").put("uri", o.getString("uri")));
+                if (contexts.length() < 10 && entry(i) != null) {
+                    contexts.put(context(i));
                 }
             }
             // a moment without playlists makes the app fall over
             if (contexts.length() > 0) {
-                moments.put(new JSONObject().put("id", MOMENTS[m][0]).put("name", MOMENTS[m][1])
-                        .put("tagline", MOMENTS[m][2]).put("icon", "moment-icon-" + m % 7)
-                        .put("background", "ambience-" + m % 7).put("requestId", "ple").put("contexts", contexts));
+                moments.put(moment(MOMENTS[m][0], MOMENTS[m][1], MOMENTS[m][2], m, contexts));
             }
         }
         if (moments.length() == 0) {
@@ -129,7 +168,8 @@ final class Screens {
 
     private JSONObject charts() throws IOException, JSONException {
         JSONArray items = new JSONArray();
-        for (Item i : browse.genreLists(Browse.TOP_LISTS)) {
+        boolean spotify = catalog.spotify != null && catalog.spotify.ready();
+        for (Item i : spotify ? catalog.spotify.charts() : browse.genreLists(Browse.TOP_LISTS)) {
             JSONObject o = entry(i);
             if (o != null) {
                 items.put(new JSONObject().put("uri", "spotify:chart:" + last(o.getString("uri").replace(':', '/')))
@@ -138,22 +178,22 @@ final class Screens {
             }
         }
         return new JSONObject().put("blocks", new JSONArray().put(new JSONObject().put("type", "STATIC")
-                .put("name", "YouTube Music charts").put("items", items)));
+                .put("name", spotify ? "Spotify charts" : "YouTube Music charts").put("items", items)));
     }
 
     private JSONObject chart(String id) throws IOException, JSONException {
         String list = catalog.store.get("p:" + Bytes.hex(Ids.unbase62(id)));
-        if (list.length() == 0) {
+        if (list.length() == 0 && catalog.spotify == null) {
             throw new IOException("unknown chart");
         }
-        Page page = catalog.playlist(list);
+        Page page = list.length() > 0 ? catalog.playlist(list) : catalog.spotify.playlist(id);
         JSONArray entries = new JSONArray();
         for (Song s : page.songs()) {
             int rank = entries.length() + 1;
             entries.put(new JSONObject().put("uri", track(s)).put("name", s.title).put("status", "EQUAL")
                     .put("playable", true).put("explicit", false).put("rank", rank).put("current_pos", rank)
                     .put("previous_pos", rank)
-                    .put("artists", named(s.artist, "spotify:artist:" + Ids.base62(catalog.artistGid(s))))
+                    .put("artists", named(s.firstArtist(), "spotify:artist:" + Ids.base62(catalog.artistGid(s))))
                     .put("album", named(s.album.length() > 0 ? s.album : s.title,
                             "spotify:album:" + Ids.base62(Ids.album(s)))));
         }
@@ -171,21 +211,25 @@ final class Screens {
     /** The shelves of YouTube Music's home and of its new releases. */
     private JSONArray discover() throws IOException, JSONException {
         JSONArray groups = new JSONArray();
-        for (String page : new String[] {"FEmusic_home", "FEmusic_new_releases_albums"}) {
-            for (Page.Section s : catalog.page(page, "").sections) {
-                JSONArray stories = new JSONArray();
-                for (Item i : s.items) {
-                    JSONObject o = stories.length() < 12 ? entry(i) : null;
-                    if (o != null) {
-                        stories.put(new JSONObject().put("title", i.title).put("titleUri", o.getString("uri"))
-                                .put("imageUrl", o.getString("image")).put("subtitle", i.subtitle)
-                                .put("subtitleUri", o.getString("uri")));
-                    }
+        List<Page.Section> shelves = home();
+        if (shelves.isEmpty()) {
+            for (String page : new String[] {"FEmusic_home", "FEmusic_new_releases_albums"}) {
+                shelves.addAll(catalog.page(page, "").sections);
+            }
+        }
+        for (Page.Section s : shelves) {
+            JSONArray stories = new JSONArray();
+            for (Item i : s.items) {
+                JSONObject o = stories.length() < 12 ? entry(i) : null;
+                if (o != null) {
+                    stories.put(new JSONObject().put("title", i.title).put("titleUri", o.getString("uri"))
+                            .put("imageUrl", o.getString("image")).put("subtitle", i.subtitle)
+                            .put("subtitleUri", o.getString("uri")));
                 }
-                if (stories.length() > 0) {
-                    groups.put(new JSONObject().put("stories", stories).put("reason", new JSONObject()
-                            .put("title", s.title.length() > 0 ? s.title : "New releases").put("titleUri", "")));
-                }
+            }
+            if (stories.length() > 0) {
+                groups.put(new JSONObject().put("stories", stories).put("reason", new JSONObject()
+                        .put("title", s.title.length() > 0 ? s.title : "New releases").put("titleUri", "")));
             }
         }
         return groups;
@@ -307,7 +351,7 @@ final class Screens {
     }
 
     static String track(Song s) {
-        return "spotify:track:" + Ids.base62(Ids.track(s.videoId));
+        return "spotify:track:" + Ids.base62(Ids.track(s));
     }
 
     JSONArray tracks(List<Song> songs, int max) throws JSONException {
@@ -321,7 +365,7 @@ final class Screens {
                 r.put(new JSONObject().put("uri", track(s)).put("uid", "ple" + r.length())
                         .put("album_uri", "spotify:album:" + Ids.base62(Ids.album(s)))
                         .put("artist_uri", "spotify:artist:" + Ids.base62(catalog.artistGid(s)))
-                        .put("metadata", new JSONObject().put("title", s.title).put("artist_name", s.artist)
+                        .put("metadata", new JSONObject().put("title", s.title).put("artist_name", s.firstArtist())
                                 .put("album_title", s.album.length() > 0 ? s.album : s.title)
                                 .put("image_url", Backend.image(catalog.cover(s)))));
             }
@@ -335,20 +379,21 @@ final class Screens {
             return new JSONObject().put("uri", "spotify:album:" + Ids.base62(Ids.album(i.song)))
                     .put("image", Browse.picture(catalog.cover(i.song)));
         }
-        if (i.type == Item.ALBUM && Ids.isAlbum(i.browseId)) {
-            byte[] gid = Ids.album(i.browseId);
+        byte[] gid = Ids.of(i, catalog.store);
+        if (gid == null) {
+            return null;
+        }
+        if (i.type == Item.ALBUM) {
             return new JSONObject().put("uri", "spotify:album:" + Ids.base62(gid))
                     .put("image", Browse.picture(catalog.cover('a', gid, i.thumb)));
         }
-        if (i.type == Item.ARTIST && Ids.isChannel(i.browseId)) {
-            byte[] gid = Ids.artist(i.browseId, i.title, catalog.store);
+        if (i.type == Item.ARTIST) {
             return new JSONObject().put("uri", "spotify:artist:" + Ids.base62(gid))
                     .put("image", Browse.picture(catalog.cover('r', gid, i.thumb)));
         }
-        if (i.type == Item.PLAYLIST && Browse.playlistId(i).length() > 0) {
-            byte[] gid = Ids.playlist(Browse.playlistId(i), catalog.store);
+        if (i.type == Item.PLAYLIST) {
             catalog.store.put("pn:" + Ids.base62(gid), i.title);
-            return new JSONObject().put("uri", "spotify:user:" + Catalog.OWNER + ":playlist:" + Ids.base62(gid))
+            return new JSONObject().put("uri", Ids.playlistUri(i, gid))
                     .put("image", Browse.picture(catalog.cover('p', gid, i.thumb)));
         }
         return null;

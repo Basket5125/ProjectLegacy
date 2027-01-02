@@ -34,6 +34,8 @@ public final class SpotifyTweak extends AbstractTweak {
     private static final String FEATURE = "server-key";
     private static final String HELP = "https://github.com/Basket5125/ple-official/blob/main/docs/spotify.md";
     private static final String KEY = "server_key";
+    /** The setting "source" that uses the user's own account. */
+    private static final String ACCOUNT = "Spotify account";
 
     @Override
     public void onLoad(final TweakContext ctx) throws Exception {
@@ -59,6 +61,17 @@ public final class SpotifyTweak extends AbstractTweak {
         String region = here.getCountry().length() == 2 ? here.getCountry() : "US";
         // English answers: the section titles of artist pages are looked at, and names stay as they are anyway.
         Catalog catalog = new Catalog(new YouTube(web, "en", region), new Store(new File(dir, "ids.txt")));
+        final Account account = new Account(web, new File(dir, "account.txt"));
+        if (ACCOUNT.equals(ctx.settings().getString("source"))) {
+            catalog.spotify = new Spotify(account, catalog.store, region, new Spotify.Notice() {
+                public void show(String title, String text, String url) {
+                    ctx.notifyUser(title, text, url);
+                }
+            }, log);
+            catalog.spotify.signIn();
+        } else if (account.signedIn()) {
+            account.signOut();
+        }
         long cache = Math.max(100, Math.min(2000, ctx.settings().getLong("cacheMb"))) * 1024L * 1024L;
         final Covers covers = new Covers(catalog, web);
         final Backend backend = new Backend(catalog, new Audio(catalog, web, new Converter(dir),
@@ -248,6 +261,24 @@ public final class SpotifyTweak extends AbstractTweak {
             return body(r);
         }
 
+        public Answer send(String method, String url, Map<String, String> headers, byte[] body) throws IOException {
+            UpstreamRequest q = UpstreamRequest.of(method, url);
+            for (Map.Entry<String, String> h : headers.entrySet()) {
+                if (!"Content-Type".equals(h.getKey())) {
+                    q.header(h.getKey(), h.getValue());
+                }
+            }
+            if (body != null) {
+                q.body(headers.get("Content-Type"), body);
+            }
+            UpstreamResponse r = client.execute(q);
+            try {
+                return new Answer(r.statusCode(), all(r.body()));
+            } finally {
+                r.close();
+            }
+        }
+
         private byte[] body(UpstreamRequest request) throws IOException {
             UpstreamResponse r = client.execute(request);
             try {
@@ -257,16 +288,19 @@ public final class SpotifyTweak extends AbstractTweak {
                 if (r.statusCode() != 200 && r.statusCode() != 206) {
                     throw new IOException("HTTP " + r.statusCode());
                 }
-                ByteArrayOutputStream o = new ByteArrayOutputStream();
-                InputStream in = r.body();
-                byte[] b = new byte[16384];
-                for (int n = in.read(b); n > 0; n = in.read(b)) {
-                    o.write(b, 0, n);
-                }
-                return o.toByteArray();
+                return all(r.body());
             } finally {
                 r.close();
             }
+        }
+
+        private static byte[] all(InputStream in) throws IOException {
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            byte[] b = new byte[16384];
+            for (int n = in.read(b); n > 0; n = in.read(b)) {
+                o.write(b, 0, n);
+            }
+            return o.toByteArray();
         }
     }
 }

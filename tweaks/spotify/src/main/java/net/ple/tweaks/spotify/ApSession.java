@@ -104,7 +104,8 @@ final class ApSession {
         }
     }
 
-    /** Any user name and password is right: the server is on this phone and the account means nothing. */
+    /** Any user name and password is right: the server is on this phone. With a Spotify account connected to PLE the app
+     *  is told that account's name, because its playlists belong to it. */
     private void login() throws IOException {
         ApConnection.Packet p = conn.read();
         if (p.cmd != LOGIN) {
@@ -115,6 +116,7 @@ final class ApSession {
         if (user.length() == 0) {
             user = "ple";
         }
+        user = backend.user(user);
         String version = login.str(70);
         log.info("Spotify " + version + " signed in");
         byte[] stored = new byte[32];

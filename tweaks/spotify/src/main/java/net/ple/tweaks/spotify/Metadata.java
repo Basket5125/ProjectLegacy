@@ -24,30 +24,35 @@ final class Metadata {
     }
 
     private Proto track(byte[] gid) throws IOException {
+        if (catalog.spotify != null && !Ids.own(gid)) {
+            Song s = catalog.spotify.song(gid);
+            return s == null ? null : track(s, 0, true);
+        }
         String id = Ids.videoId(gid);
         Song s = id.length() == 0 ? null : catalog.song(id);
         return s == null ? null : track(s, 0, true);
     }
 
     private Proto track(Song s, int number, boolean withAlbum) {
-        Proto t = new Proto().bytes(1, Ids.track(s.videoId)).str(2, s.title);
+        Proto t = new Proto().bytes(1, Ids.track(s)).str(2, s.title);
         if (withAlbum) {
             t.msg(3, albumHead(Ids.album(s), s.album.length() > 0 ? s.album : s.title, catalog.artistGid(s),
-                    s.artist, catalog.cover(s)));
+                    s.artist, s.albumArtists, catalog.cover(s)));
         }
-        t.msg(4, artistHead(catalog.artistGid(s), s.artist));
+        artists(t, 4, s.artists, catalog.artistGid(s), s.artist);
         if (number > 0) {
             t.snum(5, number).snum(6, 1);
         }
         t.snum(7, lengthMs(s)).snum(8, 50);
-        return t.msg(12, new Proto().bytes(1, audioFile(s.videoId, OGG_320)).num(2, OGG_320))
-                .msg(12, new Proto().bytes(1, audioFile(s.videoId, OGG_160)).num(2, OGG_160))
-                .msg(12, new Proto().bytes(1, audioFile(s.videoId, OGG_96)).num(2, OGG_96));
+        return t.msg(12, new Proto().bytes(1, audioFile(Ids.track(s), OGG_320)).num(2, OGG_320))
+                .msg(12, new Proto().bytes(1, audioFile(Ids.track(s), OGG_160)).num(2, OGG_160))
+                .msg(12, new Proto().bytes(1, audioFile(Ids.track(s), OGG_96)).num(2, OGG_96));
     }
 
     /** The length of the file once it is known; a music video is often longer or shorter than what its row says. */
     private long lengthMs(Song s) {
-        String samples = catalog.store.get("d:" + s.videoId);
+        String video = s.gid == null ? s.videoId : catalog.store.get(Catalog.MATCH + Bytes.hex(s.gid));
+        String samples = catalog.store.get("d:" + video);
         return samples.length() > 0 ? Long.parseLong(samples) * 1000 / OggLayout.RATE : s.durationSec * 1000L;
     }
 
@@ -55,16 +60,28 @@ final class Metadata {
      * Audio file ids are 20 bytes: the track id, the version of {@link OggLayout} and the format. The app keeps songs
      * by this id, so a new layout needs a new version.
      */
-    static byte[] audioFile(String videoId, int format) {
-        return Bytes.concat(Ids.track(videoId), Bytes.be32(LAYOUT << 8 | format));
+    static byte[] audioFile(byte[] track, int format) {
+        return Bytes.concat(track, Bytes.be32(LAYOUT << 8 | format));
     }
 
     private static Proto artistHead(byte[] gid, String name) {
         return new Proto().bytes(1, gid).str(2, name);
     }
 
-    private Proto albumHead(byte[] gid, String name, byte[] artistGid, String artist, byte[] cover) {
-        Proto a = new Proto().bytes(1, gid).str(2, name).msg(3, artistHead(artistGid, artist)).num(4, 1);
+    private static void artists(Proto to, int field, List<byte[]> several, byte[] gid, String name) {
+        for (byte[] a : several) {
+            to.bytes(field, a);
+        }
+        if (several.isEmpty()) {
+            to.msg(field, artistHead(gid, name));
+        }
+    }
+
+    private Proto albumHead(byte[] gid, String name, byte[] artistGid, String artist, List<byte[]> artists,
+            byte[] cover) {
+        Proto a = new Proto().bytes(1, gid).str(2, name);
+        artists(a, 3, artists, artistGid, artist);
+        a.num(4, 1);
         if (cover != null) {
             images(a, 9, cover);
         }
@@ -89,21 +106,27 @@ final class Metadata {
         String video = Ids.albumVideo(gid);
         if (video.length() > 0) {
             Song s = catalog.song(video);
-            return s == null ? null : albumHead(gid, s.title, catalog.artistGid(s), s.artist, catalog.cover(s))
+            return s == null ? null : albumHead(gid, s.title, catalog.artistGid(s), s.artist, s.albumArtists,
+                            catalog.cover(s))
                     .msg(11, new Proto().snum(1, 1).msg(3, track(s, 1, false)));
         }
         String id = Ids.albumId(gid);
-        if (id.length() == 0) {
+        boolean spotify = catalog.spotify != null && !Ids.own(gid);
+        if (id.length() == 0 && !spotify) {
             return null;
         }
-        Page p = catalog.album(id);
+        Page p = spotify ? catalog.spotify.album(gid) : catalog.album(id);
+        if (p == null) {
+            return null;
+        }
         List<Song> songs = p.songs();
         if (songs.isEmpty()) {
             return null;
         }
         String artist = p.artist.length() > 0 ? p.artist : songs.get(0).artist;
         String artistId = p.artist.length() > 0 ? p.artistId : songs.get(0).artistId;
-        Proto a = albumHead(gid, p.title, Ids.artist(artistId, artist, catalog.store), artist,
+        Proto a = albumHead(gid, p.title,
+                p.artistGid != null ? p.artistGid : Ids.artist(artistId, artist, catalog.store), artist, p.artists,
                 catalog.cover('a', gid, p.thumb));
         int year = Catalog.year(p);
         if (year > 0) {
@@ -118,6 +141,10 @@ final class Metadata {
     }
 
     private Proto artist(byte[] gid) throws IOException {
+        Proto known = catalog.spotify == null || Ids.own(gid) ? null : catalog.spotify.artistEntry(gid);
+        if (known != null) {
+            return known;
+        }
         String channel = Ids.channelId(gid);
         if (channel.length() == 0) {
             String name = catalog.store.get("n:" + Bytes.hex(gid));
@@ -132,13 +159,14 @@ final class Metadata {
         if (!top.isEmpty()) {
             Proto t = new Proto().str(1, "SE");
             for (Song s : top) {
-                t.msg(2, new Proto().bytes(1, Ids.track(s.videoId)));
+                t.msg(2, new Proto().bytes(1, Ids.track(s)));
             }
             a.msg(4, t);
         }
         for (Item i : Catalog.items(p, Item.ALBUM)) {
-            if (Ids.isAlbum(i.browseId)) {
-                a.msg(5, new Proto().msg(1, new Proto().bytes(1, Ids.album(i.browseId))));
+            byte[] album = Ids.of(i, catalog.store);
+            if (album != null) {
+                a.msg(5, new Proto().msg(1, new Proto().bytes(1, album)));
             }
         }
         byte[] portrait = catalog.cover('r', gid, p.thumb);

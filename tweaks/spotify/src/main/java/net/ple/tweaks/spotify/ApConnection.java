@@ -5,15 +5,17 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.math.BigInteger;
 import java.security.GeneralSecurityException;
+import java.security.KeyFactory;
 import java.security.PrivateKey;
 import java.security.SecureRandom;
 import java.security.Signature;
+import java.security.spec.RSAPublicKeySpec;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * Server side of a Spotify access-point connection: the Diffie-Hellman handshake, signed with PLE's own key (the
- * shim puts its public half into the old app), then packets encrypted with Shannon.
+ * A Spotify access-point connection: the Diffie-Hellman handshake, then packets encrypted with Shannon. Towards the old
+ * app PLE is the server and signs with its own key (the app gets its public half); towards Spotify it is the client.
  */
 final class ApConnection {
     /** The 768-bit MODP group (RFC 2409, Oakley group 1). */
@@ -23,6 +25,17 @@ final class ApConnection {
             16);
     private static final BigInteger G = BigInteger.valueOf(2);
     private static final int MAX_HELLO = 64 * 1024;
+
+    /** Spotify's own public key, which only Spotify can sign for. */
+    private static final BigInteger SPOTIFY_KEY = new BigInteger(""
+            + "ace0460bffc230aff46bfec3bfbf863da191c6cc336c93a14fb3b01612acac6af180e7f614d9429dbe2e346643e362d2"
+            + "327a1a0d923baedd1402b18155056104d52c96a44c1ecc024ad4b20c001f17edc22fc43521c8f0cbaed2add72b0f9db3"
+            + "c5321a2afe59f35a0dac68f1fa621efb2c8d0cb7392d9247e3d7351a6dbd24c2ae255b88ffab73298a0bcccd0c586731"
+            + "89e8bd3480784a5fc96b899d956bfc86d74f33a6781796c9c32d0d32a5abcd0527e2f710a39613c42f99c027bfed049c"
+            + "3c275804b6b219f9c12f02e94863eca1b642a09d4825f8b39dd0e86af9484da1c2ba863042ea9db3086c190e48b39d66"
+            + "eb0006a25aeea11b13873cd719e655bd", 16);
+    private static final int LINUX_ARM = 0x11;
+    private static final long VERSION = 124200290L;
 
     private final InputStream in;
     private final OutputStream out;
@@ -88,12 +101,8 @@ final class ApConnection {
         out.write(responsePacket);
         out.flush();
 
-        byte[] shared = unsigned(new BigInteger(1, clientPublic).modPow(secret, P));
         byte[] transcript = Bytes.concat(head, hello, responsePacket);
-        byte[] keys = new byte[0];
-        for (int i = 1; i <= 5; i++) {
-            keys = Bytes.concat(keys, hmac(shared, transcript, new byte[] {(byte) i}));
-        }
+        byte[] keys = keys(new BigInteger(1, clientPublic).modPow(secret, P), transcript);
         byte[] expected = hmac(Bytes.slice(keys, 0, 20), transcript);
 
         int replySize = Bytes.i32(Bytes.readFully(in, 4), 0);
@@ -106,6 +115,65 @@ final class ApConnection {
         }
         recvCipher = new Shannon(Bytes.slice(keys, 20, 32));
         sendCipher = new Shannon(Bytes.slice(keys, 52, 32));
+    }
+
+    private static byte[] keys(BigInteger shared, byte[] transcript) throws GeneralSecurityException {
+        byte[] keys = new byte[0];
+        for (int i = 1; i <= 5; i++) {
+            keys = Bytes.concat(keys, hmac(unsigned(shared), transcript, new byte[] {(byte) i}));
+        }
+        return keys;
+    }
+
+    /** The client's side, for the connection to Spotify itself. */
+    static ApConnection connect(InputStream in, OutputStream out) throws IOException, GeneralSecurityException {
+        SecureRandom random = new SecureRandom();
+        BigInteger secret = new BigInteger(760, random);
+        byte[] nonce = new byte[16];
+        random.nextBytes(nonce);
+        byte[] hello = new Proto()
+                .msg(10, new Proto().num(10, 0).num(20, 0).num(30, LINUX_ARM).num(40, VERSION))
+                .num(30, 0)
+                .msg(50, new Proto().msg(10, new Proto().bytes(10, fixed(G.modPow(secret, P), 96)).num(20, 1)))
+                .bytes(60, nonce)
+                .bytes(70, new byte[] {0x1e})
+                .build();
+        byte[] helloPacket = Bytes.concat(new byte[] {0, 4}, Bytes.be32(hello.length + 6), hello);
+        out.write(helloPacket);
+        out.flush();
+
+        byte[] size = Bytes.readFully(in, 4);
+        int length = Bytes.i32(size, 0);
+        if (length < 4 || length > MAX_HELLO) {
+            throw new IOException("bad answer to the hello: " + length);
+        }
+        byte[] answer = Bytes.readFully(in, length - 4);
+        Proto.Msg dh = Proto.parse(answer).msg(10).msg(10).msg(10);
+        byte[] serverPublic = dh.bytes(10);
+        byte[] signature = dh.bytes(30);
+        if (serverPublic == null || signature == null) {
+            throw new IOException("Spotify refused the connection");
+        }
+        Signature sig = Signature.getInstance("SHA1withRSA");
+        sig.initVerify(KeyFactory.getInstance("RSA").generatePublic(
+                new RSAPublicKeySpec(SPOTIFY_KEY, BigInteger.valueOf(65537))));
+        sig.update(serverPublic);
+        if (!sig.verify(signature)) {
+            throw new IOException("this is not Spotify's server");
+        }
+        byte[] transcript = Bytes.concat(helloPacket, size, answer);
+        byte[] keys = keys(new BigInteger(1, serverPublic).modPow(secret, P), transcript);
+        byte[] reply = new Proto()
+                .msg(10, new Proto().msg(10, new Proto().bytes(10, hmac(Bytes.slice(keys, 0, 20), transcript))))
+                .msg(20, new Proto())
+                .msg(30, new Proto())
+                .build();
+        out.write(Bytes.concat(Bytes.be32(reply.length + 4), reply));
+        out.flush();
+        ApConnection c = new ApConnection(in, out);
+        c.sendCipher = new Shannon(Bytes.slice(keys, 20, 32));
+        c.recvCipher = new Shannon(Bytes.slice(keys, 52, 32));
+        return c;
     }
 
     /** Reads the next packet; called from one thread only. */

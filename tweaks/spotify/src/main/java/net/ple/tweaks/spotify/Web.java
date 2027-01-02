@@ -18,4 +18,17 @@ interface Web {
 
     /** The body of a 200/206 answer; {@code range} may be null. */
     byte[] get(String url, String userAgent, String range) throws IOException;
+
+    final class Answer {
+        final int status;
+        final byte[] body;
+
+        Answer(int status, byte[] body) {
+            this.status = status;
+            this.body = body;
+        }
+    }
+
+    /** Any request, and its answer whatever the status is; {@code body} may be null. */
+    Answer send(String method, String url, Map<String, String> headers, byte[] body) throws IOException;
 }

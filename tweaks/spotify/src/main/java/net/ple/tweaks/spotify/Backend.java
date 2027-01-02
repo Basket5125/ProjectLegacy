@@ -23,6 +23,9 @@ import org.json.JSONObject;
 
 /** Answers the requests ("hm://…") the app sends through the access point. */
 final class Backend {
+    private static final java.util.regex.Pattern CHANGES =
+            java.util.regex.Pattern.compile("hm://playlist/user/([^/]+)/playlist/([0-9A-Za-z]{22})(?:/changes)?(\\?.*)?");
+    private static final String PEOPLE = "hm://social/decoration/user/";
     private static final String JSON = "application/json";
     /** How long an answer waits for the queue once everything else is there. */
     private static final int QUEUE_MS = 250;
@@ -57,7 +60,7 @@ final class Backend {
         collection = new Collection(new File(dir, "collection.txt"));
         playlists = new Playlists(catalog, new File(dir, "playlists"), log);
         radio = new Radio(catalog, browse, new File(dir, "stations.txt"), log);
-        screens = new Screens(catalog, browse, radio);
+        screens = new Screens(catalog, browse, radio, log);
     }
 
     private static ExecutorService pool(final String name, int size) {
@@ -88,10 +91,20 @@ final class Backend {
             if (uri.startsWith("hm://metadata/3/")) {
                 return metadata(uri.substring("hm://metadata/3/".length()), m);
             }
+            if (catalog.spotify != null && uri.startsWith(PEOPLE)) {
+                return person(URLDecoder.decode(uri.substring(PEOPLE.length()), "UTF-8"));
+            }
+            if (catalog.spotify != null && uri.startsWith("hm://social/decorations/")) {
+                return metadata("decorations", m);
+            }
             if (uri.startsWith("hm://artist/v1/")) {
                 String id = uri.substring("hm://artist/v1/".length());
                 JSONObject o = new ArtistPage(catalog, parts).json(Ids.unbase62(id.substring(0, id.indexOf('/'))));
                 return o == null ? Mercury.Reply.notFound() : json(o);
+            }
+            if (catalog.spotify != null && (uri.startsWith("hm://collection/collection/")
+                    || uri.startsWith("hm://playlist/")) && !playlists.local(uri)) {
+                return account(uri, m);
             }
             if (uri.startsWith("hm://collection/collection/")) {
                 if (!"GET".equals(m.method)) {
@@ -141,32 +154,70 @@ final class Backend {
         return Mercury.Reply.notFound();
     }
 
+    /** DecorationData {1 user name, 2 full name}: the owners of playlists are shown by it. */
+    private Mercury.Reply person(String user) throws IOException {
+        String name = Catalog.OWNER.equals(user) ? "YouTube Music" : catalog.spotify.displayName(user);
+        return name.length() == 0 ? Mercury.Reply.notFound()
+                : Mercury.Reply.ok("application/octet-stream", new Proto().str(1, user).str(2, name).build());
+    }
+
+    /** Saved music and playlists are Spotify's own; only the songs of a playlist can be changed. */
+    private Mercury.Reply account(String uri, Mercury m) throws IOException {
+        String method = m.method;
+        boolean read = "GET".equals(method) || "HEAD".equals(method) || "DIFF".equals(method);
+        java.util.regex.Matcher list = CHANGES.matcher(uri);
+        if (!read && list.matches() && list.group(1).equals(catalog.spotify.account.user())) {
+            return catalog.spotify.change(list.group(2), m.parts);
+        }
+        if (!read) {
+            log.debug("not changed in the account: " + uri);
+            return new Mercury.Reply(403, null);
+        }
+        return catalog.spotify.relay(method, uri);
+    }
+
+    /** The name the app is signed in with: that of the Spotify account when there is one. */
+    String user(String typed) {
+        Spotify s = catalog.spotify;
+        if (s == null) {
+            return typed;
+        }
+        if (!s.ready()) {
+            s.signIn();
+            return typed;
+        }
+        String name = s.user();
+        return name.length() > 0 ? name : typed;
+    }
+
     /**
      * What YouTube Music plays after a song. The player takes only a plain list of uris here ({@code tracks} with
      * more in them, and the song itself in front, from Spotify 3 on), and never asks for a second page. It starts the
      * song only after this answer, so without a mix the answer is a list without more songs.
      */
-    private Mercury.Reply next(String song, boolean objects) throws JSONException {
-        final String video = Ids.videoId(Ids.unbase62(song));
+    private Mercury.Reply next(String song, boolean objects) throws IOException, JSONException {
+        final byte[] gid = Ids.unbase62(song);
+        final boolean spotify = catalog.spotify != null && !Ids.own(gid);
+        final String video = Ids.videoId(gid);
         JSONArray tracks = new JSONArray();
         List<Song> mix = new ArrayList<Song>();
         try {
             mix = parts.submit(new Callable<List<Song>>() {
-                public List<Song> call() throws IOException {
-                    return catalog.mix(video);
+                public List<Song> call() throws Exception {
+                    return spotify ? catalog.spotify.radio("spotify:track:" + Ids.base62(gid), 0) : catalog.mix(video);
                 }
             }).get(MIX_MS, TimeUnit.MILLISECONDS);
         } catch (Exception e) {
             log.info("nothing to play after the song: " + e);
         }
         List<Song> after = new ArrayList<Song>();
-        Song first = catalog.known(video);
+        Song first = spotify ? catalog.spotify.song(gid) : catalog.known(video);
         for (Song s : mix) {
             // the song itself may be there under another id
-            if (!s.videoId.equals(video) && !(first != null && s.title.equalsIgnoreCase(first.title)
+            if (!java.util.Arrays.equals(Ids.track(s), gid) && !(first != null && s.title.equalsIgnoreCase(first.title)
                     && s.artist.equalsIgnoreCase(first.artist))) {
                 after.add(s);
-                tracks.put("spotify:track:" + Ids.base62(Ids.track(s.videoId)));
+                tracks.put("spotify:track:" + Ids.base62(Ids.track(s)));
             }
         }
         log.debug("queue after " + song + ": " + tracks.length() + " songs");
@@ -189,6 +240,7 @@ final class Backend {
                     : Mercury.Reply.ok("vnd.spotify/metadata-" + kind, b).field("MC-TTL", "86400");
         }
         // "tracks", "albums" or "artists": a list of single requests in one body
+        load(m);
         List<Callable<Proto>> jobs = new ArrayList<Callable<Proto>>();
         for (byte[] part : m.parts) {
             for (byte[] r : Proto.parse(part).all(1)) {
@@ -197,6 +249,7 @@ final class Backend {
                 jobs.add(new Callable<Proto>() {
                     public Proto call() {
                         Mercury.Reply a = one.uri.startsWith("hm://metadata/3/") && one.uri.indexOf('/', 16) > 0
+                                || one.uri.startsWith(PEOPLE)
                                 ? answer(one) : Mercury.Reply.notFound();
                         Proto p = new Proto().snum(1, a.status).num(3, 3).snum(4, 86400);
                         if (a.contentType != null) {
@@ -212,6 +265,32 @@ final class Backend {
             all.msg(1, p);
         }
         return Mercury.Reply.ok("vnd.spotify/mercury-mget-reply", all.build());
+    }
+
+    /** Spotify tells about many songs at once; asked one by one, a playlist would take minutes. */
+    private void load(Mercury m) throws IOException {
+        if (catalog.spotify == null) {
+            return;
+        }
+        String[] kinds = {"artist", "album", "track"};
+        for (int k = 0; k < kinds.length; k++) {
+            List<byte[]> gids = new ArrayList<byte[]>();
+            for (byte[] part : m.parts) {
+                for (byte[] r : Proto.parse(part).all(1)) {
+                    String uri = Proto.parse(r).str(1);
+                    String start = "hm://metadata/3/" + kinds[k] + "/";
+                    if (uri.startsWith(start) && uri.substring(start.length()).matches("[0-9a-f]{32}.*")) {
+                        byte[] gid = Bytes.unhex(uri.substring(start.length(), start.length() + 32));
+                        if (!Ids.own(gid)) {
+                            gids.add(gid);
+                        }
+                    }
+                }
+            }
+            if (!gids.isEmpty()) {
+                catalog.spotify.load(Spotify.ARTIST + k, gids);
+            }
+        }
     }
 
     private <T> List<T> together(List<Callable<T>> jobs) throws IOException {
@@ -255,7 +334,7 @@ final class Backend {
             public JSONObject call() throws Exception {
                 current(turn);
                 JSONObject songs = list("search-tracks", text, 20);
-                if (!ownQueue && songs.getJSONArray("hits").length() > 0) {
+                if (!ownQueue && catalog.spotify == null && songs.getJSONArray("hits").length() > 0) {
                     current(turn);
                     mix.set(mix(songs.getJSONArray("hits").getJSONObject(0).getString("uri")));
                 }
@@ -265,7 +344,7 @@ final class Backend {
         jobs.add(new Callable<JSONObject>() {
             public JSONObject call() throws Exception {
                 current(turn);
-                Page all = text.length() == 0 ? new Page() : catalog.search(text, YouTube.ALL);
+                Page all = text.length() == 0 ? new Page() : find(text, YouTube.ALL);
                 return new JSONObject().put("artists", hits(artistsOnly(Catalog.items(all, Item.ARTIST)), Math.min(3, max)))
                         .put("albums", hits(Catalog.items(all, Item.ALBUM), Math.min(3, max)))
                         .put("playlists", hits(Catalog.items(all, Item.PLAYLIST), Math.min(3, max)));
@@ -350,7 +429,24 @@ final class Backend {
             return hits(new ArrayList<Item>(), 0);
         }
         return hits(text.length() == 0 ? new ArrayList<Item>()
-                : Catalog.items(catalog.search(text, filter), type), limit);
+                : Catalog.items(find(text, filter), type), limit);
+    }
+
+    /** The account's search, or YouTube Music's without one or when Spotify does not answer. */
+    private Page find(String text, String filter) throws IOException {
+        Spotify s = catalog.spotify;
+        if (s != null && s.ready()) {
+            try {
+                synchronized (s) { // songs and the rest are asked for at the same time, but come in one answer
+                    return s.search(text, filter.equals(YouTube.SONGS) || filter.equals(YouTube.ALL) ? 20 : 50);
+                }
+            } catch (IOException e) {
+                log.info("search: " + e.getMessage());
+            } catch (JSONException e) {
+                log.info("search: " + e.getMessage());
+            }
+        }
+        return catalog.search(text, filter);
     }
 
     private JSONObject hits(List<Item> found, int limit) throws JSONException {
@@ -385,33 +481,30 @@ final class Backend {
     private JSONObject hit(Item i) throws JSONException {
         if (i.song != null) {
             Song s = i.song;
-            return new JSONObject().put("name", s.title).put("uri", "spotify:track:" + Ids.base62(Ids.track(s.videoId)))
-                    .put("artists", artists(catalog.artistGid(s), s.artist))
+            return new JSONObject().put("name", s.title).put("uri", "spotify:track:" + Ids.base62(Ids.track(s)))
+                    .put("artists", artists(s))
                     .put("album", new JSONObject().put("name", s.album.length() > 0 ? s.album : s.title)
                             .put("uri", "spotify:album:" + Ids.base62(Ids.album(s)))
                             .put("image", Browse.picture(catalog.cover(s))));
         }
-        if (i.type == Item.ALBUM && Ids.isAlbum(i.browseId)) {
-            byte[] gid = Ids.album(i.browseId);
+        byte[] gid = Ids.of(i, catalog.store);
+        if (gid == null) {
+            return null;
+        }
+        if (i.type == Item.ALBUM) {
             String artist = subtitlePart(i.subtitle);
             return new JSONObject().put("name", i.title).put("uri", "spotify:album:" + Ids.base62(gid))
-                    .put("artists", artists(Ids.artist("", artist, catalog.store), artist))
+                    .put("artists", i.artistGid != null ? artists(i.artistGid, i.artistName)
+                            : artists(Ids.artist("", artist, catalog.store), artist))
                     .put("image", Browse.picture(catalog.cover('a', gid, i.thumb)));
         }
-        if (i.type == Item.ARTIST && Ids.isChannel(i.browseId)) {
-            byte[] gid = Ids.artist(i.browseId, i.title, catalog.store);
+        if (i.type == Item.ARTIST) {
             return new JSONObject().put("name", i.title).put("uri", "spotify:artist:" + Ids.base62(gid))
                     .put("verified", false).put("image", Browse.picture(catalog.cover('r', gid, i.thumb)));
         }
         if (i.type == Item.PLAYLIST) {
-            String id = i.playlistId.length() > 0 ? i.playlistId
-                    : i.browseId.startsWith("VL") ? i.browseId.substring(2) : "";
-            if (id.length() == 0) {
-                return null;
-            }
-            byte[] gid = Ids.playlist(id, catalog.store);
             return new JSONObject().put("name", i.title).put("author", subtitlePart(i.subtitle))
-                    .put("uri", "spotify:user:" + Catalog.OWNER + ":playlist:" + Ids.base62(gid))
+                    .put("uri", Ids.playlistUri(i, gid))
                     .put("image", Browse.picture(catalog.cover('p', gid, i.thumb))).put("followersCount", 0);
         }
         return null;
@@ -421,6 +514,18 @@ final class Backend {
     static String subtitlePart(String subtitle) {
         String[] p = subtitle.split(" • ");
         return p.length > 2 ? p[1] : p[0];
+    }
+
+    private JSONArray artists(Song s) throws JSONException {
+        if (s.artists.isEmpty()) {
+            return artists(catalog.artistGid(s), s.artist);
+        }
+        JSONArray all = new JSONArray();
+        for (byte[] b : s.artists) {
+            Proto.Msg a = Proto.parse(b);
+            all.put(artists(a.bytes(1), a.str(2)).get(0));
+        }
+        return all;
     }
 
     private static JSONArray artists(byte[] gid, String name) throws JSONException {

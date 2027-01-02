@@ -58,10 +58,10 @@ final class Audio {
 
     /** The file of an audio file id; it is made as it is read. */
     Entry open(byte[] fileId) throws IOException {
-        String video = Ids.videoId(Bytes.slice(fileId, 0, 16));
+        String video = catalog.video(Bytes.slice(fileId, 0, 16));
         int format = Bytes.i32(fileId, 16);
         if (video.length() == 0 || format >> 8 != Metadata.LAYOUT) {
-            throw new IOException("not a file of this tweak");
+            throw new IOException("no recording for this file");
         }
         int kbps = kbps(format & 0xff);
         long samples = samples(video);

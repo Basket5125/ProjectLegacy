@@ -156,7 +156,8 @@ final class Radio {
         String[] p = seed.split(":");
         String last = p[p.length - 1];
         if (seed.startsWith("spotify:track:")) {
-            Song s = catalog.song(Ids.videoId(Ids.unbase62(last)));
+            byte[] track = Ids.unbase62(last);
+            Song s = spotify(seed) ? catalog.spotify.song(track) : catalog.song(Ids.videoId(track));
             if (s != null) {
                 o.put("title", s.title).put("subtitle", s.artist)
                         .put("subtitleUri", "spotify:artist:" + Ids.base62(catalog.artistGid(s)))
@@ -164,6 +165,10 @@ final class Radio {
             }
         } else if (seed.startsWith("spotify:artist:")) {
             byte[] gid = Ids.unbase62(last);
+            Page mine = spotify(seed) ? catalog.spotify.artist(gid) : null;
+            if (mine != null) {
+                return o.put("title", mine.title).put("imageUri", Backend.image(catalog.cover('r', gid, mine.thumb)));
+            }
             String channel = channel(gid);
             if (channel.length() > 0) {
                 Page a = catalog.artist(channel);
@@ -171,8 +176,9 @@ final class Radio {
             }
         } else if (seed.startsWith("spotify:album:")) {
             byte[] gid = Ids.unbase62(last);
-            if (Ids.albumId(gid).length() > 0) {
-                Page a = catalog.album(Ids.albumId(gid));
+            Page a = spotify(seed) ? catalog.spotify.album(gid)
+                    : Ids.albumId(gid).length() > 0 ? catalog.album(Ids.albumId(gid)) : null;
+            if (a != null) {
                 o.put("title", a.title).put("subtitle", a.artist)
                         .put("imageUri", Backend.image(catalog.cover('a', gid, a.thumb)));
             }
@@ -181,6 +187,10 @@ final class Radio {
             o.put("title", g == null ? last : g.title);
         } else if (seed.contains(":playlist:")) {
             o.put("title", catalog.store.get("pn:" + last));
+            if (spotify(seed)) {
+                Page a = catalog.spotify.playlist(last);
+                o.put("title", a.title).put("imageUri", Backend.image(catalog.cover('p', Ids.unbase62(last), a.thumb)));
+            }
         }
         return o;
     }
@@ -209,11 +219,15 @@ final class Radio {
         Proto p = new Proto();
         int n = 0;
         for (Song s : mix(seeds, heard, length, r.num(2, 0))) {
-            p.str(1, Ids.base62(Ids.track(s.videoId)));
+            p.str(1, Ids.base62(Ids.track(s)));
             n++;
         }
         log.debug("radio " + seeds + ": " + n + " songs");
         return p.build();
+    }
+
+    private boolean spotify(String uri) {
+        return catalog.spotify != null && Spotify.mine(uri);
     }
 
     /** The video behind a track uri, base62 or hex id. */
@@ -224,6 +238,14 @@ final class Radio {
 
     /** Songs that go with the seeds and were not heard lately; past the end of a mix the latest song starts another. */
     List<Song> mix(List<String> seeds, List<String> heard, int length, long salt) throws IOException {
+        if (!seeds.isEmpty() && spotify(seeds.get(0))) {
+            try {
+                List<Song> songs = catalog.spotify.radio(seeds.get(0), salt);
+                return songs.size() > length ? new ArrayList<Song>(songs.subList(0, length)) : songs;
+            } catch (JSONException e) {
+                throw new IOException("the station: " + e.getMessage());
+            }
+        }
         Set<String> used = new LinkedHashSet<String>(heard);
         List<Song> r = new ArrayList<Song>();
         for (String seed : seeds) {
@@ -274,6 +296,13 @@ final class Radio {
         String[] p = seed.split(":");
         String last = p[p.length - 1];
         List<Song> from = Collections.emptyList();
+        if (spotify(seed)) {
+            try {
+                return catalog.spotify.songsOf(seed);
+            } catch (JSONException e) {
+                throw new IOException(seed + ": " + e.getMessage());
+            }
+        }
         if (seed.startsWith("spotify:station:")) {
             return mix(Collections.singletonList(seed(seed)), new ArrayList<String>(), 50, salt);
         }
@@ -420,6 +449,13 @@ final class Radio {
                     .put("subtitleUri", "").put("imageUri", "").put("seeds", new JSONArray().put(uri)));
         }
         JSONArray recommended = new JSONArray();
+        if (catalog.spotify != null && catalog.spotify.ready()) {
+            try {
+                recommended = catalog.spotify.stations(catalog);
+            } catch (IOException e) {
+                log.info("stations: " + e.getMessage());
+            }
+        }
         for (Item a : browse.artists()) {
             if (recommended.length() < 12 && Ids.isChannel(a.browseId)) {
                 byte[] gid = Ids.artist(a.browseId, a.title, catalog.store);
