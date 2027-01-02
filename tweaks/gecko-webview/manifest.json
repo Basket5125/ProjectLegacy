@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "id": "net.ple.gecko-webview",
   "name": "Gecko WebView",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": { "name": "PLE" },
   "description": "Gives the web pages inside apps a current browser engine. Apps show pages with Android's WebView, which on Android 4.x is from 2013 and fails on most of today's sites. This tweak puts GeckoView 162 (the engine of Firefox, built for old phones) in its place, for all apps or only for those you choose. Needs root, a restart, about 250 MB of storage and a phone with 1 GB of memory or more.",
   "sdkVersion": 1,

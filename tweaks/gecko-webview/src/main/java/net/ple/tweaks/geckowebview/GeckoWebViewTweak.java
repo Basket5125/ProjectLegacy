@@ -17,6 +17,12 @@ public final class GeckoWebViewTweak extends AbstractTweak {
     private static final String CONFIG = "/system/etc/ple-webview.conf";
     private static final String GPU = "/system/etc/ple-webview.gpu";
     private static final String HELP = "https://github.com/Basket5125/ple-official/blob/main/docs/gecko-webview.md";
+    /**
+     * Apps with pages that a tweak of PLE makes for the old WebView. The engine is an app of its own, and PLE answers
+     * only the tweak's app, so Gecko would open the real site in their place.
+     */
+    private static final String[] PAGES_FROM_PLE = {"co.vine.android", "com.accuweather.android",
+        "com.sec.android.widgetapp.ap.hero.accuweather", "com.roblox.client"};
     /** Turning on and off must not overlap. */
     private static final Object LOCK = new Object();
 
@@ -109,7 +115,11 @@ public final class GeckoWebViewTweak extends AbstractTweak {
     }
 
     static String config(String mode, String apps) {
-        StringBuilder s = new StringBuilder("Only the listed apps".equals(mode) ? "listed\n" : "all\n");
+        boolean listed = "Only the listed apps".equals(mode);
+        StringBuilder s = new StringBuilder(listed ? "listed\n" : "all\n");
+        for (String a : listed ? new String[0] : PAGES_FROM_PLE) {
+            s.append(a).append('\n');
+        }
         for (String a : (apps == null ? "" : apps).split("[,;\\s]+")) {
             if (a.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")) {
                 s.append(a).append('\n');
