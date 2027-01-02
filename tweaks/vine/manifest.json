@@ -1,0 +1,60 @@
+{
+  "formatVersion": 1,
+  "id": "net.ple.vine",
+  "name": "Vine Revival",
+  "version": "0.1.0",
+  "author": {
+    "name": "PLE"
+  },
+  "description": "Brings the old Vine app (2.0.2, 2014) back with the real Vines. Vine closed in 2017; the videos that were saved from it come from diVine (divine.video), with their authors, descriptions and likes. Home, Explore, channels, tags, profiles, search and comments work. Any e-mail address and password sign you in. Likes, revines and the people you follow are kept on the phone. Root only.",
+  "sdkVersion": 1,
+  "android": {
+    "minSdk": 14,
+    "maxSdk": 19
+  },
+  "targets": [
+    {
+      "package": "co.vine.android"
+    }
+  ],
+  "intercept": [
+    {
+      "host": "api.vineapp.com",
+      "schemes": [
+        "http",
+        "https"
+      ],
+      "paths": [
+        "/"
+      ],
+      "mode": "handle"
+    },
+    {
+      "host": "vine.co",
+      "schemes": [
+        "https"
+      ],
+      "paths": [
+        "/explore/"
+      ],
+      "mode": "handle"
+    }
+  ],
+  "entryPoint": "net.ple.tweaks.vine.VineTweak",
+  "requires": [
+    "root",
+    "ca_trust"
+  ],
+  "features": [
+    {
+      "id": "certificates",
+      "label": "Let Vine talk to PLE",
+      "description": "With root, PLE switches off the app's own certificate check (two bytes in the copy of its code that Android keeps). The app itself is not changed, and turning the tweak off puts the check back.",
+      "requires": [
+        "root"
+      ],
+      "withoutNote": "Without root, Vine does not accept PLE as its server."
+    }
+  ],
+  "settings": []
+}
